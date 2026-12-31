@@ -52,9 +52,37 @@ static bool sample(int x, int y, u32 buttons)
     return player_controls(PLANE, 0);
 }
 
+static void hold_four(int x, int y, u32 buttons)
+{
+    for (int i=0; i<4; ++i) assert(sample(x,y,buttons));
+}
+
+static void attack(void)
+{
+    g_setting[SET_STICK] = 1;
+    assert(sample(128,128,0));
+    for (int i=1; i<=4; ++i) {
+        assert(sample(128,255,0));
+        assert(mem_r16s(CTL+4)==(i==4 ? 4095 : 1024*i));
+    }
+    assert(sample(128,0,0) && mem_r16s(CTL+4)==-1024);
+    assert(sample(128,128,0) && !mem_r16(CTL+4));
+    assert(sample(150,145,0));
+    assert(mem_r16s(CTL+4)==mem_r32s(IN+28) && mem_r16s(CTL+8)==mem_r32s(IN+32));
+    assert(sample(128,128,0));
+    for (int i=1; i<=4; ++i) {
+        assert(sample(218,218,0));
+        assert(mem_r16s(CTL+4)==mem_r16s(CTL+8));
+        assert(fabs(hypot(mem_r16s(CTL+4),mem_r16s(CTL+8))-1024*i)<2);
+    }
+    assert(sample(255,128,0) && !mem_r16(CTL+4) && mem_r16s(CTL+8)==3920);
+    assert(sample(128,128,0) && !mem_r16(CTL+8));
+}
+
 static void sweep(int curve)
 {
     g_setting[SET_STICK] = curve;
+    hold_four(255,128,0);
     for (int deg=0; deg<360; ++deg) {
         const double a = deg * M_PI / 180;
         int x = lround(127*cos(a)), y = lround(127*sin(a));
@@ -78,17 +106,19 @@ static void sweep(int curve)
     }
     assert(prev == 2896);
     assert((mem_r32(IN+8) & 15) == 10);  /* menu still sees both directions */
-    assert(sample(0,0,0) && mem_r16s(CTL+4)==-2896 && mem_r16s(CTL+8)==-2896);
+    hold_four(0,0,0);
+    assert(mem_r16s(CTL+4)==-2896 && mem_r16s(CTL+8)==-2896);
 }
 
 int main(void)
 {
     setup(0);
     g_setting[SET_CONTROLS] = 1;
+    attack();
     int half[4];
     for (int k=0; k<=3; ++k) {
         sweep(k);
-        assert(sample(192,128,0));
+        hold_four(192,128,0);
         half[k] = mem_r16s(CTL+8);
     }
     assert(abs(half[0]-half[1]) <= 1 && half[1]>half[2] && half[2]>half[3]);
@@ -97,7 +127,7 @@ int main(void)
     g_setting[SET_STICK] = 0;
     mem_w16(CFG+184+80, 5);   /* pitch inversion and legacy sensitivity */
     mem_w16(BUF+4, 0xff00);
-    assert(sample(218,218,0x200));
+    hold_four(218,218,0x200);
     assert(mem_r16s(CTL+4)==-2896 && mem_r16s(CTL+8)==2896);
     assert(mem_r32s(IN+44)==4095 && mem_r32s(IN+48)==-4096);
     assert(mem_r32s(IN+40)==4096 && mem_r32s(IN+36)==0);

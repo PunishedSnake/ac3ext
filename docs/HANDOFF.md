@@ -13,15 +13,40 @@ both DualShock tables with synthetic packets. Physical feel is unverified.
 Modern now reads left Y/X directly for pitch and roll. A 10% radial
 dead zone reaches full travel at 95%. ORIGINAL gives linear travel for
 flight and retains the pilot's menu and camera calibration. LINEAR,
-SMOOTH and PRECISE shape the radius. The stick commands reach the
-flight model in the same tick, with no digital ramp or second weighting
-by axis share. At 45 degrees each command is about 71% before lift.
+SMOOTH and PRECISE shape the radius. After the 05501ee test, Modern
+limits added pitch and roll together to a quarter of full travel per
+simulation tick. This is a local tuning choice. A sudden full pull
+starts immediately and reaches full command on tick four. A reduction
+is immediate and a sign reversal builds from neutral. Slow sweeps retain
+the stick angle. At 45 degrees each settled command is about 71% before lift.
 The aircraft's own rates, damping, stall limits and High-G still apply.
 The manual path passes a flag per call. Scripted controls, autopilot,
 missile camera levelling, ground handling and other layouts retain
 their existing integration and mixing. No new save fields.
 
-**082653 capture before this change.** The log has no commit ID or
+**PCSX2 hardware renderer, 133042 dump.** The Mission Briefing menu
+has valid pixels in CT16 memory with an empty screenshot. Each of four
+fields copies 320x512 from page 1 to 81. DISPFB1 uses page 80, stride
+640 and DBX 12, showing 424x480 including 52 black pixels per side.
+This is valid on the GS. PCSX2's hardware display lookup can miss a
+target that starts one page later. The host build now draws the visible
+menu and bars at the display base for boxed 480-line single-buffered
+screens. The console keeps its local transfer. Test PCSX2 hardware at
+native and upscaled resolutions, compare software, check transitions
+into the hangar and back to flight, then capture another dump. Look for
+FRAME_2 at DISPFB1 and a nonempty screenshot. Only the menu was captured.
+The hardware fix still needs confirmation.
+
+**123127 log.** First boot had 2,311 regular flight pairs, no short or
+late pairs and 1,056 of 1,056 queued flips on time. 38 intermediate
+pictures were skipped for time. Of 55,532 terrain mip requests, 431
+were pending and one was deferred by budget, matching 432 draws without
+levels. The second boot ended mid-report without flight samples. Its
+2,929 snapshots count local copies, so a stationary display base is
+expected. Across both boots XA ran out three times, with zero dropped
+voice starts. The log does not identify the PCSX2 backend or ELF commit.
+
+**082653 capture before the Modern changes.** The log has no commit ID or
 stick telemetry. With Hybrid, stages 8191 and policy 255, 24 reporting
 windows counted 3,263 regular flight pairs, zero short or late pairs
 and 3,037 of 3,037 queued swaps on the next field. The final cumulative

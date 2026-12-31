@@ -3048,6 +3048,65 @@ int main(void)
 """)
 
         display = source("runtime/src/gs/gs_display.c")
+        # A local copy starting one page beyond DISPFB gave the PCSX2
+        # hardware renderer no display target in the 133042 menu dump.
+        snapshot = include + r"""
+typedef struct { int valid, w, h, fbp; } HiresTarget;
+static HiresTarget s_hr[2];
+static int s_vis_h, s_hr_off, draws, pages, copies;
+#define TARGET_FBP0 0
+#define TARGET_FBP1 80
+#define target_fbw() 10
+#define sxp(x) (x)
+#define syp(y) (y)
+#define GS_SET_DISPFB(page,fbw,psm,x,y) ((page) | ((x)<<16))
+#define GS_SET_BITBLTBUF(src,sbw,spsm,dst,dbw,dpsm) (dst)
+#define ad(reg,val) test_##reg(val)
+#define test_GS_REG_BITBLTBUF(val) do { assert((val)/32==shown_fbp(s_snap)); copies++; } while(0)
+#define test_GS_REG_TRXPOS(val)
+#define test_GS_REG_TRXREG(val)
+#define test_GS_REG_TRXDIR(val) assert((val)==2)
+#define test_GS_REG_TEXFLUSH(val)
+#define test_GS_REG_TEX0_2(val) assert((val)==s_hr[s_snap].fbp)
+#define test_GS_REG_TEX1_2(val)
+#define post_tex(src,fbw,tw,th) (src)
+#define post_begin() do { draws=0; } while(0)
+#define post_end() assert(draws==3)
+""" + region(display, "static int s_snap =", "static void black_beside(") + r"""
+static void post_frame(int page,int fbw,int w,int h) {
+    ++pages;
+    assert(page==(shown_fb(s_snap)&511) && fbw==10 && h==480);
+    assert(w==64+s_hr[s_snap].w+s_beside);
+}
+static void post_sprite(int tex,int blend,int color,int u,int v,int u1,int v1,int x,int y,int x1,int y1) {
+    const int w=s_hr[s_snap].w;
+    assert(!blend && !y && y1==480 && x1<=640);
+    if (!draws) assert(!tex && !color && x==(shown_fb(s_snap)>>16) && x1==64);
+    if (draws==1) assert(!tex && !color && x==64+w && x1==x+s_beside);
+    if (draws==2) assert(tex && x==64 && x1==64+w && !u && !v && u1==16*w && v1==16*480);
+    ++draws;
+}
+""" + region(display, "#ifdef AC3_HOST_BOOT", "void gsb_display_start(") + r"""
+int main(void) {
+    const int widths[]={256,320,368,640};
+    for(int t=0;t<2;t++) for(int i=0;i<4;i++) {
+        const int w=widths[i];
+        s_beside=w<=368 ? (w/6)&~3 : 0;
+        s_hr[t]=(HiresTarget){1,w,512,80*t+!!s_beside};
+        s_hr[1-t].valid=0;
+        s_vis_h=480; pages=copies=0; s_snap=t;
+        target_snapshot(t);
+        assert(s_snap==t && (shown_fb(t)&511)==80*(1-t));
+#ifdef AC3_HOST_BOOT
+        assert(pages==!!s_beside && copies==!s_beside);
+#else
+        assert(!pages && copies==1);
+#endif
+    }
+}
+"""
+        run(cc, tmp, "boxed_menu", "#define AC3_HOST_BOOT 1\n" + snapshot)
+        run(cc, tmp, "console_menu", snapshot)
         run(cc, tmp, "readback", include + r"""
 typedef struct { int x,y,w,h,valid; } HiresTarget;
 static HiresTarget s_hr[2] = {{0,0,1024,512,1}};

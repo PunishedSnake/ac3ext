@@ -32,19 +32,37 @@ static s32 pad_axis(u32 pad, u32 live_bit, u32 axis, u32 plus, u32 minus, s32* l
     return v;
 }
 
+/* Rate-limit added deflection once per simulation tick. Unloading an
+ * axis is immediate and a reversal starts from neutral. The two axes
+ * share a step so a hard diagonal pull keeps the pilot's angle. */
+static void modern_attack(u32 stick, s32 *pitch, s32 *roll)
+{
+    const s32 p = clampv(mem_r16s(stick), AC3_MIN(*pitch, 0), AC3_MAX(*pitch, 0));
+    const s32 r = clampv(mem_r16s(stick + 4), AC3_MIN(*roll, 0), AC3_MAX(*roll, 0));
+    const s32 dp = *pitch - p, dr = *roll - r;
+    const s32 distance2 = dp * dp + dr * dr;
+    enum { STEP = 4096 / 4 };
+    /* Allow two Q12 units for accumulated rounding at the last step. */
+    if (distance2 <= (STEP + 2) * (STEP + 2)) return;
+    const float scale = STEP / sqrtf((float)distance2);
+    *pitch = p + (s32)lroundf(dp * scale);
+    *roll = r + (s32)lroundf(dr * scale);
+}
+
 /* 8006D0DC */
 bool controls_standard(u32 pad, u32 stick, u32 ctl, u32 surf)
 {
     
     s32 lp = 4096, ly = 4096, lr = 4096;
-    const s32 pitch = pad_axis(pad, 1, 0, 0x800000, 0x1000000, &(lp), false);
+    s32 pitch = pad_axis(pad, 1, 0, 0x800000, 0x1000000, &(lp), false);
     const s32 yaw = pad_axis(pad, 4, 2, 0x40000000, 0x20000000, &ly, true);
-    const s32 roll = pad_axis(pad, 2, 1, 0x4000000, 0x2000000, &lr, true);
+    s32 roll = pad_axis(pad, 2, 1, 0x4000000, 0x2000000, &lr, true);
     s32 dummy = 0;
     const s32 thr = pad_axis(pad, 8, 3, 0x8000000, 0x10000000, &dummy, false);
     const u32 kind = mem_r32(pad + 4);
     const bool radial = g_setting[SET_CONTROLS] && (kind == 2 || kind == 4) &&
                         (mem_r32(pad + 24) & 3u) == 3u;
+    if (radial) modern_attack(stick, &pitch, &roll);
     stick_ease(stick, 200, pitch, yaw, roll, thr);
     surfaces_chase(surf, roll, pitch, yaw, thr);
     stick_integrate(stick, ctl, surf, pitch, yaw, roll, thr, lp, ly, lr,

@@ -676,13 +676,42 @@ static void black_beside(int page, int psm, int from, int w, int lines)
     }
     state_forget();
 }
+#ifdef AC3_HOST_BOOT
+/* A boxed menu draws a page to the right of the display base. A local
+ * transfer to that offset page can leave PCSX2 without a render target
+ * at DISPFB. Render the complete visible width at the actual display
+ * base instead. Keep the PS2's local copy and all flight swaps intact. */
+static void boxed_snapshot(const HiresTarget *r, int page)
+{
+    const int w = sxp(r->w), h = syp(s_vis_h < r->h ? s_vis_h : r->h);
+    const int left = 64, right = left + w;
+    post_begin();
+    ad(GS_REG_TEXFLUSH, 0);
+    post_frame(page, target_fbw(), right + s_beside, h);
+    post_sprite(0, 0, 0, 0, 0, 0, 0, left - s_beside, 0, left, h);
+    post_sprite(0, 0, 0, 0, 0, 0, 0, right, 0, right + s_beside, h);
+    ad(GS_REG_TEX0_2, post_tex(r->fbp, target_fbw(), 9, 9));
+    ad(GS_REG_TEX1_2, GS_SET_TEX1(0, 0, 0, 0, 0, 0, 0));
+    post_sprite(1, 0, 0x808080, 0, 0, w << 4, h << 4, left, 0, right, h);
+    post_end();
+}
+#endif
+
 static void target_snapshot(int t)
 {
 #ifdef AC3_NATIVE_PS2
     ++hw_stats.snapshots;
 #endif
     const HiresTarget *r = &s_hr[t];
-    const int dst = (t ? TARGET_FBP0 : TARGET_FBP1) + (s_beside ? 1 : 0);
+    const int page = t ? TARGET_FBP0 : TARGET_FBP1;
+#ifdef AC3_HOST_BOOT
+    if (s_beside && s_vis_h == 480 && !s_hr_off) {
+        boxed_snapshot(r, page);
+        s_snap = t;
+        return;
+    }
+#endif
+    const int dst = page + (s_beside ? 1 : 0);
     ad(GS_REG_BITBLTBUF, GS_SET_BITBLTBUF(r->fbp * 32, target_fbw(), T_PSM, dst * 32, target_fbw(), T_PSM));
     ad(GS_REG_TRXPOS, GS_SET_TRXPOS(0, 0, 0, 0, 0));
     ad(GS_REG_TRXREG, GS_SET_TRXREG(sxp(r->w), syp(r->h)));
