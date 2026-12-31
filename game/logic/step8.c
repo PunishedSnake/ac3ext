@@ -53,9 +53,9 @@ u32 recorder_fold_move(u32 rec, u32 base)
     const u32 h = mem_r32(rec);
     if ((h >> 7) & 3u) return (h >> 7) & 3u;
     const u32 s = base + ((h >> 4) & 0x7E0u);
-    mem_w32(s + 8, ((u32)((mem_r32s(rec + 4) >> 12) << 12)));
-    mem_w32(s + 12, ((u32)((mem_r32s(rec + 8) >> 12) << 12)));
-    mem_w32(s + 16, ((u32)((mem_r32s(rec + 12) >> 12) << 12)));
+    mem_w32(s + 8, (mem_r32(rec + 4) & ~0xFFFu));
+    mem_w32(s + 12, (mem_r32(rec + 8) & ~0xFFFu));
+    mem_w32(s + 16, (mem_r32(rec + 12) & ~0xFFFu));
     mem_w16(s + 24, ((u32)(((s16)(mem_r16(rec + 4) << 4)) >> 2)));
     mem_w16(s + 26, ((u32)(((s16)(mem_r16(rec + 8) << 4)) >> 2)));
     const u32 roll = ((u32)(((s16)(mem_r16(rec + 12) << 4)) >> 2));
@@ -102,11 +102,13 @@ u32 recorder_fold(u32 rec)
 {
     
     GUEST_FRAME(f, 24);
+    const u32 words = mem_r32(rec) & 15u;
+    if (!words) return 1;    /* discard a bad word without folding it as an end marker */
     const u32 kind = (mem_r32(rec) >> 4) & 7u;
     const u32 base = mem_r32(K_RECORDER) + 24;
     if (kind == 0) recorder_fold_state(rec, base);
-    else if (kind == 1) recorder_fold_move(rec, base);
-    return mem_r32(rec) & 0xFu;
+    else if (kind == 1 && words >= 4) recorder_fold_move(rec, base);
+    return words;
 }
 
 /* 8007DE64 */
@@ -121,7 +123,7 @@ void recorder_drop(s32 n)
         s32 done = 0;
         bool more;
         do {
-            if (mem_r32(p) == 1) mem_w32(mem_r32(K_RECORDER), mem_r32(mem_r32(K_RECORDER)) - 1);
+            if (mem_r32(p) == 1 && mem_r32(r)) mem_w32(r, mem_r32(r) - 1);
             const u32 len = recorder_fold(p);
             p += 4 * len;
             done += ((s32)(len));

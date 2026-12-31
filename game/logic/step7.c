@@ -33,7 +33,7 @@ static s32 lowest_free(u32 mask)
 /* 8007BC88 */
 s32 trail_a_push(s32 ring, u32 sample)
 {
-    
+    if (ring < -1 || ring >= 32) return -1;
     const u32 pool = mem_r32(K_TRAILS);
     const u32 mask = mem_r32(pool);
     u32 r;
@@ -62,9 +62,9 @@ s32 trail_a_push(s32 ring, u32 sample)
 /* 8007BE3C */
 s32 trail_a_replace(s32 ring, u32 sample)
 {
-    
+    if (ring < 0 || ring >= 32) return -1;
     const u32 pool = mem_r32(K_TRAILS);
-    if (ring < 0 || (~mem_r32(pool) & wrap_shl(1u, ((u32)(ring))))) return -1;
+    if (!(mem_r32(pool) & (1u << ring))) return -1;
     const u32 r = pool + 4 + K_RING_A * ((u32)(ring));
     const u32 e = r + 264 + 64 * ((((u32)(mem_r8(r))) - 1u) & 0x1Fu);
     for (size_t _i2 = 0; _i2 < 12; ++_i2) { const u32 w = ((const u32[]){0u, 1u, 2u, 4u, 5u, 6u, 8u, 9u, 10u, 12u, 13u, 14u})[_i2]; mem_w32(e + 4 * w, mem_r32(sample + 4 * w)); }
@@ -74,7 +74,7 @@ s32 trail_a_replace(s32 ring, u32 sample)
 /* 8007CC6C */
 s32 trail_b_push(s32 ring, u32 sample)
 {
-    
+    if (ring < -1 || ring >= 32) return -1;
     const u32 pool = mem_r32(K_TRAILS);
     const u32 mask = mem_r32(pool + K_POOL_B);
     u32 r;
@@ -103,9 +103,9 @@ s32 trail_b_push(s32 ring, u32 sample)
 /* 8007CDF8 */
 s32 trail_b_replace(s32 ring, u32 sample)
 {
-    
+    if (ring < 0 || ring >= 32) return -1;
     const u32 pool = mem_r32(K_TRAILS);
-    if (ring < 0 || (~mem_r32(pool + K_POOL_B) & wrap_shl(1u, ((u32)(ring))))) return -1;
+    if (!(mem_r32(pool + K_POOL_B) & (1u << ring))) return -1;
     const u32 r = pool + K_POOL_B + 4 + K_RING_B * ((u32)(ring));
     const u32 e = r + 264 + 32 * ((((u32)(mem_r8(r))) - 1u) & 0x1Fu);
     for (size_t _i4 = 0; _i4 < 6; ++_i4) { const u32 w = ((const u32[]){0u, 1u, 2u, 4u, 5u, 6u})[_i4]; mem_w32(e + 4 * w, mem_r32(sample + 4 * w)); }

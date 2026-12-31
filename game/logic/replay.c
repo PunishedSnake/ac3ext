@@ -8,6 +8,8 @@
 #include "logic/flares.h"
 #include "logic/replay_player.h"
 
+#include "logic/replay_ring.h"
+
 #define K_RECORDER (0x800BD0B8u)
 
 #define K_FX (0x800BCF90u)
@@ -203,9 +205,9 @@ s32 replay_step(void)
     u32 p = mem_r32(r + 0x101C);
     mem_w32(r + 0x1018, ((u32)(n + 1)));
     mem_w32(r + 0x14, 0);
+    ReplayRing ring = replay_ring(r);
     do {
-        r = mem_r32(K_RECORDER);
-        if (((s32)(p)) >= mem_r32s(r + 8)) p = mem_r32(r + 4);
+        if (!replay_next(&ring, &p)) return 1;
         p = replay_record(p);
     } while (!mem_r32(mem_r32(K_RECORDER) + 0x14));
     r = mem_r32(K_RECORDER);
@@ -223,7 +225,7 @@ s32 replay_step(void)
     mem_w32(r + 0x1824, mem_r32(play + 12) - mem_r32(player + 12));
     mem_w32(r + 0x1828, mem_r32(play + 16) - mem_r32(player + 16));
     const s32 k = mem_r32s(r + 0x1844);
-    if (k >= 0) {
+    if (k >= 0 && k < 64) {
         const u32 e = mem_r32(slots + 4 * ((u32)(k)));
         const u32 s = r + 0x1020 + 32 * ((u32)(k));
         mem_w32(r + 0x1830, mem_r32(s + 8) - mem_r32(e + 8));
@@ -231,7 +233,8 @@ s32 replay_step(void)
         mem_w32(r + 0x1834, mem_r32(s + 12) - mem_r32(e + 12));
     }
     /* (WATCH, replay_player.c: the director's shots are of another aircraft than the player's) */
-    const s32 who = replay_player_star();
+    const s32 selected = replay_player_star();
+    const s32 who = selected >= 0 && selected < 64 ? selected : 0;
     const u32 star = mem_r32(slots + 4 * (u32)who), way = who ? FRAME_AT(f, 0x10) : r + 0x1820;
     if (who) for (u32 c = 0; c < 12; c += 4) mem_w32(way + c, mem_r32(play + 32 * (u32)who + 8 + c) - mem_r32(star + 8 + c));
     for (u32 i = 0; i < 64; ++i) word_copy(mem_r32(mem_r32(G_SLOTS) + 4 * i), mem_r32(K_RECORDER) + 0x1020 + 32 * i, 8);
@@ -239,7 +242,7 @@ s32 replay_step(void)
     if (who) { view_replay_subject(0, 0, 0); return 0; }
     u32 subj = 0, kind = 0;
     const s32 shown = mem_r32s(mem_r32(K_RECORDER) + 0x1844);
-    if (shown >= 0) {
+    if (shown >= 0 && shown < 64) {
         const u32 e = mem_r32(mem_r32(G_SLOTS) + 4 * ((u32)(shown)));
         subj = e + 8;
         kind = 2;
@@ -259,16 +262,18 @@ u32 replay_record(u32 rec)
 {
     
     GUEST_FRAME(f, 0x20);
+    const u32 words = mem_r32(rec) & 15u;
+    if (!words) return rec + 4;
     const u32 base = mem_r32(K_RECORDER) + 0x1020;
     switch ((mem_r32(rec) >> 4) & 7u) {
     case 0: recorder_fold_state(rec, base); break;
-    case 1: recorder_fold_move(rec, base); break;
+    case 1: if (words >= 4) recorder_fold_move(rec, base); break;
     case 2: replay_weapon(rec); break;
     case 3: replay_effect(rec); break;
-    case 4: tile_redo(rec); break;
+    case 4: if (words >= 2) tile_redo(rec); break;
     default: break;
     }
-    return rec + 4 * (mem_r32(rec) & 0xFu);
+    return rec + 4 * words;
 }
 
 /* 8007E998 */
@@ -278,7 +283,9 @@ void replay_weapon(u32 rec)
     GUEST_FRAME(f, 0x58);
     const u32 h = mem_r32(rec);
     const u32 i = (h >> 9) & 0x7Fu;
-    u32 whole(u32 w) { return ((u32)((mem_r32s(w) >> 12) << 12)); }
+    const u32 op = (h >> 7) & 3u;
+    if ((op == 0 && (h & 15u) < 6) || (op == 2 && (h & 15u) < 4)) return;
+    u32 whole(u32 w) { return mem_r32(w) & ~0xFFFu; }
     u32 angle(u32 w) { return ((u32)(((s32)(mem_r32(w) << 20)) >> 18)); }
     switch ((h >> 7) & 3u) {
     case 0: {
@@ -440,13 +447,15 @@ u32 replay_tile_record(u32 rec, u32 end, u32 redo)
     mem_w32(end, 0);
     const u32 h = mem_r32(rec);
     const u32 kind = (h >> 4) & 7u;
+    const u32 words = h & 15u;
+    if (!words) return rec + 4;
     if (kind == 0) {
         if (!((h >> 7) & 7u)) mem_w32(end, 1);
-    } else if (kind == 4) {
+    } else if (kind == 4 && words >= 2) {
         if (redo) tile_redo(rec);
         else tile_undo(rec);
     }
-    return rec + 4 * (mem_r32(rec) & 0xFu);
+    return rec + 4 * words;
 }
 
 /* 8007EC54 */
@@ -455,12 +464,12 @@ void replay_tiles(u32 redo)
     
     GUEST_FRAME(f, 0x28);
     const u32 end = FRAME_AT(f, 0x10);
+    ReplayRing ring = replay_ring(mem_r32(K_RECORDER));
     u32 p = mem_r32(mem_r32(K_RECORDER) + 16);
     for (s32 i = 0; i < mem_r32s(mem_r32(K_RECORDER)); ++i) {
         mem_w32(end, 0);
         do {
-            const u32 r = mem_r32(K_RECORDER);
-            if (((s32)(p)) >= mem_r32s(r + 8)) p = mem_r32(r + 4);
+            if (!replay_next(&ring, &p)) return;
             p = replay_tile_record(p, end, redo);
         } while (!mem_r32(end));
     }
@@ -469,7 +478,7 @@ void replay_tiles(u32 redo)
 /* 8006C6B8 */
 void missile_replay_show(u32 i, u32 model, u32 at)
 {
-    
+    if (i >= 32) return;
     const u32 wp = mem_r32(G_WEAPONS);
     const u32 o = wp + 200 + 164 * i;
     mem_w32(wp + K_MISSILE_MASK, mem_r32(wp + K_MISSILE_MASK) | wrap_shl(1u, i & 31u));
@@ -486,7 +495,7 @@ void missile_replay_show(u32 i, u32 model, u32 at)
 /* 8006C740 */
 void missile_replay_hide(u32 i)
 {
-    
+    if (i >= 32) return;
     const u32 wp = mem_r32(G_WEAPONS);
     mem_w32(wp + K_MISSILE_MASK, mem_r32(wp + K_MISSILE_MASK) & ~wrap_shl(1u, i & 31u));
 }
@@ -495,6 +504,7 @@ void missile_replay_hide(u32 i)
 void bullet_replay_spawn(u32 i, u32 at, u32 vel, u32 gun)
 {
     
+    if (gun >= 6 || i >= 128) return;
     GUEST_FRAME(f, 0x60);
     const u32 mask = mem_r32(G_WEAPONS) + K_BULLET_MASKS
         + 4u * ((u32)(((s32)(i)) >> 5));
@@ -507,7 +517,7 @@ void bullet_replay_spawn(u32 i, u32 at, u32 vel, u32 gun)
         {0x20410u, 37, 0x800}, {0x20820u, 24, 0x990}, {0x41040u, 62, 0x4C0},
         {0x82080u, 35, 0},     {0x94103u, 16, 0},     {0x98202u, 16, 0x800},
     };
-    if (gun < 6) {
+    {
         mem_w32(b, kGuns[gun].flags);
         mem_w32(b + 4, kGuns[gun].life);
         mem_w16(v, 0);

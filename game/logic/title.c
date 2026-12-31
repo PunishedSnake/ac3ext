@@ -326,10 +326,14 @@ void t1_account_setup(u32 icons, u32 names)
         mem_w32(mem_r32(K_ACCOUNT) + 0x5C, 0);
     }
     const u32 ptrs = FRAME_AT(f, 0x10);
-    const s32 n = dir_pointers(icons, ptrs);
+    /* Three 128-byte icons fit before the name block at +0x200. */
+    const u32 dir = mem_r32(icons);
+    const u32 n = dir && mem_r32s(dir) > 0 ? AC3_MIN(mem_r32(dir), 3u) : 0;
+    for (u32 k = 0; k < n; ++k)
+        mem_w32(ptrs + 4 * k, dir + (mem_r32(dir + 4 + 4 * k) & ~3u));
     mem_w8(mem_r32(K_ACCOUNT) + 2, ((u32)(n + 0x10)));
-    for (u32 i = 0; i < 8; ++i) mem_w32(mem_r32(K_ACCOUNT) + 0x60 + 4 * i, mem_r32(mem_r32(ptrs) + 4 * i + 0x14));
-    for (s32 k = 0; k < n; ++k)
+    if (n) for (u32 i = 0; i < 8; ++i) mem_w32(mem_r32(K_ACCOUNT) + 0x60 + 4 * i, mem_r32(mem_r32(ptrs) + 4 * i + 0x14));
+    for (u32 k = 0; k < n; ++k)
         for (u32 i = 0; i < 32; ++i)
             mem_w32(mem_r32(K_ACCOUNT) + (((u32)(k)) << 7) + 0x80 + 4 * i,
                   mem_r32(mem_r32(ptrs + 4u * ((u32)(k))) + 4 * i + 0x40));
@@ -573,7 +577,8 @@ u32 lib_vsprintf(u32 buf, u32 fmt, u32 args)
     const u32 cursor = FRAME_AT(f, 0x10);
     mem_w32(cursor + 4, buf);
     mem_w32(cursor, buf);
-    const u32 n = text_format(fmt, args, cursor);
+    text_format(fmt, args, cursor);
+    const u32 n = mem_r32(cursor) - buf;
     mem_w8(buf + n, 0);
     return n;
 }

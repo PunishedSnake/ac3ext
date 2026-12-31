@@ -131,11 +131,11 @@ void snd_queue_update(void)
 {
     
     GUEST_FRAME(f, 0x18);
-    const u32 idx = mem_r8(K_QUEUE_INDEX);
+    const u32 idx = mem_r8(K_QUEUE_INDEX) & 31u;
     const u32 p = K_QUEUE + 4 * idx;
     const u32 voice = mem_r8(p + 1);
     if (voice != 255) {
-        if (mem_r8(G_VOICES + 20 * voice + 3)) return;
+        if (voice < 24 && mem_r8(G_VOICES + 20 * voice + 3)) return;
         mem_w8(p + 1, 255);
         mem_w8(p, 255);
         mem_w16(p + 2, 0xFFFF);

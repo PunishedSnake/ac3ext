@@ -41,7 +41,7 @@ u32 o1_clip_fade_done(void)
     
     const u32 screens = mem_r32(K_SCREENS), clip = mem_r32(screens + 44);
     const u32 index = ((u32)(mem_r16s(clip + 12)));
-    return mem_r16s(mem_r32(screens + K_FADE_STATES) + 2 * index) == 2;
+    return index < 16 && mem_r16s(mem_r32(screens + K_FADE_STATES) + 2 * index) == 2;
 }
 
 /* 800CFD28 */

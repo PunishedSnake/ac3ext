@@ -2,6 +2,12 @@
 
 ## Current state, 31 December 2026
 
+Read the [translated logic audit and expansion limits](TRANSLATED_LOGIC_AUDIT.md)
+before adding aircraft, rewards or script commands. The simulator now owns
+its expanded rows on the EE. Save IDs and stock flight tables are unchanged.
+The next manual checks are a completed-save hangar, imported aircraft and
+wingmen, mission 42, replay wrap and save/reload.
+
 **Keep the queued flight swap. Test mip warmup and audio recovery.**
 [PR #12](https://github.com/PunishedSnake/ac3ext/pull/12) defaults to
 Hybrid, Emotion Pool 15, stages 8191 and [policy 255](EMOTION_POOL.md#renderer-policy).
@@ -18,6 +24,9 @@ and picture quality for this build are still open.
 
 | Revision | What the next developer can rely on |
 |---|---|
+| `a874ab6` | Expanded hangar and crew lists, guarded plane records, story and briefing tables. |
+| `5d69540` | Independent audit fixes including SDK pins, visible build warnings and checked resource loads. |
+| `1eb02cf` | Pre-audit renderer and audio baseline for comparisons. |
 | `d23fb7c` | First default 255 flight. Warmup had 717 pending requests and zero background cells. Use it as the previous build for an A/B run. |
 | `a5df443` | Control for queued flight swaps. The 193033 combined run used 8191, Hybrid and pool 15. See the [steady windows](RENDERER_ROADMAP.md#flight-timing-and-logging). |
 | `d2515b6` | Historical staging and mip comparison. No matching flight log for a speed comparison with `719c67e`. |

@@ -21,7 +21,7 @@ u32 o2_campaign_brief_begin(void)
     const u32 scene = mem_r32(G_SCENE);
     mem_w32(scene + 0x96C, (mem_r32(scene + 0x96C) | 0x80u) & ~0x40u);
     const s32 mission = mem_r16s(scene + SC_MISSION);
-    const u32 missionKind = mem_r8(K_MISSION_KINDS + ((u32)(mission)));
+    const u32 missionKind = (u32)mission < 60 ? mem_r8(K_MISSION_KINDS + (u32)mission) : 0;
     if (missionKind == 0) {
         mem_w32(mem_r32(K_MENU) + 0x94, 0x60000002u);
         mem_w16(scene + 0x954, 1);
@@ -42,7 +42,7 @@ u32 o2_campaign_brief_begin(void)
     const u32 list = mem_r32(mem_r32(mem_r32(K_MENU) + 0x120));
     mem_w32(brief + 8, list); mem_w32(brief + K_REMAINING, mem_r32(list));
     mem_w32(brief + 24, list + 4);
-    const u32 seen = mem_r8(mem_r32(G_SCENE) + 0x95E);
+    const u32 seen = AC3_MIN(mem_r8(mem_r32(G_SCENE) + 0x95E), mem_r32(list));
     mem_w32(brief + K_PAGE_CURSOR, list + 4 + 4 * seen);
     mem_w32(brief + K_REMAINING, mem_r32(brief + K_REMAINING) - seen);
     o2_page_request();
@@ -54,6 +54,7 @@ u32 o2_campaign_brief_begin(void)
     for (s32 entry = 15; entry >= 0; --entry) mem_w16(mem_r32(K_BRIEF) + 0x52C + 160 * entry, 0);
     for (s32 entry = 15; entry >= 0; --entry) mem_w16(mem_r32(K_BRIEF) + 0x1450 + 32 * entry, 0);
     mem_w16(mem_r32(K_MENU) + 0x86, 1);
+    if (!mem_r32(brief + K_REMAINING)) return 0;
     u8 pageKind(void) {
         const s32 page = mem_r16s(mem_r32(mem_r32(K_BRIEF) + K_PAGE_CURSOR));
         return mem_r8(K_PAGE_TABLE + 8 * ((u32)(page)) + 6);
@@ -61,7 +62,6 @@ u32 o2_campaign_brief_begin(void)
     mem_w32(mem_r32(K_BRIEF) + 0x28, o2_page_has_picture(pageKind()));
     mem_w32(mem_r32(K_BRIEF) + 0x1C, o2_page_layout(pageKind()));
     if (pageKind() != 10) return 10;
-    if (!mem_r32(mem_r32(K_BRIEF) + K_REMAINING)) return 0;
     mem_w32(mem_r32(K_MENU) + 0x94, 0x60000005u);
     const u32 currentScene = mem_r32(G_SCENE);
     mem_w32(currentScene + 0x3A0, 3);
