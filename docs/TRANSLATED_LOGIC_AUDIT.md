@@ -21,6 +21,10 @@ Changes in `6f1f4c7` and `5d69540` address the twelve reported issues.
 | 10 | Native C warnings are visible. With profile feedback enabled, missing profiles are quiet and stale profile mismatches remain warnings. Regenerate profiles after changes to hot code. |
 | 11, 12 | Validate language identifiers before copying them and diagnose malformed launcher name mappings during argument parsing. |
 
+The training set marked `after 75b44d4` gives GCC an inconsistent edge
+count for the revised targeting code. Only `targeting.o` skips that set.
+A new training revision restores its profile automatically.
+
 The PS2 sound sender also checks whether a failed RPC disabled audio before
 appending commands or sample data. This is a failure-path precaution. No
 timeout was reproduced on a console.
