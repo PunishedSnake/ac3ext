@@ -12,7 +12,7 @@
 
 #include <stdint.h>
 
-#define FAR_VU_MATS 8              /* materials per batch (each opaque and fading) */
+#define FAR_VU_MATS 16             /* materials per batch */
 
 /* The map's materials in tables of FAR_VU_MATS: each tile model that has no
  * more of them names those of one table (far_terrain.c, plan_tables) */
@@ -69,9 +69,9 @@ static inline FarVertexRef far_vertex_ref(uintptr_t data, uint32_t nv)
 
 typedef struct {
     float o[3];                    /* the tile's origin in view space */
-    uint8_t local_mats;           /* map overflow: use material ids local to each run */
-    uint8_t material_mask;         /* live global IDs, zero for local/unspecified */
-    uint8_t packed;               /* verts points at a FarVertexRef followed by signed V4-16 */
+    uint16_t material_mask;        /* live global IDs, zero for local/unspecified */
+    uint8_t local_mats : 1;       /* map overflow: use material ids local to each run */
+    uint8_t packed : 1;           /* verts points at a FarVertexRef followed by signed V4-16 */
     uint8_t fade;                 /* it reaches into the fading stretch (far_vu_fade), 0: not */
     const void *verts;            /* nv x (x, y, z, 1), 16-byte aligned */
     uint16_t nv;

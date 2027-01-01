@@ -348,9 +348,10 @@ static void on_field(void)
                    ep_stats.pairs, ep_stats.both, ep_stats.first_only, ep_stats.second_only, ep_stats.pair_reject);
         rt_log("terrain sharing: models %u tiles %u fresh %u\n",
                    ep_stats.paired_models, ep_stats.paired_tiles, ep_stats.pair_refresh);
-        rt_log("horizon: views %u faces %u writes %u candidates %u stops %u peak us %u\n",
-                   ep_stats.horizon_views, ep_stats.horizon_faces, ep_stats.horizon_writes, ep_stats.horizon_hidden,
-                   ep_stats.horizon_stops, ep_stats.horizon_peak/295);
+        {
+            extern u32 g_hide_views, g_hide_walls, g_hide_asked, g_hide_tiles;
+            rt_log("land hides: views %u walls %u asked %u hidden %u\n", g_hide_views, g_hide_walls, g_hide_asked, g_hide_tiles);
+        }
         rt_log("pool census: peaks work/mip/land/disc %u/%u/%u/%u sets %u largest open %u\n",
                    ep_stats.owner_peak[0], ep_stats.owner_peak[1], ep_stats.owner_peak[2], ep_stats.owner_peak[3],
                    ep_stats.owner_sets, ep_stats.largest_open);
@@ -360,24 +361,17 @@ static void on_field(void)
         rt_log("tile victims: loans %u frees %u saves %u hits %u bad %u denied %u\n",
                    ep_stats.victim_loans, ep_stats.victim_frees, ep_stats.victim_saves, ep_stats.victim_hits,
                    ep_stats.victim_bad, ep_stats.victim_fail);
-        rt_log("terrain spans: merged %u gaps %u skipped %u thin writes %u\n",
-                   ep_stats.hz_merged, ep_stats.hz_gaps, ep_stats.hz_skipped, ep_stats.probe_thin);
         rt_log("material slots: moves %u runs %u dirty %u live %u\n",
                    ep_stats.material_moves, ep_stats.material_runs, ep_stats.material_dirty, ep_stats.material_slots);
         rt_log("world replay: worlds %u skipped %u packets %u qw %u with REF %u\n",
                    ep_stats.replay_worlds, ep_stats.replay_skips, ep_stats.replay_packets, ep_stats.replay_qw, ep_stats.replay_ref);
-        if (ep_stats.stages)
-            rt_log("stage work: forecast %u trim qw %u clusters %u edges %u intervals %u hits %u puffs %u loan %u idle %u\n",
+        rt_log("stage work: forecast %u trim qw %u clusters %u edges %u puffs %u loan %u idle %u\n",
                    ep_stats.predicted_first, ep_stats.trimmed_qw, ep_stats.cluster_tiles, ep_stats.edge_shared,
-                   ep_stats.detached, ep_stats.detached_hits, ep_stats.puff_runs, ep_stats.victim_limit, ep_stats.victim_idle);
+                   ep_stats.puff_runs, ep_stats.victim_limit, ep_stats.victim_idle);
         rt_log("mip equality: checks %u matches %u bytes %u\n",
                    ep_stats.equal_checks, ep_stats.equal_matches, ep_stats.equal_bytes);
         rt_log("cloud samples: puffs %u empty %u saved qwords %u replayed puffs %u\n",
                    ep_stats.clouds, ep_stats.clouds_empty, ep_stats.clouds_qw, ep_stats.cloud_replayed);
-        rt_log("land probe: views %u faces %u writes %u candidates %u stops %u peak us %u last tick/strip/run/quad %u/%u/%u/%u\n",
-                   ep_stats.probe_views, ep_stats.probe_faces, ep_stats.probe_cells, ep_stats.probe_hidden,
-                   ep_stats.probe_stops, ep_stats.probe_peak/295, ep_stats.probe_tick, ep_stats.probe_strip,
-                   ep_stats.probe_run, ep_stats.probe_face);
         rt_log("terrain edge: hits %u fills %u skips %u\n", ep_stats.edge_hits, ep_stats.edge_fills, ep_stats.edge_skips);
         rt_log("emotion cache: asks %u changed %u readbacks %u pinned spans %u forced %u peak us %u\n",
                    ep_stats.cost_asks, ep_stats.cost_changed, ep_stats.cost_reads,

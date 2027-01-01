@@ -27,13 +27,10 @@ typedef struct {
     uint32_t service_peak, service_total, changes, pressure;
     uint32_t stages, sampled, bound_hits, bound_scans, near_only, priority, post_reuse, post_busy;
     uint32_t edge_hits, edge_fills, edge_skips;
-    uint32_t probe_views, probe_faces, probe_cells, probe_hidden, probe_stops, probe_peak;
-    uint32_t probe_strip, probe_run, probe_face, probe_tick;
     uint32_t clouds, clouds_empty, clouds_qw, cloud_pending, cloud_replayed;
     uint32_t owner_peak[EP_OWNERS], owner_sets, largest_open;
     uint32_t loans, returns, ghost_reads, ghost_hits[4], ghost_stale;
     uint32_t pairs, both, first_only, second_only, pair_reject;
-    uint32_t horizon_views, horizon_faces, horizon_writes, horizon_hidden, horizon_stops, horizon_peak;
     uint32_t fb_delta[4], fb_repeat, waits, gated, released, gate_peak, gate_slices;
     uint32_t dma_stamps, dma_peak, resume_peak;
     uint32_t policy, queued_same, presented_next, queued_late, queued_pending;
@@ -41,11 +38,10 @@ typedef struct {
     uint32_t jobs, job_cells, job_peak, job_over, job_crossed;
     uint32_t job_ready, job_paced, job_palette, job_missed, job_voted, job_cancelled;
     uint32_t victim_loans, victim_frees, victim_hits, victim_saves, victim_bad, victim_fail;
-    uint32_t hz_merged, hz_gaps, hz_skipped, probe_thin;
     uint32_t material_runs, material_dirty, material_slots, material_moves;
     uint32_t replay_worlds, replay_packets, replay_qw, replay_ref, replay_skips;
     uint32_t victim_limit, victim_idle, predicted_first, trimmed_qw;
-    uint32_t cluster_tiles, edge_shared, detached, detached_hits, puff_runs;
+    uint32_t cluster_tiles, edge_shared, puff_runs;
     uint32_t equal_checks, equal_matches, equal_bytes;
 } EpStats;
 extern EpStats ep_stats;

@@ -61,7 +61,7 @@ u32 display_index4(u32 tpage, u32 u, u32 v);
 
 /* corners: (-x,-z) (+x,-z) (-x,+z) (+x,+z); edge: the same from the nearest
  * vertex alone; top, foot: the model's height extremes (y down) */
-typedef struct { u32 addr; s16 corner[4], edge[4]; u32 rgb; s16 top, foot; u8 state, cliff; } FmModel;
+typedef struct { u32 addr; s16 corner[4], edge[4]; u32 rgb; s16 top, foot; u8 state, cliff, solid; } FmModel;
 static FmModel s_fm[MAP_TILES];
 u32 g_land_lower, g_land_hidden;
 s32 g_land_view[6];
@@ -162,7 +162,7 @@ static int summarize(FmModel *m, u32 addr)
         vx[3 * g + 2] = (s16)w2; vy[3 * g + 2] = (s16)(w2 >> 16); vz[3 * g + 2] = (s16)w4;
     }
     /* colour: texels sampled over each quad, times its colour, by area */
-    float sum[3] = { 0, 0, 0 }, weight = 0;
+    float sum[3] = { 0, 0, 0 }, weight = 0, cover = 0;   /* (cover: what its opaque faces fill of the tile, from above) */
     static u8 seen[258];
     memset(seen, 0, sizeof seen);
     for (u32 gouraud = 0; gouraud < 2; ++gouraud) {
@@ -183,6 +183,7 @@ static int summarize(FmModel *m, u32 addr)
             const u32 hits = quad_colour(p, gouraud, qs);
             if (!hits) continue;
             for (u32 j = 0; j < 4; ++j) seen[k[j]] = 1;
+            if (hits == 16 && !(mem_r32(p + 32) >> 24 & 2u)) cover += area - 1.0f;
             for (u32 c = 0; c < 3; ++c) sum[c] += qs[c] / (float)hits * area;
             weight += area;
         }
@@ -264,6 +265,7 @@ static int summarize(FmModel *m, u32 addr)
     m->top = 0x7FFF; m->foot = -0x8000;
     for (s32 i = 0; i < nv; ++i) { if (vy[i] < m->top) m->top = vy[i]; if (vy[i] > m->foot) m->foot = vy[i]; }
     if (weight <= 0) return 0;
+    m->solid = !m->cliff && fabsf(cover - (float)FM_TILE * FM_TILE) < 4.0f * FM_TILE;   /* (land_hide.h: nothing of it open or twice) */
     m->rgb = clampu8((s32)(sum[0] / weight)) | clampu8((s32)(sum[1] / weight)) << 8 | clampu8((s32)(sum[2] / weight)) << 16;
     return 1;
 }
@@ -314,6 +316,14 @@ static inline const FmModel *tile(s32 tx, s32 tz, int *ready)
         s_ph_sum += fm_cycles() - t; ++s_ph_nsum;
     }
     return m->state == 1 ? m : NULL;
+}
+
+/* The lowest point of a model that is solid ground all over its tile (y
+ * down); below everything if it is not, or not summed up yet. */
+int far_land_floor(u32 index)
+{
+    const FmModel *m = &s_fm[index & (MAP_TILES - 1)];
+    return index && m->state == 1 && m->solid ? m->foot : 0x7FFF;
 }
 
 /* The mesh's vertices, one per tile corner, worked out once per map: the
@@ -1408,240 +1418,6 @@ u32 g_land_wrapped;         /* rows across the map's edge */
 typedef struct { s16 b, n; } FlOp;    /* n: cells of a run; 0: one cell from its tiles */
 typedef enum { FL_ROW_OK, FL_ROW_STRIPS, FL_ROW_BUDGET } FlRowResult;
 
-/* X. Diagnostic only. Walk the completed patch list in reverse painter
- * order. A convex face can cover a cell only with all four corners
- * strictly inside. Each depth is an upper bound in units of eight.
- * This never returns a visibility decision to the drawing code. */
-enum { PROBE_W = 64, PROBE_H = 48, PROBE_FACES = 96, PROBE_VISITS = 1024 };
-static struct { u16 *depth; EpHandle owner; int tried; u32 left; int focus; } s_probe;
-static void probe_reset(void)
-{
-    if (s_probe.owner) ep_release(&s_probe.owner);
-    s_probe.depth = NULL;
-    s_probe.tried = 0;
-}
-static void probe_quad(const FarMeshFrame *f, const FarPatchRun *r, u32 v,
-                       u32 strip, u32 run, u32 tick)
-{
-    float x[4], y[4], dx[4], dy[4], near_z=524288.f, far_z=0;
-    float x0=PROBE_W, x1=0, y0=PROBE_H, y1=0;
-    for (u32 j=0; j<4; ++j) {
-        const s16 *p = r->corners + 4*(v + (j ^ (j >> 1)));  /* strip perimeter 0,1,3,2 */
-        const float a = (float)r->at[0]+p[0], b = (float)r->at[1]+p[1], c = (float)r->at[2]+p[2];
-        const float z = a*f->r[2][0]+b*f->r[2][1]+c*f->r[2][2];
-        if (!(z>128 && z<524240 && z+16.f<f->alpha0)) return;
-        const float k = (f->h * (s_probe.focus ? 0.4f : 0.2f)) / z;
-        x[j] = 32.f + (a*f->r[0][0]+b*f->r[0][1]+c*f->r[0][2])*k*f->squeeze;
-        y[j] = 24.f + (a*f->r[1][0]+b*f->r[1][1]+c*f->r[1][2])*k;
-        if (!(x[j]>0.25f && y[j]>0.25f && x[j]<63.75f && y[j]<47.75f)) return;
-        if (x[j]<x0) x0=x[j];
-        if (x[j]>x1) x1=x[j];
-        if (y[j]<y0) y0=y[j];
-        if (y[j]>y1) y1=y[j];
-        if (z<near_z) near_z=z;
-        if (z>far_z) far_z=z;
-    }
-    float sign=1;
-    for (int j=0; j<4; ++j) {
-        const int next=(j+1)&3, other=(j+2)&3;
-        const float a=x[next]-x[j], b=y[next]-y[j];
-        const float cross=a*(y[other]-y[j])-b*(x[other]-x[j]);
-        if (!j && cross<0) sign=-1;
-        if (cross*sign<0.0001f) return;  /* folded, clipped or degenerate */
-        dx[j]=a*sign; dy[j]=b*sign;
-    }
-    const float pad=(s_probe.focus ? .1f : .05f);
-    const u32 l=(u32)(x0-pad), t=(u32)(y0-pad), h=(u32)(y1+pad), end=(u32)(x1+pad);
-    const u32 area=(h+1-t)*(end+1-l);
-    if (area>s_probe.left) { s_probe.left=0; return; }
-    s_probe.left-=area;
-    const u16 high=(u16)((u32)((far_z+16.f)/8.f)+1), low=(u16)((near_z-16.f)/8.f);
-    int covered=1;
-    ++ep_stats.probe_faces;
-    for (u32 j=t; j<=h; ++j) for (u32 i=l; i<=end; ++i) {
-        u16 *cell=&s_probe.depth[j*PROBE_W+i];
-        if (*cell<low) continue;
-        covered=0;
-        if (*cell<=high) continue;
-        int e=0;
-        for (; e<4; ++e) {
-            /* Apply the same guard to both sides of the comparison. */
-            const float a=(float)i+(dy[e]>0 ? 1.f+pad : -pad)-x[e];
-            const float b=(float)j+(dx[e]>0 ? -pad : 1.f+pad)-y[e];
-            if (dx[e]*b-dy[e]*a<=0.0001f) break;
-        }
-        if (e==4) {
-            *cell=high; ++ep_stats.probe_cells;
-            if (pad<.25f) ++ep_stats.probe_thin;
-        }
-    }
-    if (covered) {
-        ++ep_stats.probe_hidden;
-        ep_stats.probe_strip=strip; ep_stats.probe_run=run;
-        ep_stats.probe_face=v/4; ep_stats.probe_tick=tick;
-    }
-}
-
-static void probe_land(const FarMeshFrame *f, const FarLandStrip *s, u32 n, u32 tick)
-{
-    if (ep_stats.pressure>=EP_HIGH) {
-        if (s_probe.depth) probe_reset();
-        return;
-    }
-    const u32 size=PROBE_W*PROBE_H*sizeof(u16);
-    if (!s_probe.tried && ep_stats.pressure==EP_NORMAL) {
-        s_probe.tried=1;
-        s_probe.depth=ep_open(&s_probe.owner,EP_WORK,size);
-    }
-    if (!s_probe.depth) return;
-    const u32 start=fm_cycles();
-    /* Alternate full view and centre crop at twice the resolution.
-     * Same cell/face/time limits. Never carry coverage across pictures. */
-    s_probe.focus=(ep_stats.probe_views&1);
-    ++ep_stats.probe_views;
-    memset(s_probe.depth,0xff,size);
-    s_probe.left=PROBE_VISITS;
-    u32 count=0;
-    for (u32 i=n; i--;) {
-        if (s[i].cols || !s[i].runs) continue;
-        for (u32 j=s[i].nruns; j--;) {
-            const FarPatchRun *r=&s[i].runs[j];
-            for (u32 v=r->n; v>=4; v-=4) {
-                if (!s_probe.left || count++>=PROBE_FACES || fm_cycles()-start>=58982u) {
-                    ++ep_stats.probe_stops;
-                    goto done;
-                }
-                probe_quad(f,r,v-4,i,j,tick);
-            }
-        }
-    }
-done:
-    {
-        const u32 elapsed=fm_cycles()-start;
-        if (elapsed>ep_stats.probe_peak) ep_stats.probe_peak=elapsed;
-    }
-}
-
-/* AF. Only unmorphed, opaque grid faces. Cover a full two-pixel column
- * down to the lower edge, never bridge a gap. Depth is an upper bound
- * over the entire connected span. Diagnostic only, never skip a draw. */
-enum { HZ_COLS = 160 };
-typedef struct { float top, far, lo, hi, depth; } Horizon;
-static Horizon s_horizon[HZ_COLS];
-/* Merge only coplanar runs. Both rows need the same slope and
- * morphing must leave every intermediate vertex unchanged. */
-static unsigned horizon_width(const FarLandStrip *s, unsigned col)
-{
-    const unsigned at=s->skip+col;
-    const int step=(s16)s->h[0][at+1]-(s16)s->h[0][at];
-    for (unsigned j=1; j<=8 && col+j<s->cols; ++j) {
-        for (unsigned r=0; r<2; ++r) {
-            const u32 h=s->h[r][at+j];
-            if ((s16)h!=(s16)s->h[r][at]+step*(int)j ||
-                (s->morph[3] && (s16)h!=(s16)(h>>16))) return j==1 ? 1 : j-1;
-        }
-    }
-    const unsigned remaining=s->cols-1-col;
-    return remaining<8 ? remaining : 8;
-}
-
-static void horizon_quad(const FarMeshFrame *f, const FarLandStrip *s, unsigned col, unsigned width)
-{
-    float x[4], y[4], dx[4], dy[4], low=524288, high=0, left=320, right=0, top=240, bottom=0;
-    for (unsigned j=0; j<4; ++j) {
-        const unsigned row=j>>1, i=col+((j==1 || j==2) ? width : 0);
-        const u32 h=s->h[row][s->skip+i];
-        if (s->morph[3] && (s16)h != (s16)(h>>16)) return;
-        const float a=s->org[0]+i*(s->ab[0]+s->ba[0])+row*s->ab[0];
-        const float b=s->org[1]+(s16)h;
-        const float c=s->org[2]+i*(s->ab[2]+s->ba[2])+row*s->ab[2];
-        const float z=a*f->r[2][0]+b*f->r[2][1]+c*f->r[2][2];
-        if (!(z>128 && z+16<f->alpha0 && z<524240)) return;
-        const float k=f->h/z;
-        x[j]=f->ofx+(a*f->r[0][0]+b*f->r[0][1]+c*f->r[0][2])*k*f->squeeze;
-        y[j]=f->ofy+(a*f->r[1][0]+b*f->r[1][1]+c*f->r[1][2])*k;
-        if (!(x[j]>-512 && x[j]<832 && y[j]>-512 && y[j]<752)) return;
-        left=AC3_MIN(left,x[j]); right=AC3_MAX(right,x[j]);
-        top=AC3_MIN(top,y[j]); bottom=AC3_MAX(bottom,y[j]);
-        low=AC3_MIN(low,z); high=AC3_MAX(high,z);
-    }
-    if (left>=320 || right<=0 || top>=240 || bottom<=0) return;
-    float sign=1;
-    for (int j=0; j<4; ++j) {
-        const int n=(j+1)&3, m=(j+2)&3;
-        const float a=x[n]-x[j], b=y[n]-y[j], cross=a*(y[m]-y[j])-b*(x[m]-x[j]);
-        if (!j && cross<0) sign=-1;
-        if (cross*sign<0.01f) return;
-        dx[j]=a*sign; dy[j]=b*sign;
-    }
-    const int first=AC3_MAX(0,(int)((left-1.25f)*.5f));
-    const int last=AC3_MIN(HZ_COLS-1,(int)((right+1.25f)*.5f));
-    int hidden=1, detached=1;
-    ++ep_stats.horizon_faces;
-    for (int i=first; i<=last; ++i) {
-        Horizon *p=&s_horizon[i];
-        if (p->top<top-1.25f && p->far<low-16) continue;
-        hidden=0;
-        if (!(p->lo<top-1.25f && p->hi>bottom+1.25f && p->depth<low-16)) detached=0;
-        float lo=0, hi=240;
-        for (int e=0; e<4; ++e) {
-            /* Solve the inward-facing half-plane at the worse x edge,
-             * leaving 1.25 pixels on all sides for raster uncertainty. */
-            const float a=2*i+(dy[e]>0 ? 3.25f : -1.25f)-x[e];
-            const float b=dy[e]*a+.01f;
-            if (dx[e]>.001f) {
-                const float v=y[e]+b/dx[e]+1.25f;
-                if (v>lo) lo=v;
-            } else if (dx[e]<-.001f) {
-                const float v=y[e]+b/dx[e]-1.25f;
-                if (v<hi) hi=v;
-            } else if (dx[e]!=0 || b>=0) { hi=-1; break; }
-        }
-        if (hi>lo && hi<p->top) {
-            ++ep_stats.hz_gaps;
-            /* Keep one separate interval. No union across a gap and
-             * no change to bottom-connected coverage or draw decisions. */
-            if (hi-lo>p->hi-p->lo) {
-                p->lo=lo; p->hi=hi; p->depth=high+16;
-                ++ep_stats.detached;
-            }
-        }
-        if (hi>=p->top && lo<p->top) {
-            p->top=lo;
-            p->far=AC3_MAX(p->far,high+16);
-            ++ep_stats.horizon_writes;
-        }
-    }
-    if (hidden) ++ep_stats.horizon_hidden;
-    else if (detached) ++ep_stats.detached_hits;
-}
-
-static void horizon_land(const FarMeshFrame *f, const FarLandStrip *s, u32 n)
-{
-    const u32 start=fm_cycles();
-    ++ep_stats.horizon_views;
-    for (int i=0; i<HZ_COLS; ++i) s_horizon[i]=(Horizon){.top=240};
-    unsigned budget=96;
-    for (u32 i=n; i--;) {
-        if (fm_cycles()-start>=58982u) goto stop;
-        for (unsigned j=0; j+1<s[i].cols;) {
-            if (!budget-- || fm_cycles()-start>=58982u) goto stop;
-            const unsigned width=horizon_width(&s[i],j);
-            ep_stats.hz_merged+=width-1;
-            horizon_quad(f,&s[i],j,width);
-            j+=width;
-        }
-    }
-    goto done;
-stop:
-    ++ep_stats.horizon_stops;
-done:
-    {
-        const u32 elapsed=fm_cycles()-start;
-        if (elapsed>ep_stats.horizon_peak) ep_stats.horizon_peak=elapsed;
-    }
-}
-
 /* W. Every 2, 4 or 8 tile cell is aligned within an eight-tile repeat.
  * Only tile classes repeat. The corners on either side of the border,
  * the patch budget and the order relative to the camera stay live.
@@ -1916,7 +1692,6 @@ static int fm_sync(void)
     if (reset || revision != g_grid_revision) {
         ++g_land_grid_epoch; /* includes split/reflection */
         edge_reset();  /* includes local grid repairs and replay undo */
-        probe_reset();
         if (generation != g_map_generation && s_cliff_owner[0]) fl_pool_retire();
         else
         if (s_fm_key[0]) display_retire_geometry();
@@ -2278,11 +2053,6 @@ finished:
             display_far_range(fl_arena(buf)->quad, s_fl_made * sizeof(FlQuad));
             display_far_range(fl_arena(buf)->rgb, s_fl_made * sizeof(FlQuadRgb));
         }
-        if (!s_split && g_half == HALF_NONE && s_fl_runs)
-            probe_land(&s_mf[buf], s_fl_strip[buf], s_fl_ns, tick);
-        if (!s_split && g_half == HALF_NONE)
-            horizon_land(&s_mf[buf], s_fl_strip[buf], s_fl_ns);
-        else ++ep_stats.hz_skipped;
         display_far_land(ot_entry, s_fl_strip[buf], s_fl_ns);
     }
     display_far_mesh(ot_entry, vo, nv, so, ns);

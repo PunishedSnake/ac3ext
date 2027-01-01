@@ -26,7 +26,7 @@ void gsb_vu_far_near(int near) { s_vuf_near = near != 0; s_vuf_plain = near == 2
 
 #define VUF_CONSTS 13
 #define VUF_MAT0   13
-#define VUF_MATS   FAR_VU_MATS                           /* (x 2: opaque, fading) */
+#define VUF_MATS   FAR_VU_MATS
 #define VUF_MATQ   8                           /* qwords a material: A+D tag, 2 or 6 registers, the quad tag */
 #define VUF_VTX    141
 #define VUF_QUADS  397
@@ -164,7 +164,7 @@ int gsb_vu_far_ready(void) { return s_world_z; }
 /* Compare final GS words after page pinning, mip selection and CLUT
  * resolution. Identical addresses still execute TEX0 and reload the CLUT.
  * Never retain pointers into the DMA packet ring. */
-static unsigned char s_vuf_last[2 * VUF_MATS * VUF_MATQ * 16] __attribute__((aligned(64)));
+static unsigned char s_vuf_last[VUF_MATS * VUF_MATQ * 16] __attribute__((aligned(64)));
 static int vuf_material_upload(const void *src, int count)
 {
     unsigned char *last = s_vuf_last;
@@ -191,7 +191,7 @@ int g_vu_sparse_materials = 1;
 /* Trim only the outer edges of existing UNPACK runs. The packet bound,
  * number of commands and the contents of every live VU slot are unchanged. */
 static int s_vuf_trim;
-static unsigned char s_vuf_lo[2*VUF_MATS], s_vuf_hi[2*VUF_MATS];
+static unsigned char s_vuf_lo[VUF_MATS], s_vuf_hi[VUF_MATS];
 static unsigned vuf_material_delta(const void *src, unsigned live)
 {
     static unsigned resident;
@@ -225,7 +225,7 @@ static unsigned vuf_material_delta(const void *src, unsigned live)
 /* A batch's constants and materials as VU1 has them (from qword 1 on), put
  * together here and then written into the packet in one go, without what VU1
  * still holds: the packet is only ever written (gs_core.c, packet_window). */
-static qword s_vuf_head[1 + VUF_MAT0 + 2 * VUF_MATS * VUF_MATQ] __attribute__((aligned(64)));
+static qword s_vuf_head[1 + VUF_MAT0 + VUF_MATS * VUF_MATQ] __attribute__((aligned(64)));
 
 /* Each skipped slot frees eight qwords and a new UNPACK costs one. */
 static int vuf_pack(qword *b, const qword *head, int prefix, unsigned live)
@@ -557,8 +557,7 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
         /* z_apply(1) already enabled writes for every opaque material. */
     }
     close_direct();
-    const int variants = tables == 3 ? 2 : 1;
-    const int head_qw = VUF_CONSTS + VUF_MATQ * variants * nm;
+    const int head_qw = VUF_CONSTS + VUF_MATQ * nm;
     room(1 + head_qw);
     qword *const b = s_vuf_head;
     float (*c)[4] = (float (*)[4])&b[1];
@@ -602,39 +601,37 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
     c[11][0] = 128.0f; c[11][1] = 1.0f / 256.0f; c[11][2] = (s_vuf_near ? Z_C : Z_C / Z_FAR_F) * zk; c[11][3] = Z_GROUND * zk;
     b[1 + 12].lo = GIF_TAG(0, 1, 0, 0, 0, 0); b[1 + 12].hi = 0;   /* EOP */
     const int delta = g_vu_sparse_materials;
-    for (int table = 0; table < variants; table++)
-        for (int m = 0; m < nm; m++) {
-            qword *e = &b[1 + VUF_MAT0 + VUF_MATQ * (table * nm + m)];
-            if (!(live & (1u << m))) {
-                if (!delta) memset(e, 0, VUF_MATQ * sizeof *e);
-                continue;
-            }
-            const int v = table || tables == 2;
-            const int semi = (op[m] & 2) != 0;
-            e[0].lo = GIF_TAG((compact ? 2 : 6), 1, 0, 0, 0, 1); e[0].hi = GIF_AD;
-            e[1].lo = texclut[m]; e[1].hi = GS_REG_TEXCLUT;
-            e[2].lo = tex0[m]; e[2].hi = GS_REG_TEX0_2;
-            if (compact) memset(e + 3, 0, 4 * sizeof *e);
-            else {
-                e[3].lo = mip[m]; e[3].hi = GS_REG_MIPTBP1_2;
-                e[4].lo = tex1[m]; e[4].hi = GS_REG_TEX1_2;
-                /* fading: Cs As + Cd (1 - As), As from the vertices */
-                e[5].lo = v && !semi ? GS_SET_ALPHA(0, 1, 0, 1, 0) : alpha[m]; e[5].hi = GS_REG_ALPHA_2;
-                e[6].lo = zbuf[m]; e[6].hi = GS_REG_ZBUF_2;
-            }
-            const uint64_t pr = (v ? prim[m] | (1ull << 6) : prim[m]) | (f->fog ? 1ull << 5 : 0);   /* fading: ABE; fog: FGE */
-            e[7].lo = GIF_TAG(4, 0, 1, pr & 0x7FF, 0, 3); e[7].hi = f->fog ? 0x412 : 0x512;   /* ST, RGBAQ, XYZ2 (fog: XYZF2) */
+    for (int m = 0; m < nm; m++) {
+        qword *e = &b[1 + VUF_MAT0 + VUF_MATQ * m];
+        if (!(live & (1u << m))) {
+            if (!delta) memset(e, 0, VUF_MATQ * sizeof *e);
+            continue;
         }
+        const int v = tables == 2;
+        const int semi = (op[m] & 2) != 0;
+        e[0].lo = GIF_TAG((compact ? 2 : 6), 1, 0, 0, 0, 1); e[0].hi = GIF_AD;
+        e[1].lo = texclut[m]; e[1].hi = GS_REG_TEXCLUT;
+        e[2].lo = tex0[m]; e[2].hi = GS_REG_TEX0_2;
+        if (compact) memset(e + 3, 0, 4 * sizeof *e);
+        else {
+            e[3].lo = mip[m]; e[3].hi = GS_REG_MIPTBP1_2;
+            e[4].lo = tex1[m]; e[4].hi = GS_REG_TEX1_2;
+            /* fading: Cs As + Cd (1 - As), As from the vertices */
+            e[5].lo = v && !semi ? GS_SET_ALPHA(0, 1, 0, 1, 0) : alpha[m]; e[5].hi = GS_REG_ALPHA_2;
+            e[6].lo = zbuf[m]; e[6].hi = GS_REG_ZBUF_2;
+        }
+        const uint64_t pr = (v ? prim[m] | (1ull << 6) : prim[m]) | (f->fog ? 1ull << 5 : 0);   /* fading: ABE; fog: FGE */
+        e[7].lo = GIF_TAG(4, 0, 1, pr & 0x7FF, 0, 3); e[7].hi = f->fog ? 0x412 : 0x512;   /* ST, RGBAQ, XYZ2 (fog: XYZF2) */
+    }
     const int materials = head_qw - VUF_CONSTS;
-    const unsigned active = variants == 2 ? live | (live << nm) : live;
     const int prefix = delta ? materials : vuf_material_upload(&b[1 + VUF_MAT0], materials);
     s_vuf_trim = delta;
-    const unsigned changed = delta ? vuf_material_delta(&b[1 + VUF_MAT0], active)
-                                   : g_vu_sparse_materials ? active : ~0u;
+    const unsigned changed = delta ? vuf_material_delta(&b[1 + VUF_MAT0], live)
+                                   : g_vu_sparse_materials ? live : ~0u;
     if (delta) {
         ++ep_stats.material_runs;
-        ep_stats.material_slots+=__builtin_popcount(active);
-        ep_stats.material_dirty+=__builtin_popcount(active & changed);
+        ep_stats.material_slots+=__builtin_popcount(live);
+        ep_stats.material_dirty+=__builtin_popcount(live & changed);
     }
     const int packet = vuf_pack(&s_pkt[s_cur][s_n], b, prefix, changed);
 #ifdef AC3_NATIVE_PS2
@@ -684,7 +681,6 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
     for (int t = 0; t < n; t++) {
         const FarVuTile *tl = &tiles[t];
         if (!tl->nq || !tl->nv || tl->nv > 256) continue;
-        const uint32_t matbase = tables == 3 && tl->fade ? (uint32_t)nm : 0u;
         const uint32_t chunk = tl->clip && most > VUF_CHUNK_C ? VUF_CHUNK_C : most;
         const uint32_t prog = VIF_MSCAL(tl->clip ? VU_CLIP_PROG : VU_FAR_PROG);
         /* the vertices, transformed in place: read where they lie by the DMA
@@ -711,7 +707,7 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
         float *o = (float *)&h[1];
         o[0] = tl->o[0]; o[1] = tl->o[1]; o[2] = tl->o[2]; o[3] = s_vuf_blend || tl->fade ? 1.0f : 0.0f;
         uint32_t *cnt = (uint32_t *)&h[2];
-        cnt[0] = tl->nv; cnt[1] = group > 1 ? tl->nq : first; cnt[2] = first ? 2u * group + near_grid : near_grid ? 3 : 0; cnt[3] = matbase | bank | (tl->packed ? 16u : 0u);
+        cnt[0] = tl->nv; cnt[1] = group > 1 ? tl->nq : first; cnt[2] = first ? 2u * group + near_grid : near_grid ? 3 : 0; cnt[3] = bank | (tl->packed ? 16u : 0u);
         s_n += 3;
         if (tl->clip) {
             vif_qword(&s_pkt[s_cur][s_n], VIF_NOP, VIF_NOP, VIF_NOP, VIF_UNPACK_V4_32(5, VUF_CLIP_AT));
@@ -816,7 +812,7 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
                 qword *qh = &s_pkt[s_cur][s_n];
                 vif_qword(&qh[0], VIF_FLUSH, VIF_STCYCL11, VIF_NOP, VIF_UNPACK_V4_32(1, 4));
                 uint32_t *cq = (uint32_t *)&qh[1];
-                cq[0] = tl->nv; cq[1] = k; cq[2] = 1; cq[3] = matbase;
+                cq[0] = tl->nv; cq[1] = k; cq[2] = 1; cq[3] = 0;
                 s_n += 2;
                 dma_ref(f->arena_bit, &tl->quads[FAR_VU_QUAD_WORDS * q0], (int)qwc, VIF_NOP, VIF_UNPACK(0x6E, 4 * qwc, 1, VUF_QUADS));
                 vif_qword(&s_pkt[s_cur][s_n++], VIF_NOP, VIF_NOP, VIF_NOP, prog);
@@ -826,7 +822,7 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
             qword *qh = &s_pkt[s_cur][s_n];
             vif_qword(&qh[0], VIF_FLUSH, VIF_STCYCL11, VIF_NOP, VIF_UNPACK_V4_32(1, 4));
             uint32_t *cq = (uint32_t *)&qh[1];
-            cq[0] = tl->nv; cq[1] = k; cq[2] = 1; cq[3] = matbase;
+            cq[0] = tl->nv; cq[1] = k; cq[2] = 1; cq[3] = 0;
             uint32_t *x = (uint32_t *)&qh[2];
             *x++ = VIF_UNPACK(0x6E, 9 * k, 1, VUF_QUADS);                 /* V4-8: every word of a quad */
             memcpy(x, &tl->quads[FAR_VU_QUAD_WORDS * q0], 4u * FAR_VU_QUAD_WORDS * k);

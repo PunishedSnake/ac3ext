@@ -70,7 +70,7 @@ int g_view_distance;          /* VIEW DISTANCE: 0 the original's, 1 extended */
  * costs more to unpack than to project). */
 typedef struct { float x, y, z, w; } __attribute__((aligned(16))) FtVertex;   /* (a VU0 vector) */
 typedef struct { u8 idx[4]; u32 uv0, uv1, uv23, rgbc, col[3]; } FtQuad;
-typedef struct { u32 addr, v0, q0; u16 nv, nq, flat_count, packed; u8 mat_over, material_mask, table, radius256; float reach; /* its quads' centres, from its origin */ } FtModel;
+typedef struct { u32 addr, v0, q0; u16 nv, nq, flat_count : 15, mat_over : 1, packed, material_mask; u8 table, radius256; float reach; /* its quads' centres, from its origin */ } FtModel;
 #define FT_VPOOL 24576
 #define FT_QPOOL 16384
 _Static_assert(FT_QPOOL <= UINT16_MAX, "FarVuTile quad count");
@@ -144,7 +144,7 @@ static void plan_tables(u32 models)
     if (!sets) return;
     far_grid_index();                          /* (reads the map if nothing has) */
     const u8 *used = far_grid_models();
-    static struct { u32 key[FAR_VU_MATS + 1]; u8 op[FAR_VU_MATS + 1]; } all;   /* (the map's first nine) */
+    static struct { u32 key[FAR_VU_MATS + 1]; u8 op[FAR_VU_MATS + 1]; } all;   /* (the map's first ones) */
     u32 nall = 0;
     for (u32 i = 1; used && i < tiles; ++i) {
         const u32 addr = used[i] ? tile_model(models, i) : 0;
@@ -562,7 +562,7 @@ static void near_tile_whole(const FtModel *m, const u32 (*quads)[FAR_VU_QUAD_WOR
     FarVuTile *t = &s_ntile[s_nbuf][s_nn];
     t->local_mats = m->mat_over;
     t->table = m->table; t->clip = (u8)clip;
-    t->material_mask = (u8)mask;
+    t->material_mask = (u16)mask;
     g_near_local_tiles += m->mat_over;
     s_nslot[s_nbuf][s_nn++] = (u16)slot;
     t->o[0] = (float)ox; t->o[1] = (float)oy; t->o[2] = (float)oz;
@@ -672,7 +672,7 @@ int near_vu_tile(u32 index, u32 addr, s32 ox, s32 oy, s32 oz, int clip)
             entries[ne++] = e;
         } else if (qe[q - 1] != k) direct[k] = 0;
         qe[q] = (u16)k;
-        masks[k] |= 1u << (quads[q][8] & 7u);
+        masks[k] |= 1u << (quads[q][8] & (FAR_VU_MATS - 1u));
         ++size[k];
     }
     if (!tv && ne == 1) {
@@ -1092,9 +1092,10 @@ static inline u32 ft_cycles(void)
 
 /* Shared with the close pass. Vertical walls can be taller than the
  * nominal sphere. Only inspect models actually referenced by this map. */
-typedef struct { u32 addr, generation; s32 radius; float side; } TerrainBound;
+typedef struct { u32 addr, generation; s32 radius, top; float side, around; } TerrainBound;   /* (top: its highest point, y down; around: its corners' reach, flat) */
 static TerrainBound s_bounds[MAP_TILES];
 static float s_side_max = FT_TILE_REACH;
+static s32 s_top_all;                    /* the map's highest point */
 u32 g_prewarm_models, g_pre_ticks;
 s32 terrain_bound(u32 index, u32 addr)
 {
@@ -1103,15 +1104,18 @@ s32 terrain_bound(u32 index, u32 addr)
     const u32 stream = mem_r32(addr + 4);
     s32 n = mem_r32s(stream);
     if (n > 255) n = 255;
-    float radial = 0, side = 0;
+    float radial = 0, side = 0, around = 0;
+    s32 top = 0x7FFF;
     for (s32 i = 0; i < n; ++i) {
         const u32 p = stream + 4 + 20u * (i / 3), xy = mem_r32(p + 4 * (i % 3));
         const float x = (s16)xy, y = (s16)(xy >> 16), z = mem_r16s(p + 12 + 2 * (i % 3));
+        if (x*x + z*z > around) around = x*x + z*z;
+        if ((s16)(xy >> 16) < top) top = (s16)(xy >> 16);
         const float xz = x*x + z*z, dy = y + FT_TILE_MIDDLE;
         if (xz + y*y > radial) radial = xz + y*y;
         if (xz + dy*dy > side) side = xz + dy*dy;
     }
-    *b = (TerrainBound){addr, g_map_generation, (s32)sqrtf(radial)+4, sqrtf(side)+4.0f};
+    *b = (TerrainBound){addr, g_map_generation, (s32)sqrtf(radial)+4, top, sqrtf(side)+4.0f, sqrtf(around)+4.0f};
     return b->radius;
 }
 
@@ -1121,12 +1125,14 @@ static void prepare_bounds(const u16 *grid, u32 models)
     if (!grid || (generation == g_map_generation && revision == g_grid_revision && table == models)) return;
     generation = g_map_generation; revision = g_grid_revision; table = models;
     s_side_max = FT_TILE_REACH;
+    s_top_all = 0;
     extern const u8 *far_grid_models(void);
     const u8 *used = far_grid_models();
     for (u32 i = 1; i < MAP_TILES; ++i) if (used[i]) {
         const u32 addr = tile_model(models, i);
         if (!addr) continue;
         terrain_bound(i, addr);
+        if (s_bounds[i].top < s_top_all) s_top_all = s_bounds[i].top;
         if (s_bounds[i].side > s_side_max) s_side_max = s_bounds[i].side;
         ++g_prewarm_models;
     }
@@ -1175,6 +1181,8 @@ void terrain_prepare_grid(void)
     prepare_bounds(grid, mem_r32(mem_r32(G_WORLD)+588));
     g_pre_ticks += ft_cycles() - t;
 }
+
+#include "land_hide.h"
 
 void far_terrain(u32 position, bool on, s32 near_cut)
 {
@@ -1290,6 +1298,7 @@ void far_terrain(u32 position, bool on, s32 near_cut)
     extern u32 g_land_grid_epoch;
     if (clusters) cluster_begin(gidx,pv,g_land_grid_epoch);
 #endif
+    hide_begin(gidx, r, camX, camY, camZ, lift, tan_x, tan_y, s_top_all);
     const s32 span = (s32)reach / FT_TILE + 2;
     const float ry = (float)(lift - camY), my = ry - FT_TILE_MIDDLE;
     /* X, Y, Z of the tile middle and depth of the origin. Keep
@@ -1381,6 +1390,7 @@ void far_terrain(u32 position, bool on, s32 near_cut)
                 const float vy = r[1][0] * rx + my_y + rz_y;
                 const float vz = r[2][0] * rx + my_z + rz_z;
                 if (fabsf(vx) > vz * tan_x + s_use[index].ex || fabsf(vy) > vz * tan_y + s_use[index].ey) continue;
+                if (s_hide.on && hidden(rx, rz, s_bounds[index].top, s_bounds[index].around)) continue;
 #ifdef AC3_TERRAIN_PAIR_H
                 if (s_use[index].shared) ++ep_stats.paired_tiles;
                 else if (reuse_bounds && !s_use[index].known) ++ep_stats.pair_refresh;
