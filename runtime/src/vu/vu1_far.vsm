@@ -12,6 +12,11 @@
 ; added here, so the EE names the model's own words (REF) and copies none.
 ; Further mode 1 calls use the same transformed vertices.
 ;
+; The loops are made by tools/vu_loop.py from the [loop ...] comments: 20
+; cycles a vertex (23 on the native grid), 32 a quad looked at and 62 more one
+; that is drawn (75 with the PS1's depth cue); by hand they were 50, 77, 131.
+; tools/tests/vu_compare.py runs a version against another on real flights.
+;
 ; VU1 data memory:
 ;   0..2   view rotation columns (r00 r10 r20 0), (r01 r11 r21 0), (r02 r12 r22 0)
 ;   3      the tile's origin in view space (ox, oy, oz, fade: 1 = its quads fade)
@@ -19,7 +24,8 @@
 ;   5      projection (PX, PY, XO, YO): GS X = vx / vz PX + XO (12.4), same in Y
 ;   6      depth cue (fc_r, fc_g, fc_b in 1/65536 units, 1/4096)
 ;   7      depth cue factor (A, QMAX, K1, K0): ir0 = K0 + K1 min(A / vz, QMAX), 0..4096
-;          XYZF2 uses K0 + K1 * vertex depth, clamped to 0..4080.
+;          XYZF2 uses K0 + K1 * vertex depth, clamped to 0..4080. QMAX's low 16 bits
+;          say which of the two it is: all 0 with GS fog (QMAX 0), not with the cue
 ;   8      fade (kf, -, 121, farthest): alpha = (farthest - vz) kf, 0..255
 ;   9      (B, A, 4096, 255): Z = A + B Q nearer than where it meets c11's (gs_core.c, zval_sz)
 ;   10     (65520, 65520, 0, -1): the GS coordinate limit
@@ -49,132 +55,279 @@ vu1_far_start:
 	NOP					iaddiu VI10, VI00, 1
 	NOP					ibeq VI05, VI00, quads
 	NOP					NOP
-; ---- mode 0: the tile's vertices ----
+; ---- mode 0: the tiles' vertices ----
+; Four loops: packed words (bit 4 of 4.w: signed V4-16) or floats, a far tile
+; or one on the native grid. Each has a few vertices under way at once, and a
+; cluster's next tile goes in behind the last one's without a break: the count
+; and the origin change, nothing else. The first results are of no vertex and
+; land below 141, on the last material: kept and put back.
 	NOP					lq VF01, 0(VI00)
 	NOP					lq VF02, 1(VI00)
 	NOP					lq VF03, 2(VI00)
 	NOP					lq VF04, 3(VI00)
 	NOP					lq VF05, 5(VI00)
-	NOP					lq VF19, 8(VI00)
+	NOP					lq VF09, 11(VI00)
 	NOP					lq VF14, 10(VI00)
+	NOP					lq VF19, 8(VI00)
+	addw.x VF07, VF00, VF01w		lq VF29, 138(VI00)
+	addw.y VF07, VF00, VF02w		lq VF30, 139(VI00)
+	addy.xyz VF20, VF00, VF09y		lq VF31, 140(VI00)	; 1 / 256
+	addz.x VF06, VF00, VF05z		iand VI12, VI01, VI10
+	addw.y VF06, VF00, VF05w		isub VI06, VI01, VI12	; the tiles to come x 2, this one too
+	addw.x VF08, VF00, VF03w		isubiu VI12, VI12, 1	; 0: the native grid
+	add.xyz VF20, VF20, VF20		iaddiu VI10, VI00, 350	; the extra origins
+	addz.y VF08, VF00, VF14z		iaddiu VI14, VI00, 16
+	NOP					iand VI14, VI14, VI09
 	NOP					iaddiu VI02, VI00, 141
-	NOP					iaddiu VI15, VI00, 0xE0
-; VI06 counts remaining tiles in steps of two, including the first.
-; VI12 is zero for native grid projection.
-	NOP                     iand VI12, VI01, VI10
-	NOP                     iadd VI11, VI07, VI00
-	NOP                     isub VI06, VI01, VI12
-	NOP                     isubiu VI12, VI12, 1
-	NOP                     iaddiu VI10, VI00, 350
-	NOP                     iaddiu VI14, VI00, 16
-	NOP                     iand VI14, VI14, VI09
-xprime:
-	NOP                     lq VF06, 0(VI02)
-	NOP                     NOP
-	NOP                     NOP
-	NOP                     ibeq VI14, VI00, xfloat
-	NOP                     NOP
-	itof0.xyz VF06, VF06    NOP
-	NOP                     NOP
-	NOP                     NOP
-	NOP                     NOP
-xfloat:
-	mulax.xyz ACC, VF01, VF06x      NOP
-	madday.xyz ACC, VF02, VF06y     NOP
-	maddaz.xyz ACC, VF03, VF06z     NOP
-	maddw.xyz VF07, VF04, VF00w     lq VF06, 1(VI02)
-	NOP                     NOP
-	NOP                     NOP
-	NOP                     NOP
-xloop:
-; Bit 4 selects signed V4-16. Preload one vertex beyond the next
-; transform (maximum address 398, still inside VU RAM). A new origin
-; always re-primes. No speculative result is stored or divided.
-	NOP                     div Q, VF00w, VF07z
-	addz.z VF08, VF00, VF07z        ibeq VI14, VI00, xready
-	subz.z VF09, VF07, VF19z        NOP
-	itof0.xyz VF06, VF06            NOP
-xready:
-	NOP                     waitq
-	mulq.xy VF08, VF07, Q           NOP
-	mulq.w VF08, VF00, Q            NOP
-	mulax.xyz ACC, VF01, VF06x      NOP
-	madday.xyz ACC, VF02, VF06y     NOP
-	mul.xy VF08, VF08, VF05         NOP
-	maddaz.xyz ACC, VF03, VF06z     NOP
-	maddw.xyz VF07, VF04, VF00w     lq VF06, 2(VI02)
-	NOP                     NOP
-	addz.x VF08, VF08, VF05z		NOP
-	addw.y VF08, VF08, VF05w		NOP
-; Other modes branch in the existing projection delay slots. Keep Q
-; and depth in WZ. Quantise only XY, before scaling to GS units.
-	NOP			NOP
-	NOP			ibne VI12, VI00, xcheck
-	NOP			NOP
-	ftoi0.xy VF08, VF08			NOP
-	NOP			NOP
-	NOP			NOP
-	NOP			NOP
-	itof0.xy VF08, VF08			NOP
-	NOP			NOP
-	NOP			NOP
-	NOP			NOP
-	mulw.x VF08, VF08, VF01w			NOP
-	mulw.y VF08, VF08, VF02w			NOP
-	NOP			NOP
-	NOP			NOP
-	addw.x VF08, VF08, VF03w			NOP
-	addz.y VF08, VF08, VF14z			NOP
-	NOP			NOP
-	NOP			NOP
-	NOP			NOP
-xcheck:
-; Both bounds pass iff min(coord, limit - coord) is nonnegative.
-; Preserve the near-plane difference in Z for the same MAC sign test.
-	sub.xy VF09, VF14, VF08			NOP
+	add.xyz VF20, VF20, VF20		iaddiu VI15, VI00, 141	; 1 / 64: more than any Q
+	NOP					ibgtz VI06, xgo
 	NOP					NOP
+	NOP					iaddiu VI06, VI00, 2
+xgo:
+; VI13: how many passes until a vertex read comes out (the loops' results in stage)
+	NOP					ibeq VI12, VI00, xgo2
 	NOP					NOP
+	NOP					ibeq VI14, VI00, xfarf
+	NOP					iaddiu VI13, VI00, 3
+	NOP					b xfar
+	NOP					iaddiu VI13, VI00, 3
+xgo2:
+	NOP					ibeq VI14, VI00, xgridf
+	NOP					iaddiu VI13, VI00, 3
+	NOP					b xgrid
+	NOP					iaddiu VI13, VI00, 3
+; [loop xfar parts=1 ii=20 tries=60 count=VI07 in=VI02:1 out=VI15:1 early=VF04 free=VF09-VF13,VF15-VF18,VF21-VF28]
+;	lq.xyz %i1, 0(in)
+;	itof0.xyz %v1, %i1
+;	mulax.xyz ACC, VF01, %v1x
+;	madday.xyz ACC, VF02, %v1y
+;	maddaz.xyz ACC, VF03, %v1z
+;	maddw.xyz %p1, VF04, VF00w
+;	div Q, VF00w, %p1z
+;	mulq.xy %s1, %p1, Q
+;	mulq.w %q1, VF00, Q
+;	mul.xy %s2, %s1, VF05
+;	add.xy %s9, %s2, VF06
+; w: Q, or below zero if x, y, limit - x, limit - y or depth - near is
+;	sub.xy %a1, VF14, %s9
+;	mini.xy %a2, %a1, %s9
+;	subz.z %a2, %p1, VF19z @%s9
+;	mulaw.xyz ACC, VF20, VF00w
+;	maddx.xyz %b2, %a2, VF14x
+;	minix.w %q2, %q1, %b2x
+;	miniy.w %q3, %q2, %b2y
+;	miniz.w %o1, %q3, %b2z
+;	move.xy %o1, %s9 @%q2
+;	move.z %o1, %p1 @%q2
+;	sq %o1, 0(out)
+; [code] stages=4: 20 cycles an iteration (tools/vu_loop.py), results in stage 3
+xfar:
+	sub.xy VF22, VF14, VF15			lq.xyz VF24, 0(VI02)
+	subz.z VF16, VF09, VF19z		NOP
+	miniy.w VF25, VF13, VF17y		move.z VF23, VF18
+	mulq.w VF13, VF00, Q			move.xyzw VF09, VF11
+	itof0.xyz VF18, VF24			move.xy VF23, VF10
+	mulq.xy VF24, VF11, Q			NOP
+	mini.xy VF16, VF22, VF15		NOP
+	miniz.w VF23, VF25, VF17z		NOP
+	mulax.xyz ACC, VF01, VF18x		move.xyzw VF22, VF21
+	madday.xyz ACC, VF02, VF18y		move.xyzw VF10, VF15
+	maddaz.xyz ACC, VF03, VF18z		move.xyzw VF18, VF12
+	maddw.xyz VF11, VF04, VF00w		sq VF23, -3(VI15)
+	mul.xy VF12, VF24, VF05			isubiu VI07, VI07, 1
+	mulaw.xyz ACC, VF20, VF00w		iaddiu VI15, VI15, 1
+	maddx.xyz VF17, VF16, VF14x		iaddiu VI02, VI02, 1
+	NOP					div Q, VF00w, VF11z
+	add.xy VF15, VF12, VF06			move.xyzw VF21, VF13
+	NOP					move.xyzw VF12, VF09
+	minix.w VF13, VF22, VF17x		ibgtz VI07, xfar
 	NOP					NOP
-	mini.xy VF09, VF09, VF08		NOP
+; [loop end]
+	NOP					b xnext
 	NOP					NOP
-	NOP					NOP
-	NOP					NOP
-	addx.xyz VF09, VF09, VF00x		NOP
-	NOP					NOP
-	NOP					NOP
-	NOP					NOP
-	NOP					NOP
-	NOP					fmand VI13, VI15
-	NOP					NOP
-	NOP					ibeq VI13, VI00, xstore
-	NOP					NOP
-xbad:
-	mulw.w VF08, VF00, VF14w		NOP
-	NOP					NOP
-	NOP					NOP
-	NOP					NOP
-xstore:
-	NOP					isubiu VI07, VI07, 1
-	NOP					sq VF08, 0(VI02)
-	NOP					ibne VI07, VI00, xloop
+; [loop xfarf parts=1 ii=20 tries=60 count=VI07 in=VI02:1 out=VI15:1 early=VF04 free=VF09-VF13,VF15-VF18,VF21-VF28]
+;	lq.xyz %v1, 0(in)
+;	mulax.xyz ACC, VF01, %v1x
+;	madday.xyz ACC, VF02, %v1y
+;	maddaz.xyz ACC, VF03, %v1z
+;	maddw.xyz %p1, VF04, VF00w
+;	div Q, VF00w, %p1z
+;	mulq.xy %s1, %p1, Q
+;	mulq.w %q1, VF00, Q
+;	mul.xy %s2, %s1, VF05
+;	add.xy %s9, %s2, VF06
+; w: Q, or below zero if x, y, limit - x, limit - y or depth - near is
+;	sub.xy %a1, VF14, %s9
+;	mini.xy %a2, %a1, %s9
+;	subz.z %a2, %p1, VF19z @%s9
+;	mulaw.xyz ACC, VF20, VF00w
+;	maddx.xyz %b2, %a2, VF14x
+;	minix.w %q2, %q1, %b2x
+;	miniy.w %q3, %q2, %b2y
+;	miniz.w %o1, %q3, %b2z
+;	move.xy %o1, %s9 @%q2
+;	move.z %o1, %p1 @%q2
+;	sq %o1, 0(out)
+; [code] stages=4: 20 cycles an iteration (tools/vu_loop.py), results in stage 3
+xfarf:
+	mulq.w VF13, VF00, Q			lq.xyz VF16, 0(VI02)
+	mulaw.xyz ACC, VF20, VF00w		move.xyzw VF12, VF15
+	maddx.xyz VF10, VF21, VF14x		sq VF18, -3(VI15)
+	mul.xy VF15, VF22, VF05			NOP
+	mulax.xyz ACC, VF01, VF16x		move.xyzw VF18, VF17
+	madday.xyz ACC, VF02, VF16y		NOP
+	maddaz.xyz ACC, VF03, VF16z		NOP
+	maddw.xyz VF16, VF04, VF00w		NOP
+	add.xy VF15, VF15, VF06			isubiu VI07, VI07, 1
+	minix.w VF22, VF09, VF10x		iaddiu VI15, VI15, 1
 	NOP					iaddiu VI02, VI02, 1
-	NOP					isubiu VI06, VI06, 2
-	NOP                     iadd VI07, VI11, VI00
-	NOP                     ibgtz VI06, xmore
-	NOP                     NOP
-	NOP                     ibne VI08, VI00, quads	; (first chunk present)
+	NOP					div Q, VF00w, VF16z
+	sub.xy VF23, VF14, VF15			move.xyzw VF17, VF11
+	subz.z VF21, VF11, VF19z		move.xyzw VF09, VF13
+	miniy.w VF11, VF22, VF10y		move.z VF18, VF18
+	NOP					move.xy VF18, VF12
+	mini.xy VF21, VF23, VF15		NOP
 	NOP					NOP
+	miniz.w VF18, VF11, VF10z		ibgtz VI07, xfarf
+	mulq.xy VF22, VF16, Q			move.xyzw VF11, VF16
+; [loop end]
+	NOP					b xnext
+	NOP					NOP
+; [loop xgrid parts=1 ii=23 tries=60 count=VI07 in=VI02:1 out=VI15:1 early=VF04 free=VF09-VF13,VF15-VF18,VF21-VF28]
+;	lq.xyz %i1, 0(in)
+;	itof0.xyz %v1, %i1
+;	mulax.xyz ACC, VF01, %v1x
+;	madday.xyz ACC, VF02, %v1y
+;	maddaz.xyz ACC, VF03, %v1z
+;	maddw.xyz %p1, VF04, VF00w
+;	div Q, VF00w, %p1z
+;	mulq.xy %s1, %p1, Q
+;	mulq.w %q1, VF00, Q
+;	mul.xy %s2, %s1, VF05
+; whole pixels of the native grid, then GS units
+;	add.xy %s3, %s2, VF06
+;	ftoi0.xy %s4, %s3
+;	itof0.xy %s5, %s4
+;	mul.xy %s6, %s5, VF07
+;	add.xy %s9, %s6, VF08
+; w: Q, or below zero if x, y, limit - x, limit - y or depth - near is
+;	sub.xy %a1, VF14, %s9
+;	mini.xy %a2, %a1, %s9
+;	subz.z %a2, %p1, VF19z @%s9
+;	mulaw.xyz ACC, VF20, VF00w
+;	maddx.xyz %b2, %a2, VF14x
+;	minix.w %q2, %q1, %b2x
+;	miniy.w %q3, %q2, %b2y
+;	miniz.w %o1, %q3, %b2z
+;	move.xy %o1, %s9 @%q2
+;	move.z %o1, %p1 @%q2
+;	sq %o1, 0(out)
+; [code] stages=4: 23 cycles an iteration (tools/vu_loop.py), results in stage 3
+xgrid:
+	mulq.w VF12, VF00, Q			lq.xyz VF13, 0(VI02)
+	mulq.xy VF21, VF16, Q			NOP
+	mul.xy VF23, VF17, VF07			NOP
+	minix.w VF11, VF11, VF15x		move.xyzw VF17, VF16
+	itof0.xyz VF16, VF13			NOP
+	mul.xy VF24, VF21, VF05			NOP
+	add.xy VF13, VF23, VF08			NOP
+	miniy.w VF23, VF11, VF15y		move.z VF21, VF09
+	mulax.xyz ACC, VF01, VF16x		move.xyzw VF11, VF18
+	madday.xyz ACC, VF02, VF16y		move.xy VF21, VF22
+	maddaz.xyz ACC, VF03, VF16z		move.xyzw VF09, VF10
+	maddw.xyz VF16, VF04, VF00w		NOP
+	add.xy VF18, VF24, VF06			NOP
+	sub.xy VF24, VF14, VF13			isubiu VI07, VI07, 1
+	subz.z VF22, VF10, VF19z		iaddiu VI15, VI15, 1
+	miniz.w VF21, VF23, VF15z		div Q, VF00w, VF16z
+	ftoi0.xy VF12, VF18			move.xyzw VF18, VF12
+	mini.xy VF22, VF24, VF13		iaddiu VI02, VI02, 1
+	NOP					move.xyzw VF10, VF17
+	NOP					sq VF21, -4(VI15)
+	itof0.xy VF17, VF12			NOP
+	mulaw.xyz ACC, VF20, VF00w		ibgtz VI07, xgrid
+	maddx.xyz VF15, VF22, VF14x		move.xyzw VF22, VF13
+; [loop end]
+	NOP					b xnext
+	NOP					NOP
+; [loop xgridf parts=1 ii=23 tries=60 count=VI07 in=VI02:1 out=VI15:1 early=VF04 free=VF09-VF13,VF15-VF18,VF21-VF28]
+;	lq.xyz %v1, 0(in)
+;	mulax.xyz ACC, VF01, %v1x
+;	madday.xyz ACC, VF02, %v1y
+;	maddaz.xyz ACC, VF03, %v1z
+;	maddw.xyz %p1, VF04, VF00w
+;	div Q, VF00w, %p1z
+;	mulq.xy %s1, %p1, Q
+;	mulq.w %q1, VF00, Q
+;	mul.xy %s2, %s1, VF05
+; whole pixels of the native grid, then GS units
+;	add.xy %s3, %s2, VF06
+;	ftoi0.xy %s4, %s3
+;	itof0.xy %s5, %s4
+;	mul.xy %s6, %s5, VF07
+;	add.xy %s9, %s6, VF08
+; w: Q, or below zero if x, y, limit - x, limit - y or depth - near is
+;	sub.xy %a1, VF14, %s9
+;	mini.xy %a2, %a1, %s9
+;	subz.z %a2, %p1, VF19z @%s9
+;	mulaw.xyz ACC, VF20, VF00w
+;	maddx.xyz %b2, %a2, VF14x
+;	minix.w %q2, %q1, %b2x
+;	miniy.w %q3, %q2, %b2y
+;	miniz.w %o1, %q3, %b2z
+;	move.xy %o1, %s9 @%q2
+;	move.z %o1, %p1 @%q2
+;	sq %o1, 0(out)
+; [code] stages=4: 23 cycles an iteration (tools/vu_loop.py), results in stage 3
+xgridf:
+	mul.xy VF22, VF22, VF05			lq.xyz VF13, 0(VI02)
+	NOP					NOP
+	add.xy VF18, VF18, VF08			NOP
+	miniy.w VF23, VF11, VF12y		move.xy VF21, VF21
+	mulax.xyz ACC, VF01, VF13x		move.xyzw VF11, VF17
+	madday.xyz ACC, VF02, VF13y		move.z VF21, VF09
+	maddaz.xyz ACC, VF03, VF13z		move.xyzw VF09, VF10
+	maddw.xyz VF13, VF04, VF00w		NOP
+	add.xy VF17, VF22, VF06			NOP
+	sub.xy VF24, VF14, VF18			NOP
+	subz.z VF22, VF10, VF19z		NOP
+	miniz.w VF21, VF23, VF12z		div Q, VF00w, VF13z
+	ftoi0.xy VF12, VF17			move.xyzw VF17, VF16
+	mini.xy VF22, VF24, VF18		isubiu VI07, VI07, 1
+	NOP					move.xyzw VF10, VF15
+	NOP					sq VF21, -3(VI15)
+	itof0.xy VF15, VF12			iaddiu VI15, VI15, 1
+	mulaw.xyz ACC, VF20, VF00w		move.xyzw VF21, VF18
+	maddx.xyz VF12, VF22, VF14x		iaddiu VI02, VI02, 1
+	mulq.xy VF22, VF13, Q			NOP
+	mulq.w VF16, VF00, Q			NOP
+	mul.xy VF18, VF15, VF07			ibgtz VI07, xgridf
+	minix.w VF11, VF11, VF12x		move.xyzw VF15, VF13
+; [loop end]
+	NOP					b xnext
+	NOP					NOP
+xnext:
+	NOP					isubiu VI06, VI06, 2
+	NOP					iadd VI07, VI13, VI00
+	NOP					NOP
+	NOP					ibgtz VI06, xmore
+	NOP					NOP
+	NOP					ibeq VI06, VI00, xgo	; (once more, for what is under way)
+	NOP					NOP
+	NOP					sq VF29, 138(VI00)
+	NOP					sq VF30, 139(VI00)
+	NOP					ibne VI08, VI00, quads	; (first chunk present)
+	NOP					sq VF31, 140(VI00)
 	NOP[E]					NOP
 	NOP					NOP
 xmore:
-	NOP                     ilw.w VI07, 0(VI10)
-	NOP                     lq VF04, 0(VI10)
-	NOP                     b xprime
-	NOP                     iaddiu VI10, VI10, 1
+	NOP					ilw.w VI07, 0(VI10)
+	NOP					lq VF04, 0(VI10)
+	NOP					b xgo
+	NOP					iaddiu VI10, VI10, 1
 ; ---- mode 1: a chunk of the tile's quads ----
 quads:
 	NOP					lq VF12, 6(VI00)
-	NOP					lq VF13, 12(VI00)
 	NOP					lq VF15, 11(VI00)
 	NOP					lq VF18, 7(VI00)
 	NOP					lq VF19, 8(VI00)
@@ -190,314 +343,115 @@ quads:
 	NOP					iadd VI04, VI03, VI00
 	NOP					iaddiu VI05, VI00, 0x7fff
 	NOP					iaddiu VI11, VI00, 141
-	NOP					isubiu VI12, VI10, 350		; (VI10: past the extra origins)
+	NOP					isubiu VI12, VI10, 350	; (VI10: past the extra origins)
 	NOP					iaddiu VI08, VI00, 0
-	NOP					iaddiu VI15, VI00, 0xB9
+	NOP					iaddiu VI15, VI00, 0xF3	; signs, and nothing of an area or of a way to the far end
 	NOP					iblez VI12, alone
 	NOP					NOP
-	NOP					iadd VI08, VI10, VI00		; the cluster's next word, 0: a tile on its own
+	NOP					iadd VI08, VI10, VI00	; the cluster's next word, 0: a tile on its own
 alone:
-	sub.w VF20, VF00, VF00			NOP
-	sub.w VF21, VF00, VF00			NOP	; (and the scheduled vertices 1 and 3's: XYZ2 w, its ADC bit, stays 0)
-	sub.w VF23, VF00, VF00			NOP
+	subx.x VF16, VF00, VF19x		ilw.y VI12, 7(VI00)	; -kf; 0: GS fog, else the cue (QMAX's low half)
 	mulx.y VF16, VF15, VF15x		NOP	; 128 / 256 = half a source texel
-	addx.z VF16, VF00, VF24x		NOP	; the near depths' slope
-	NOP					NOP
-	addw.y VF19, VF00, VF04w		NOP
-qloop:
+	addw.y VF19, VF00, VF04w		NOP	; the fade
+; The corners of a tile's first quad; each test reads the next one's.
 ; VI11: where this tile's vertices begin.
+prime:
 	NOP					ilw.x VI06, 0(VI02)
 	NOP					ilw.y VI07, 0(VI02)
-	NOP					ilw.z VI12, 0(VI02)
-	NOP					ilw.w VI13, 0(VI02)
+	NOP					ilw.z VI13, 0(VI02)
+	NOP					ilw.w VI10, 0(VI02)
 	NOP					iadd VI06, VI06, VI11
 	NOP					iadd VI07, VI07, VI11
-	NOP					iadd VI12, VI12, VI11
 	NOP					iadd VI13, VI13, VI11
-	NOP					lq VF02, 0(VI06)
-	NOP					lq VF03, 0(VI07)
-	NOP					lq VF04, 0(VI12)
-	NOP					lq VF05, 0(VI13)
-	NOP					lq VF06, 1022(VI00)
-	NOP					lq VF07, 1023(VI00)
-	max.xy VF08, VF02, VF03		iaddiu VI07, VI00, 0xC0
+	NOP					iadd VI10, VI10, VI11
+	NOP					lq VF20, 0(VI06)
+	NOP					lq VF21, 0(VI07)
+	NOP					lq VF22, 0(VI13)
+	NOP					lq VF23, 0(VI10)
+; [loop qtest count=VI01 in=VI02:9 one=1 branch=ibeq:VI13:VI00:draw carry=VF02,VF03,VF04,VF05,VF20,VF21,VF22,VF23,VI10,VI13 parts=1 ii=32 free=VF01,VF06-VF11,VF13,VF14,VF25-VF31 ifree=VI06,VI07]
+; the quad in VF20-VF23 against the picture, the far end, both its windings
+;	max.xy %m1, VF20, VF21
+;	max.xy %m2, VF22, VF23
+;	max.xy %m3, %m1, %m2
+;	mini %n1, VF20, VF21
+;	mini %n2, VF22, VF23
+;	mini %n3, %n1, %n2
+;	sub.xyz %d1, VF21, VF20
+;	sub.xyz %d2, VF22, VF20
+;	sub.xyz %d3, VF21, VF23
+;	sub.xyz %d4, VF22, VF23
+;	opmula.xyz ACC, %d1, %d2
+;	opmsub.xyz %c1, %d2, %d1
+;	opmula.xyz ACC, %d4, %d3
+;	opmsub.xyz %c2, %d3, %d4
+;	max.z %t1, %c1, %c2
+;	lq.xy %g1, 1022(VI00)
+;	lq.xy %g2, 1023(VI00)
+;	sub.xy %w1, %g2, %n3
+;	sub.xy %w2, %m3, %g1
+;	mini.xy %t1, %w1, %w2
+;	subz.w %f1, VF19, %n3z
+;	mini.w %t1, %f1, %n3
+;	addx.xyzw VF00, %t1, VF00x
+;	fmand VI13, VI15
+; what the drawing needs of it: the corners and the material
+;	move VF02, VF20
+;	move VF03, VF21
+;	move VF04, VF22
+;	move VF05, VF23
+;	ilw.x VI10, 8(in)
+; the next quad's corners
+;	ilw.x #i1, 9(in)
+;	ilw.y #i2, 9(in)
+;	ilw.z #i3, 9(in)
+;	ilw.w #i4, 9(in)
+;	iadd #j1, #i1, VI11
+;	iadd #j2, #i2, VI11
+;	iadd #j3, #i3, VI11
+;	iadd #j4, #i4, VI11
+;	lq VF20, 0(#j1)
+;	lq VF21, 0(#j2)
+;	lq VF22, 0(#j3)
+;	lq VF23, 0(#j4)
+; [code] stages=1: 32 cycles an iteration (tools/vu_loop.py)
+qtest:
+	mini VF08, VF22, VF23			lq.xy VF01, 1023(VI00)
+	sub.xyz VF06, VF21, VF20		ilw.w VI06, 9(VI02)
+	max.xy VF09, VF20, VF21			lq.xy VF07, 1022(VI00)
+	max.xy VF10, VF22, VF23			move VF05, VF23
+	sub.xyz VF13, VF22, VF23		move VF04, VF22
+	sub.xyz VF25, VF21, VF23		ilw.z VI07, 9(VI02)
+	mini VF14, VF20, VF21			move VF02, VF20
+	sub.xyz VF11, VF22, VF20		iadd VI06, VI06, VI11
+	max.xy VF10, VF09, VF10			move VF03, VF21
+	opmula.xyz ACC, VF13, VF25		iadd VI07, VI07, VI11
+	opmsub.xyz VF09, VF25, VF13		lq VF22, 0(VI07)
+	mini VF08, VF14, VF08			ilw.x VI10, 8(VI02)
+	opmula.xyz ACC, VF06, VF11		lq VF23, 0(VI06)
+	opmsub.xyz VF11, VF11, VF06		ilw.x VI06, 9(VI02)
+	sub.xy VF06, VF10, VF07			ilw.y VI07, 9(VI02)
+	subz.w VF10, VF19, VF08z		NOP
+	sub.xy VF07, VF01, VF08			NOP
+	max.z VF01, VF11, VF09			iadd VI06, VI06, VI11
+	NOP					iadd VI07, VI07, VI11
+	mini.w VF01, VF10, VF08			lq VF21, 0(VI07)
+	mini.xy VF01, VF07, VF06		lq VF20, 0(VI06)
 	NOP					NOP
-; Test the entire quad against padded GS bounds before selecting its material.
-	max.xy VF09, VF04, VF05		NOP
-	mini.xyz VF26, VF02, VF03			NOP
-	addw.z VF22, VF00, VF02w		NOP
-	sub.xy VF27, VF03, VF02			NOP
-	sub.xy VF28, VF04, VF02			NOP
-	mini.xyz VF26, VF26, VF04			NOP
-	miniw.z VF22, VF22, VF03w		NOP
-; Pack independent corner fog in idle upper slots. VF00.w is one.
-addz.x VF01, VF00, VF02z		NOP
-addz.y VF01, VF00, VF03z		NOP
-	muly.x VF29, VF27, VF28y		NOP
-	mulx.y VF29, VF27, VF28x		NOP
-	mini.xyz VF26, VF26, VF05			NOP
-	miniw.z VF22, VF22, VF04w		NOP
-	sub.xy VF27, VF03, VF05			NOP
-	sub.xy VF28, VF04, VF05			NOP
-	miniw.z VF22, VF22, VF05w		NOP
-	suby.x VF29, VF29, VF29y		NOP
-addz.z VF01, VF00, VF04z		NOP
-mulz.w VF01, VF00, VF05z		NOP
-	muly.x VF30, VF27, VF28y		NOP
-	mulx.y VF30, VF27, VF28x		NOP
-	subz.w VF22, VF19, VF26z		NOP
-mulz VF01, VF01, VF18z		NOP
-	max.xy VF08, VF08, VF09		NOP
-	sub.xy VF10, VF07, VF26		NOP
-	suby.x VF30, VF30, VF30y		NOP
-addw VF01, VF01, VF18w		NOP
-	sub.xy VF09, VF08, VF06		NOP
-	NOP					NOP
-	subx.y VF29, VF00, VF30x		NOP
-maxx VF01, VF01, VF00x		NOP
-	mini.xy VF10, VF10, VF09		NOP
-	NOP					NOP
-	maxy.x VF22, VF29, VF29y		NOP
-miniz VF01, VF01, VF24z		NOP
-	addx.xy VF10, VF10, VF00x		NOP
 	NOP					NOP
 	NOP					NOP
+	addx.xyzw VF00, VF01, VF00x		NOP
 	NOP					NOP
-	NOP					NOP
-	NOP					fmand VI06, VI07
-	NOP					NOP
-	addx.xzw VF22, VF22, VF00x		NOP
-	NOP					NOP
-	NOP					NOP
-	NOP					NOP
-	NOP					NOP
+	NOP					isubiu VI01, VI01, 1
+	NOP					iaddiu VI02, VI02, 9
 	NOP					fmand VI13, VI15
 	NOP					NOP
-	NOP					ior VI13, VI13, VI06
+	NOP					ibeq VI13, VI00, draw
 	NOP					NOP
-	NOP					ibne VI13, VI00, next
-	NOP					NOP
-; Only accepted quads can flush a strip or load a palette.
-	NOP					ilw.x VI10, 8(VI02)
-	NOP					NOP
-	NOP					iadd VI10, VI10, VI09
-	NOP					NOP
-	NOP					ibeq VI10, VI05, same
-	NOP					NOP
-	NOP					ibeq VI03, VI04, nochunk
-	NOP					NOP
-	NOP					sq VF13, 0(VI03)
-	NOP					iaddiu VI03, VI03, 1
-	NOP					xgkick VI04
-nochunk:
-	NOP					iadd VI12, VI10, VI10
-	NOP					iadd VI13, VI12, VI12
-	NOP					iadd VI12, VI13, VI13
-	NOP					iaddiu VI12, VI12, 13
-	NOP					xgkick VI12
-	NOP					iaddiu VI14, VI12, 7
-	NOP					iadd VI05, VI10, VI00
-	NOP					iadd VI04, VI03, VI00
-same:
-	NOP					lq VF14, 0(VI14)
-	; [sched begin]
-	; Hand scheduled. Overlap vertex 3 colour with vertex 2 and centre atlas UVs before Q.
-	subz.w VF27, VF19, VF02z		lq VF08, 8(VI02)
-	add.xy VF20, VF02, VF00			lq VF06, 1(VI02)
-	mulw.z VF20, VF16, VF02w		NOP
-	mulw.z VF31, VF15, VF02w		NOP
-	mulx.w VF27, VF27, VF19x		mtir VI13, VF08y
-	itof0 VF06, VF06			NOP
-	subz.w VF30, VF19, VF03z		NOP
-	addy.z VF20, VF20, VF24y		NOP
-	add.xy VF23, VF03, VF00			NOP
-	maxx.w VF27, VF27, VF00x		iadd VI13, VI13, VI11
-	mulx.w VF30, VF30, VF19x		NOP
-	mini.z VF20, VF20, VF31			NOP
-	mulw.z VF23, VF16, VF03w		NOP
-	miniw.w VF27, VF27, VF24w		lq VF25, 0(VI13)
-	maxx.w VF30, VF30, VF00x		sq VF14, 0(VI03)
-	maxx.z VF20, VF20, VF00x		lq VF07, 4(VI02)
-	addy.z VF23, VF23, VF24y		NOP
-	mulw.x VF26, VF18, VF25w		NOP
-	subx.w VF27, VF27, VF15x		NOP
-	itof0 VF07, VF07			NOP
-	addy.xy VF06, VF06, VF16y		NOP
-	miniy.x VF26, VF26, VF18y		NOP
-	muly.w VF27, VF27, VF19y		NOP
-	miniw.z VF20, VF20, VF15w		NOP
-	mulw.xy VF06, VF06, VF02w		NOP
-	mulz.x VF26, VF26, VF18z		NOP
-	addx.w VF27, VF27, VF15x		NOP
-	miniw.w VF30, VF30, VF24w		NOP
-	muly.xy VF06, VF06, VF15y		NOP
-	addw.x VF26, VF26, VF18w		NOP
-	addw.z VF06, VF00, VF02w		NOP
-	mulw.z VF29, VF15, VF03w		NOP
-	subx.w VF30, VF30, VF15x		NOP
-	maxx.x VF26, VF26, VF00x		NOP
-	mulw.z VF31, VF15, VF04w		sq.xyz VF06, 1(VI03)
-	mini.z VF23, VF23, VF29			NOP
-	muly.w VF30, VF30, VF19y		NOP
-	miniz.x VF26, VF26, VF24z		NOP
-	add.xy VF21, VF05, VF00			NOP
-	maxx.z VF23, VF23, VF00x		NOP
-	addx.w VF30, VF30, VF15x		NOP
-	mulw.x VF16, VF26, VF12w		NOP
-	mulx.xyz VF17, VF12, VF26x		NOP
-mulx.w VF20, VF00, VF01x		NOP
-	miniw.z VF23, VF23, VF15w		NOP
-	mulx.xyz VF08, VF07, VF16x		NOP
-muly.w VF23, VF00, VF01y		NOP
-	ftoi0 VF20, VF20			NOP
-	mulw.z VF21, VF16, VF05w		NOP
-	sub.xyz VF07, VF07, VF08		NOP
-	ftoi0 VF23, VF23			NOP
-	mulw.z VF14, VF15, VF05w		sq VF20, 3(VI03)
-	add.xy VF20, VF04, VF00			NOP
-	add.xyz VF07, VF07, VF17		NOP
-	mulw.z VF20, VF16, VF04w		NOP
-	addy.z VF21, VF21, VF24y		NOP
-	subz.w VF25, VF19, VF05z		NOP
-	maxx.xyz VF07, VF07, VF00x		NOP
-	addy.z VF20, VF20, VF24y		NOP
-	mini.z VF21, VF21, VF14			NOP
-	mulx.w VF25, VF25, VF19x		lq VF10, 2(VI02)
-	miniw.xyz VF07, VF07, VF24w		NOP
-	addx.w VF07, VF27, VF00x		NOP
-	subz.w VF27, VF19, VF04z		NOP
-	itof0 VF10, VF10			NOP
-	mini.z VF20, VF20, VF31			NOP
-	maxx.z VF21, VF21, VF00x		NOP
-	ftoi0 VF07, VF07			NOP
-	mulx.w VF27, VF27, VF19x		NOP
-	maxx.z VF20, VF20, VF00x		NOP
-	maxx.w VF25, VF25, VF00x		NOP
-	miniw.z VF21, VF21, VF15w		sq VF07, 2(VI03)
-	maxx.w VF27, VF27, VF00x		lq VF11, 5(VI02)
-	miniw.z VF20, VF20, VF15w		NOP
-mulz.w VF20, VF00, VF01z		NOP
-mulw.w VF21, VF00, VF01w		NOP
-	itof0 VF11, VF11			NOP
-	addy.xy VF10, VF10, VF16y		NOP
-	miniw.w VF27, VF27, VF24w		NOP
-	ftoi0 VF20, VF20			NOP
-	mulx.xyz VF28, VF11, VF16x		NOP
-	mulw.xy VF10, VF10, VF03w		NOP
-	subx.w VF27, VF27, VF15x		NOP
-	miniw.w VF25, VF25, VF24w		NOP
-	sub.xyz VF11, VF11, VF28		NOP
-	muly.xy VF10, VF10, VF15y		NOP
-	addw.z VF10, VF00, VF03w		NOP
-	muly.w VF27, VF27, VF19y		NOP
-	add.xyz VF11, VF11, VF17		NOP
-	subx.w VF25, VF25, VF15x		NOP
-	ftoi0 VF21, VF21			sq.xyz VF10, 4(VI03)
-	addx.w VF27, VF27, VF15x		sq VF23, 6(VI03)
-	maxx.xyz VF11, VF11, VF00x		NOP
-	muly.w VF25, VF25, VF19y		NOP
-	NOP					lq VF06, 3(VI02)
-	NOP					NOP
-	miniw.xyz VF11, VF11, VF24w		NOP
-	addx.w VF11, VF30, VF00x		NOP
-	addx.w VF25, VF25, VF15x		NOP
-	NOP					NOP
-	itof0 VF06, VF06			NOP
-	ftoi0 VF11, VF11			NOP
-	NOP					NOP
-	NOP					NOP
-	NOP					NOP
-	NOP					sq VF11, 5(VI03)
-	NOP					lq VF07, 6(VI02)
-	NOP					NOP
-	; Independent final colour. VF26 is free after the fog factor.
-	NOP					lq VF22, 7(VI02)
-	NOP					NOP
-	itof0 VF07, VF07			NOP
-	addy VF06, VF06, VF16y		NOP
-	itof0 VF22, VF22					NOP
-	NOP					NOP
-	mulx.xyz VF08, VF07, VF16x		NOP
-	mulw.xy VF09, VF06, VF04w		NOP
-	mulw.zw VF06, VF06, VF05w		NOP
-	mulx.xyz VF26, VF22, VF16x					NOP
-	sub.xyz VF07, VF07, VF08		NOP
-	muly.xy VF09, VF09, VF15y		NOP
-	addw.z VF09, VF00, VF04w		NOP
-	muly.zw VF06, VF06, VF15y		NOP
-	add.xyz VF07, VF07, VF17		NOP
-	sub.xyz VF22, VF22, VF26					NOP
-	NOP					sq.xyz VF09, 7(VI03)
-	addz.x VF01, VF00, VF06z		sq VF20, 9(VI03)
-	maxx.xyz VF07, VF07, VF00x		NOP
-	addw.y VF01, VF00, VF06w		NOP
-	addw.z VF01, VF00, VF05w		NOP
-	add.xyz VF22, VF22, VF17					NOP
-	miniw.xyz VF07, VF07, VF24w		NOP
-	addx.w VF07, VF27, VF00x		NOP
-	NOP					NOP
-	maxx.xyz VF22, VF22, VF00x					NOP
-	NOP					NOP
-	ftoi0 VF07, VF07			NOP
-	NOP					NOP
-	miniw.xyz VF22, VF22, VF24w					NOP
-	addx.w VF22, VF25, VF00x					NOP
-	NOP					sq VF07, 8(VI03)
-	NOP					NOP
-	NOP					sq.xyz VF01, 10(VI03)
-	ftoi0 VF22, VF22					sq VF21, 12(VI03)
-	NOP					NOP
-	NOP					NOP
-	NOP					NOP
-	NOP					sq VF22, 11(VI03)
-	; [sched end]
-	; GROUND DETAIL: the strip again, S and T times k, through context 1
-	NOP					ilw.y VI06, 8(VI00)
-	NOP					NOP
-	NOP					ibeq VI06, VI00, nodetail
-	NOP					NOP
-	NOP					lq VF26, 600(VI00)
-	NOP					lq VF27, 601(VI00)
-	NOP					lq VF28, 1(VI03)
-	NOP					lq VF29, 4(VI03)
-	NOP					sq VF26, 13(VI03)
-	mul.xy VF28, VF28, VF27			lq VF26, 7(VI03)
-	mul.xy VF29, VF29, VF27			NOP
-	NOP					NOP
-	NOP					NOP
-	mul.xy VF26, VF26, VF27			sq.xyz VF28, 14(VI03)
-	NOP					sq.xyz VF29, 17(VI03)
-	NOP					lq VF28, 10(VI03)
-	NOP					NOP
-	NOP					NOP
-	NOP					sq.xyz VF26, 20(VI03)
-	mul.xy VF28, VF28, VF27			lq VF29, 2(VI03)
-	NOP					lq VF26, 3(VI03)
-	NOP					sq VF29, 15(VI03)
-	NOP					sq VF26, 16(VI03)
-	NOP					sq.xyz VF28, 23(VI03)
-	NOP					lq VF29, 5(VI03)
-	NOP					lq VF26, 6(VI03)
-	NOP					lq VF28, 8(VI03)
-	NOP					sq VF29, 18(VI03)
-	NOP					sq VF26, 19(VI03)
-	NOP					sq VF28, 21(VI03)
-	NOP					lq VF29, 9(VI03)
-	NOP					lq VF26, 11(VI03)
-	NOP					lq VF28, 12(VI03)
-	NOP					sq VF29, 22(VI03)
-	NOP					sq VF26, 24(VI03)
-	NOP					sq VF28, 25(VI03)
-	NOP					iaddiu VI03, VI03, 13
-nodetail:
-	NOP					iaddiu VI03, VI03, 13
+; [loop end]
 next:
-	NOP					iaddiu VI02, VI02, 9
-	NOP					isubiu VI01, VI01, 1
+	NOP					ibgtz VI01, qtest
 	NOP					NOP
-	NOP					ibne VI01, VI00, qloop
-	NOP					NOP
-	; a tile done: the cluster's next, its quads and where its vertices begin
+; a tile done: the cluster's next, its quads and where its vertices begin
 	NOP					ibeq VI08, VI00, rest
 	NOP					NOP
 	NOP					ilw.x VI01, 0(VI08)
@@ -505,17 +459,450 @@ next:
 	NOP					iaddiu VI08, VI08, 1
 	NOP					NOP
 	NOP					NOP
-	NOP					ibne VI01, VI00, qloop
+	NOP					ibne VI01, VI00, prime
 	NOP					NOP
 rest:
-	; the rest: an EOP tag, then kick (if anything was built)
+; the rest: an EOP tag, then kick (if anything was built)
 	NOP					ibeq VI03, VI04, done
+	NOP					NOP
+	NOP					lq VF13, 12(VI00)
+	NOP					NOP
+	NOP					NOP
 	NOP					NOP
 	NOP					sq VF13, 0(VI03)
 	NOP					NOP
 	NOP					xgkick VI04
 done:
 	NOP[E]					NOP
+	NOP					NOP
+; ---- a quad that is seen: only these flush a strip or load a palette ----
+draw:
+	NOP					ibeq VI10, VI05, same
+	NOP					NOP
+	NOP					ibeq VI03, VI04, nochunk
+	NOP					NOP
+	NOP					lq VF13, 12(VI00)
+	NOP					NOP
+	NOP					NOP
+	NOP					NOP
+	NOP					sq VF13, 0(VI03)
+	NOP					iaddiu VI03, VI03, 1
+	NOP					xgkick VI04
+nochunk:
+	NOP					iadd VI06, VI10, VI09
+	NOP					iadd VI06, VI06, VI06
+	NOP					iadd VI07, VI06, VI06
+	NOP					iadd VI06, VI07, VI07
+	NOP					iaddiu VI06, VI06, 13
+	NOP					xgkick VI06
+	NOP					iaddiu VI14, VI06, 7
+	NOP					iadd VI05, VI10, VI00
+	NOP					iadd VI04, VI03, VI00
+same:
+	NOP					ibne VI12, VI00, cued
+	NOP					NOP
+; [loop dfog out=VI03:13 one=1 parts=1 ii=62 branch=none carry=VI06 tries=6000 free=VF01,VF06-VF11,VF13,VF14,VF25-VF31,VF12 ifree=VI07,VI10,VI13]
+; the corners' Q, and Q / 256 for S and T
+;	addw.x %q1, VF00, VF02w
+;	addw.y %q1, VF00, VF03w
+;	addw.z %q1, VF00, VF04w
+;	mulw.w %q1, VF00, VF05w
+;	muly %r1, %q1, VF15y
+; depth: min(A + B Q, C Q), 0 .. the ground's limit
+;	mulx %z1, %q1, VF24x
+;	addy %z2, %z1, VF24y
+;	mulz %z3, %q1, VF15z
+;	mini %z4, %z2, %z3
+;	maxx %z5, %z4, VF00x
+;	miniw %z6, %z5, VF15w
+;	ftoi0 %z7, %z6
+; the corners' view depth; alpha: the fade, 128 without
+;	addz.x %f1, VF00, VF02z
+;	addz.y %f1, VF00, VF03z
+;	addz.z %f1, VF00, VF04z
+;	mulz.w %f1, VF00, VF05z
+;	subw %a1, %f1, VF19w
+;	mulx %a2, %a1, VF16x
+;	maxx %a3, %a2, VF00x
+;	miniw %a4, %a3, VF24w
+;	subx %a5, %a4, VF15x
+;	muly %a6, %a5, VF19y
+;	addx %a7, %a6, VF15x
+;	ftoi0 %a8, %a7
+; XYZF2's fog
+;	mulz %f2, %f1, VF18z
+;	addw %f3, %f2, VF18w
+;	maxx %f4, %f3, VF00x
+;	miniz %f5, %f4, VF24z
+;	ftoi0 %f6, %f5
+; the tag, S T Q
+;	lq %t1, 0(VI14)
+;	sq %t1, 0(out)
+;	lq.xy %u1, -8(VI02)
+;	lq.xy %u2, -7(VI02)
+;	lq %u3, -6(VI02)
+;	itof0.xy %w1, %u1
+;	itof0.xy %w2, %u2
+;	itof0 %w3, %u3
+;	addy.xy %k1, %w1, VF16y
+;	addy.xy %k2, %w2, VF16y
+;	addy %k3, %w3, VF16y
+;	mr32 %k4, %k3
+;	mr32 %k5, %k4
+;	mulx.xy %s1, %k1, %r1x
+;	muly.xy %s2, %k2, %r1y
+;	mulz.xy %s3, %k3, %r1z
+;	mulw.xy %s4, %k5, %r1w
+;	addw.z %s1, VF00, VF02w
+;	addw.z %s2, VF00, VF03w
+;	addw.z %s3, VF00, VF04w
+;	addw.z %s4, VF00, VF05w
+;	sq.xyz %s1, 1(out)
+;	sq.xyz %s2, 4(out)
+;	sq.xyz %s3, 7(out)
+;	sq.xyz %s4, 10(out)
+; RGBA
+;	lq.xyz %d1, -5(VI02)
+;	lq.xyz %d2, -4(VI02)
+;	lq.xyz %d3, -3(VI02)
+;	lq.xyz %d4, -2(VI02)
+;	mr32.w %d1, %a8
+;	mr32 %ar9, %a8
+;	mr32.w %d2, %ar9
+;	mr32 %ar8, %ar9
+;	mr32.w %d3, %ar8
+;	move.w %d4, %a8
+;	sq %d1, 2(out)
+;	sq %d2, 5(out)
+;	sq %d3, 8(out)
+;	sq %d4, 11(out)
+; X Y Z (fog)
+;	ftoi0.xy %p1, VF02
+;	ftoi0.xy %p2, VF03
+;	ftoi0.xy %p3, VF04
+;	ftoi0.xy %p4, VF05
+;	move.z %p3, %z7
+;	mr32.z %p4, %z7
+;	mr32 %zr9, %z7
+;	mr32.z %p1, %zr9
+;	mr32 %zr8, %zr9
+;	mr32.z %p2, %zr8
+;	mr32.w %p1, %f6
+;	mr32 %fr9, %f6
+;	mr32.w %p2, %fr9
+;	mr32 %fr8, %fr9
+;	mr32.w %p3, %fr8
+;	move.w %p4, %f6
+;	sq %p1, 3(out)
+;	sq %p2, 6(out)
+;	sq %p3, 9(out)
+;	sq %p4, 12(out)
+;	ilw.y VI06, 8(VI00)
+; [code] stages=1: 62 cycles an iteration (tools/vu_loop.py)
+dfog:
+	mulz.w VF10, VF00, VF05z		NOP
+	addz.z VF10, VF00, VF04z		NOP
+	addz.x VF10, VF00, VF02z		NOP
+	addz.y VF10, VF00, VF03z		NOP
+	addw.y VF08, VF00, VF03w		NOP
+	addw.x VF08, VF00, VF02w		lq VF01, -6(VI02)
+	addw.z VF08, VF00, VF04w		lq VF07, 0(VI14)
+	subw VF06, VF10, VF19w			NOP
+	mulw.w VF08, VF00, VF05w		ilw.y VI06, 8(VI00)
+	mulz VF11, VF10, VF18z			NOP
+	itof0 VF10, VF01			sq VF07, 0(VI03)
+	mulx VF07, VF06, VF16x			NOP
+	mulx VF06, VF08, VF24x			NOP
+	mulz VF01, VF08, VF15z			NOP
+	addw VF13, VF11, VF18w			NOP
+	maxx VF07, VF07, VF00x			NOP
+	addy VF11, VF06, VF24y			NOP
+	addy VF10, VF10, VF16y			lq.xy VF14, -7(VI02)
+	maxx VF06, VF13, VF00x			NOP
+	miniw VF07, VF07, VF24w			NOP
+	mini VF01, VF11, VF01			NOP
+	itof0.xy VF11, VF14			lq.xy VF13, -8(VI02)
+	miniz VF06, VF06, VF24z			NOP
+	subx VF14, VF07, VF15x			NOP
+	maxx VF07, VF01, VF00x			iaddiu VI03, VI03, 13
+	itof0.xy VF29, VF13			lq.xyz VF01, -3(VI02)
+	ftoi0 VF13, VF06			lq.xyz VF06, -2(VI02)
+	muly VF26, VF14, VF19y			mr32 VF25, VF10
+	miniw VF14, VF07, VF15w			lq.xyz VF09, -4(VI02)
+	addy.xy VF29, VF29, VF16y		lq.xyz VF07, -5(VI02)
+	muly VF30, VF08, VF15y			mr32 VF08, VF13
+	addx VF28, VF26, VF15x			mr32 VF26, VF25
+	ftoi0 VF27, VF14			mr32.w VF14, VF13
+	addy.xy VF12, VF11, VF16y		move.w VF25, VF13
+	mulz.xy VF13, VF10, VF30z		mr32 VF10, VF08
+	ftoi0 VF28, VF28			mr32.w VF08, VF08
+	NOP					mr32 VF31, VF27
+	mulw.xy VF11, VF26, VF30w		move.z VF26, VF27
+	muly.xy VF10, VF12, VF30y		mr32.w VF26, VF10
+	mulx.xy VF29, VF29, VF30x		mr32 VF30, VF28
+	NOP					mr32 VF12, VF31
+	NOP					move.w VF06, VF28
+	NOP					mr32.z VF14, VF31
+	NOP					mr32 VF31, VF30
+	NOP					mr32.z VF08, VF12
+	addw.z VF29, VF00, VF02w		mr32.w VF09, VF30
+	NOP					mr32.z VF25, VF27
+	ftoi0.xy VF14, VF02			mr32.w VF07, VF28
+	ftoi0.xy VF25, VF05			mr32.w VF01, VF31
+	ftoi0.xy VF26, VF04			sq.xyz VF29, -12(VI03)
+	addw.z VF13, VF00, VF04w		sq VF09, -8(VI03)
+	NOP					sq VF14, -10(VI03)
+	NOP					sq VF25, -1(VI03)
+	ftoi0.xy VF08, VF03			sq VF26, -4(VI03)
+	addw.z VF11, VF00, VF05w		sq.xyz VF13, -6(VI03)
+	addw.z VF10, VF00, VF03w		sq VF06, -2(VI03)
+	NOP					sq VF07, -11(VI03)
+	NOP					sq VF08, -7(VI03)
+	NOP					sq.xyz VF11, -3(VI03)
+	NOP					sq.xyz VF10, -9(VI03)
+	NOP					NOP
+	NOP					sq VF01, -5(VI03)
+; [loop end]
+	NOP					ibeq VI06, VI00, next
+	NOP					NOP
+	NOP					b detail
+	NOP					NOP
+cued:
+; [loop dcue out=VI03:13 one=1 parts=1 ii=75 branch=none carry=VI06 tries=6000 free=VF01,VF06-VF11,VF13,VF14,VF25-VF31 ifree=VI07,VI10,VI13]
+; the corners' Q, and Q / 256 for S and T
+;	addw.x %q1, VF00, VF02w
+;	addw.y %q1, VF00, VF03w
+;	addw.z %q1, VF00, VF04w
+;	mulw.w %q1, VF00, VF05w
+;	muly %r1, %q1, VF15y
+; depth: min(A + B Q, C Q), 0 .. the ground's limit
+;	mulx %z1, %q1, VF24x
+;	addy %z2, %z1, VF24y
+;	mulz %z3, %q1, VF15z
+;	mini %z4, %z2, %z3
+;	maxx %z5, %z4, VF00x
+;	miniw %z6, %z5, VF15w
+;	ftoi0 %z7, %z6
+; the corners' view depth; alpha: the fade, 128 without
+;	addz.x %f1, VF00, VF02z
+;	addz.y %f1, VF00, VF03z
+;	addz.z %f1, VF00, VF04z
+;	mulz.w %f1, VF00, VF05z
+;	subw %a1, %f1, VF19w
+;	mulx %a2, %a1, VF16x
+;	maxx %a3, %a2, VF00x
+;	miniw %a4, %a3, VF24w
+;	subx %a5, %a4, VF15x
+;	muly %a6, %a5, VF19y
+;	addx %a7, %a6, VF15x
+;	ftoi0 %a8, %a7
+; the depth cue, of one corner
+;	ilw.y #c1, -1(VI02)
+;	iadd #c2, #c1, VI11
+;	lq %v1, 0(#c2)
+;	mulw.x %h1, VF18, %v1w
+;	miniy.x %h2, %h1, VF18y
+;	mulz.x %h3, %h2, VF18z
+;	addw.x %h4, %h3, VF18w
+;	maxx.x %h5, %h4, VF00x
+;	miniz.x %h6, %h5, VF24z
+;	mulw.x %h7, %h6, VF12w
+;	mulx.xyz %g1, VF12, %h6x
+; the tag, S T Q
+;	lq %t1, 0(VI14)
+;	sq %t1, 0(out)
+;	lq.xy %u1, -8(VI02)
+;	lq.xy %u2, -7(VI02)
+;	lq %u3, -6(VI02)
+;	itof0.xy %w1, %u1
+;	itof0.xy %w2, %u2
+;	itof0 %w3, %u3
+;	addy.xy %k1, %w1, VF16y
+;	addy.xy %k2, %w2, VF16y
+;	addy %k3, %w3, VF16y
+;	mr32 %k4, %k3
+;	mr32 %k5, %k4
+;	mulx.xy %s1, %k1, %r1x
+;	muly.xy %s2, %k2, %r1y
+;	mulz.xy %s3, %k3, %r1z
+;	mulw.xy %s4, %k5, %r1w
+;	addw.z %s1, VF00, VF02w
+;	addw.z %s2, VF00, VF03w
+;	addw.z %s3, VF00, VF04w
+;	addw.z %s4, VF00, VF05w
+;	sq.xyz %s1, 1(out)
+;	sq.xyz %s2, 4(out)
+;	sq.xyz %s3, 7(out)
+;	sq.xyz %s4, 10(out)
+; RGBA
+;	lq.xyz %e1, -5(VI02)
+;	itof0.xyz %l1, %e1
+;	mulx.xyz %m1, %l1, %h7x
+;	sub.xyz %n1, %l1, %m1
+;	add.xyz %o1, %n1, %g1
+;	ftoi0.xyz %d1, %o1
+;	lq.xyz %e2, -4(VI02)
+;	itof0.xyz %l2, %e2
+;	mulx.xyz %m2, %l2, %h7x
+;	sub.xyz %n2, %l2, %m2
+;	add.xyz %o2, %n2, %g1
+;	ftoi0.xyz %d2, %o2
+;	lq.xyz %e3, -3(VI02)
+;	itof0.xyz %l3, %e3
+;	mulx.xyz %m3, %l3, %h7x
+;	sub.xyz %n3, %l3, %m3
+;	add.xyz %o3, %n3, %g1
+;	ftoi0.xyz %d3, %o3
+;	lq.xyz %e4, -2(VI02)
+;	itof0.xyz %l4, %e4
+;	mulx.xyz %m4, %l4, %h7x
+;	sub.xyz %n4, %l4, %m4
+;	add.xyz %o4, %n4, %g1
+;	ftoi0.xyz %d4, %o4
+;	mr32.w %d1, %a8
+;	mr32 %ar9, %a8
+;	mr32.w %d2, %ar9
+;	mr32 %ar8, %ar9
+;	mr32.w %d3, %ar8
+;	move.w %d4, %a8
+;	sq %d1, 2(out)
+;	sq %d2, 5(out)
+;	sq %d3, 8(out)
+;	sq %d4, 11(out)
+; X Y Z (fog)
+;	ftoi0.xyw %p1, VF02
+;	ftoi0.xyw %p2, VF03
+;	ftoi0.xyw %p3, VF04
+;	ftoi0.xyw %p4, VF05
+;	move.z %p3, %z7
+;	mr32.z %p4, %z7
+;	mr32 %zr9, %z7
+;	mr32.z %p1, %zr9
+;	mr32 %zr8, %zr9
+;	mr32.z %p2, %zr8
+;	sq %p1, 3(out)
+;	sq %p2, 6(out)
+;	sq %p3, 9(out)
+;	sq %p4, 12(out)
+;	ilw.y VI06, 8(VI00)
+; [code] stages=1: 75 cycles an iteration (tools/vu_loop.py)
+dcue:
+	mulz.w VF10, VF00, VF05z		ilw.y VI07, -1(VI02)
+	addz.z VF10, VF00, VF04z		NOP
+	addz.y VF10, VF00, VF03z		NOP
+	addz.x VF10, VF00, VF02z		NOP
+	addw.z VF01, VF00, VF04w		iadd VI07, VI07, VI11
+	addw.y VF01, VF00, VF03w		lq VF06, 0(VI07)
+	mulw.w VF01, VF00, VF05w		lq.xyz VF14, -4(VI02)
+	subw VF10, VF10, VF19w			NOP
+	addw.x VF01, VF00, VF02w		NOP
+	mulw.x VF09, VF18, VF06w		NOP
+	itof0.xyz VF07, VF14			lq VF11, 0(VI14)
+	mulx VF06, VF10, VF16x			ilw.y VI06, 8(VI00)
+	mulx VF14, VF01, VF24x			NOP
+	miniy.x VF08, VF09, VF18y		lq.xyz VF10, -2(VI02)
+	mulz VF09, VF01, VF15z			sq VF11, 0(VI03)
+	maxx VF06, VF06, VF00x			NOP
+	addy VF14, VF14, VF24y			NOP
+	mulz.x VF08, VF08, VF18z		NOP
+	itof0.xyz VF10, VF10			lq.xyz VF25, -3(VI02)
+	miniw VF06, VF06, VF24w			NOP
+	mini VF14, VF14, VF09			NOP
+	addw.x VF11, VF08, VF18w		NOP
+	itof0.xyz VF09, VF25			lq.xyz VF25, -5(VI02)
+	subx VF08, VF06, VF15x			NOP
+	maxx VF06, VF14, VF00x			NOP
+	maxx.x VF11, VF11, VF00x		NOP
+	itof0.xyz VF14, VF25			lq VF25, -6(VI02)
+	muly VF08, VF08, VF19y			NOP
+	miniw VF06, VF06, VF15w			NOP
+	miniz.x VF13, VF11, VF24z		NOP
+	itof0 VF28, VF25			NOP
+	addx VF11, VF08, VF15x			NOP
+	ftoi0 VF06, VF06			lq.xy VF25, -8(VI02)
+	mulw.x VF26, VF13, VF12w		NOP
+	addy VF08, VF28, VF16y			NOP
+	ftoi0 VF11, VF11			NOP
+	itof0.xy VF25, VF25			NOP
+	mulx.xyz VF29, VF14, VF26x		NOP
+	mulx.xyz VF27, VF09, VF26x		lq.xy VF28, -7(VI02)
+	mulx.xyz VF30, VF10, VF26x		NOP
+	mulx.xyz VF26, VF07, VF26x		NOP
+	sub.xyz VF14, VF14, VF29		NOP
+	itof0.xy VF29, VF28			NOP
+	sub.xyz VF28, VF10, VF30		NOP
+	sub.xyz VF26, VF07, VF26		NOP
+	addy.xy VF10, VF25, VF16y		mr32 VF30, VF06
+	mulx.xyz VF25, VF12, VF13x		NOP
+	sub.xyz VF09, VF09, VF27		NOP
+	muly VF01, VF01, VF15y			mr32 VF31, VF08
+	addy.xy VF07, VF29, VF16y		mr32 VF29, VF30
+	add.xyz VF27, VF14, VF25		mr32 VF14, VF11
+	add.xyz VF09, VF09, VF25		mr32.z VF13, VF30
+	add.xyz VF31, VF28, VF25		mr32 VF28, VF31
+	add.xyz VF25, VF26, VF25		mr32.z VF30, VF29
+	ftoi0.xyw VF30, VF03			mr32.w VF26, VF11
+	ftoi0.xyz VF26, VF27			move.w VF29, VF11
+	ftoi0.xyz VF29, VF31			mr32 VF27, VF14
+	mulw.xy VF14, VF28, VF01w		mr32.w VF28, VF14
+	addw.z VF11, VF00, VF03w		sq VF30, 6(VI03)
+	ftoi0.xyz VF28, VF25			sq VF26, 2(VI03)
+	mulx.xy VF26, VF10, VF01x		sq VF29, 11(VI03)
+	ftoi0.xyw VF13, VF02			iaddiu VI03, VI03, 13
+	addw.z VF14, VF00, VF05w		move.z VF25, VF06
+	mulz.xy VF10, VF08, VF01z		sq VF28, -8(VI03)
+	addw.z VF26, VF00, VF02w		mr32.w VF08, VF27
+	muly.xy VF11, VF07, VF01y		sq VF13, -10(VI03)
+	ftoi0.xyz VF08, VF09			sq.xyz VF14, -3(VI03)
+	ftoi0.xyw VF25, VF04			mr32.z VF01, VF06
+	ftoi0.xyw VF01, VF05			sq.xyz VF26, -12(VI03)
+	NOP					sq.xyz VF11, -9(VI03)
+	addw.z VF10, VF00, VF04w		sq VF08, -5(VI03)
+	NOP					sq VF25, -4(VI03)
+	NOP					sq VF01, -1(VI03)
+	NOP					NOP
+	NOP					sq.xyz VF10, -6(VI03)
+; [loop end]
+	NOP					ibeq VI06, VI00, next
+	NOP					NOP
+detail:
+	; GROUND DETAIL: the strip again, S and T times k, through context 1
+	NOP					ibeq VI06, VI00, nodetail
+	NOP					NOP
+	NOP					lq VF26, 600(VI00)
+	NOP					lq VF27, 601(VI00)
+	NOP					lq VF28, -12(VI03)
+	NOP					lq VF29, -9(VI03)
+	NOP					sq VF26, 0(VI03)
+	mul.xy VF28, VF28, VF27			lq VF26, -6(VI03)
+	mul.xy VF29, VF29, VF27			NOP
+	NOP					NOP
+	NOP					NOP
+	mul.xy VF26, VF26, VF27			sq.xyz VF28, 1(VI03)
+	NOP					sq.xyz VF29, 4(VI03)
+	NOP					lq VF28, -3(VI03)
+	NOP					NOP
+	NOP					NOP
+	NOP					sq.xyz VF26, 7(VI03)
+	mul.xy VF28, VF28, VF27			lq VF29, -11(VI03)
+	NOP					lq VF26, -10(VI03)
+	NOP					sq VF29, 2(VI03)
+	NOP					sq VF26, 3(VI03)
+	NOP					sq.xyz VF28, 10(VI03)
+	NOP					lq VF29, -8(VI03)
+	NOP					lq VF26, -7(VI03)
+	NOP					lq VF28, -5(VI03)
+	NOP					sq VF29, 5(VI03)
+	NOP					sq VF26, 6(VI03)
+	NOP					sq VF28, 8(VI03)
+	NOP					lq VF29, -4(VI03)
+	NOP					lq VF26, -2(VI03)
+	NOP					lq VF28, -1(VI03)
+	NOP					sq VF29, 9(VI03)
+	NOP					sq VF26, 11(VI03)
+	NOP					sq VF28, 12(VI03)
+	NOP					iaddiu VI03, VI03, 13
+	NOP					b next
 	NOP					NOP
 		.align 4
 vu1_far_end:

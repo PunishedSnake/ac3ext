@@ -32,33 +32,53 @@ together), that the hardware does not wait for Q, and that a register can
 hold one iteration's value for II cycles (a longer one is copied with MOVE in
 an idle lower slot). It tries many orders and keeps the shortest II, then the
 fewest stages.
+
+Integer values are written #name and come from ifree=VI01-VI05. Also:
+
+- 'iaddiu #p1, in, 0' is the address of this iteration's record;
+- a value may be written in parts (%p.xy, then %p.z), not two in one cycle:
+  the hardware keeps the upper instruction's and forgets the lower's. parts=1:
+  who reads one part waits for that only, and copies are made late;
+- an operation that writes VF00 is there for its flags: the 'fmand' after it
+  reads them, four cycles later to the cycle and in the same kernel pass;
+- '@%x' or '@#x' at the end of a line: not before that value is there (to keep
+  the stores of an iteration in one stage);
+- early=VF04,VI11: constants that change between two entries into the kernel:
+  they are read in stage 0, so the iterations under way have used theirs;
+- one=1: the whole iteration in one stage (a block with other code between two
+  iterations); values that the next iteration or that code finds ready are
+  fixed registers in carry=; branch=OP:VI13:VI00:LABEL is what it ends with in
+  place of the loop's own, or branch=none.
 """
 import random
 import re
 import sys
 
 QLAT = 8        # (7, and one to spare: too early is not a stall but the last quotient)
-LOWER = {'lq', 'sq', 'div', 'move', 'mr32', 'isub', 'iaddiu'}
+LOWER = {'lq', 'sq', 'div', 'move', 'mr32', 'isub', 'iaddiu', 'ilw', 'isw', 'iadd', 'iand', 'fmand'}
+FAST = {'isub', 'iaddiu', 'iadd', 'iand', 'fmand'}             # (integers: ready the next cycle)
 
 
 class Op:
     def __init__(self, text):
         self.text = text
+        text, *after = text.split('@')
+        text = text.strip()
         self.name, rest = text.split(None, 1)
         self.args = [a.strip() for a in rest.split(',')]
         base = self.name.split('.')[0]
         self.lower = base in LOWER
         self.base = base
         self.mem = None
-        vals = lambda a: re.findall(r'%([a-z]+\d+)', a)
-        m = re.match(r'(-?\d+)\((\w+)\)', self.args[-1]) if base in ('lq', 'sq') else None
+        vals = lambda a: [('#' if h == '#' else '') + v for h, v in re.findall(r'([%#])([a-z]+\d+)', a)]
+        m = re.match(r'(-?\d+)\((#?\w+)\)', self.args[-1]) if base in ('lq', 'sq', 'ilw', 'isw') else None
         if m:
             self.mem = [int(m[1]), m[2]]
         self.writes, self.reads = [], []
-        self.acc = 'w' if self.args[0] == 'ACC' else 'r' if base.startswith('madd') or base.startswith('msub') else ''
+        self.acc = 'w' if self.args[0] == 'ACC' else 'r' if base.startswith(('madd', 'msub', 'opmsub')) else ''
         self.q = 'w' if self.args[0] == 'Q' else 'r' if 'Q' in self.args[1:] else ''
-        regs = [a for a in self.args if a not in ('ACC', 'Q') and not re.match(r'-?\d+\(', a)]
-        if base == 'sq' or self.q == 'w':
+        regs = [a for a in self.args if a not in ('ACC', 'Q', 'in', 'out') and not re.match(r'-?\d+(\(|$)', a)]
+        if base in ('sq', 'isw') or self.q == 'w':
             self.reads = regs
         elif self.acc == 'w' and self.args[0] == 'ACC':
             self.reads = regs
@@ -67,16 +87,31 @@ class Op:
         self.key = lambda a: (vals(a) or [re.match(r'V[FI]\d\d', a)[0]])[0] if (vals(a) or re.match(r'V[FI]\d\d', a)) else a
         self.w = [self.key(a) for a in self.writes]
         self.r = [self.key(a) for a in self.reads]
-        if self.mem and self.mem[1].startswith('VI'):
+        if self.mem and self.mem[1].startswith(('VI', '#')):
             self.r.append(self.mem[1])
+        if base == 'iaddiu' and len(self.args) == 3 and self.args[1] in ('in', 'out'):
+            self.mem = [int(self.args[2]), self.args[1]]
+        # the components it writes, and reads of each register (a value made in parts waits for the parts it is read in)
+        f = self.name.split('.')[1] if '.' in self.name else 'xyzw'
+        self.part = f
+        g = ''.join('yzwx'['xyzw'.index(c)] for c in f) if base == 'mr32' else 'xyz' if base.startswith('opm') else f
+        self.parts = {}
+        for a in self.reads:
+            one = re.match(r'(?:%[a-z]+\d+|VF\d\d)([xyzw])$', a)
+            self.parts.setdefault(self.key(a), set()).update(one[1] if one else g)
+        self.after = vals(after[0]) if after else []
+        self.copy = False
+        self.lat = 1 if base in FAST else 4
 
 
-def attempt(ops, ii, carry, rng):
+def attempt(ops, ii, carry, rng, opt={}):
     """times of all operations for one random order, or None"""
     n = len(ops)
     defs, uses = {}, {}
     for i, o in enumerate(ops):
         for v in o.w:
+            if v == 'VF00':
+                continue
             defs.setdefault(v, []).append(i)
         for v in o.r:
             uses.setdefault(v, []).append(i)
@@ -93,6 +128,9 @@ def attempt(ops, ii, carry, rng):
                     break
             i = j
         i += 1
+    tests = [(max(j for j in range(i) if 'VF00' in ops[j].w), i) for i, o in enumerate(ops) if o.base == 'fmand']
+    for a, b in tests:
+        unit[b] = unit[a]; off[b] = off[a] + 4
     members = {}
     for i in range(n):
         members.setdefault(unit[i], []).append(i)
@@ -101,9 +139,11 @@ def attempt(ops, ii, carry, rng):
     for i, o in enumerate(ops):
         for v in o.r:
             for d in defs.get(v, []):
-                if v in carry:
+                if v in carry or 'parts' in opt and v in o.parts and v[0] not in '#V' and not o.parts[v] & set(ops[d].part):
                     continue
-                pred[i].append((d, 4))
+                pred[i].append((d, max(4, ii - 8) if o.copy and 'parts' in opt else ops[d].lat))      # (a copy is worth making late)
+        for v in o.after:
+            pred[i] += [(d, ops[d].lat) for d in defs[v]]
         if o.q == 'r':
             pred[i].append((qdef, QLAT))
     for v in carry:                        # (read, then written, in an iteration)
@@ -125,10 +165,13 @@ def attempt(ops, ii, carry, rng):
         return height[i]
     order = []
     left = set(members)
-    key = {u: max(h(i) for i in members[u]) + rng.random() * 14 for u in members}
+    spread = rng.choice((1, 3, 6, 14)) if opt.get('one') else 14
+    key = {u: max(h(i) for i in members[u]) + rng.random() * spread for u in members}
     done = set()
     while left:
         ready = [u for u in left if all(p in done or unit[p] == u for i in members[u] for p, _ in pred[i])]
+        if not ready:
+            sys.exit('each waits for the other: ' + '; '.join(ops[i].text for u in sorted(left) for i in members[u]))
         u = max(ready, key=lambda u: key[u])
         order.append(u); left.discard(u); done |= set(members[u])
     t = [None] * n
@@ -142,13 +185,16 @@ def attempt(ops, ii, carry, rng):
                 if unit[p] != u:
                     e = max(e, t[p] + l - off[i])
         for start in range(e, e + ii + 1):
-            ok = True
+            ok = not any(u == unit[a] and (start + off[a]) % ii + 4 >= ii for a, _ in tests)
             for i in members[u]:
                 c = (start + off[i]) % ii
                 if ('L' if ops[i].lower else 'U', c) in slot:
                     ok = False
-                if len(members[u]) > 1 and acc[c] is not None:
+                if len(members[u]) > 1 and ops[i].acc and acc[c] is not None:
                     ok = False
+                other = slot.get(('U' if ops[i].lower else 'L', c))
+                if isinstance(other, int) and set(ops[other].w) & set(ops[i].w):
+                    ok = False             # (of two writes of a register in one cycle the hardware forgets the lower)
             if ok and any(ops[i].q == 'r' and start + off[i] > t[qdef] + ii + 5 for i in members[u]):
                 return None
             if ok:
@@ -158,16 +204,39 @@ def attempt(ops, ii, carry, rng):
         for i in members[u]:
             t[i] = start + off[i]
             slot[('L' if ops[i].lower else 'U', t[i] % ii)] = i
-            if len(members[u]) > 1:
+            if len(members[u]) > 1 and ops[i].acc:
                 acc[t[i] % ii] = u
+    if opt.get('one') and max(t) >= ii:
+        return None
+    if opt.get('one'):                     # (what makes one value of at most one: as late as its user allows, for the registers)
+        for i in sorted(range(n), key=lambda i: -t[i]):
+            o = ops[i]
+            if len(members[unit[i]]) > 1 or o.q or not o.w or len({v for v in o.r if v[0] != 'V'}) > 1 or any(v in carry for v in o.w):
+                continue
+            kind = 'L' if o.lower else 'U'
+            last = min([t[s] - l for s, l in succ[i]] + [ii - 1])
+            for c in range(min(last, ii - 1), t[i], -1):
+                other = slot.get(('U' if o.lower else 'L', c))
+                if (kind, c) not in slot and not (isinstance(other, int) and set(ops[other].w) & set(o.w)):
+                    del slot[(kind, t[i])]
+                    t[i] = c
+                    slot[(kind, c)] = i
+                    break
     for v in carry:
         for d in defs[v]:
-            if any(u != d and t[u] + ii < t[d] + 4 for u in uses.get(v, [])):
+            if any(u != d and t[u] + ii < t[d] + ops[d].lat for u in uses.get(v, [])):
                 return None
+    for v in opt.get('early', '').split(','):
+        if any(t[u] >= ii for u in uses.get(v, [])):
+            return None
+    if opt.get('one'):                     # (what is read after it, or by its branch, is ready)
+        ends = opt.get('branch', '').split(':')
+        if any(t[d] + ops[d].lat > ii - (3 if v in ends else 1) for v in carry if v.startswith('VI') for d in defs[v]):
+            return None
     return t, slot
 
 
-def allocate(ops, t, ii, free, carry):
+def allocate(ops, t, ii, free, carry, ifree=()):
     """a register for every value: circular arcs of [first write, last use]; None without room"""
     first, last = {}, {}
     for i, o in enumerate(ops):
@@ -181,14 +250,14 @@ def allocate(ops, t, ii, free, carry):
             last[v] = max(last.get(v, 0), t[i])
     long = [v for v in first if last[v] - first[v] > ii]
     if long:
-        return None, long
-    busy = {r: [False] * ii for r in free}
+        return None, [] if any(v[0] == '#' for v in long) else long
+    busy = {r: [False] * ii for r in [*free, *ifree]}
     out = {}
     for v in sorted(first, key=lambda v: first[v] - last[v]):
         span = [c % ii for c in range(first[v], max(last[v], first[v] + 1))]
         # (a register is written 4 cycles after the issue, but the hardware holds readers back from the issue on)
         best = None
-        for r in free:
+        for r in ifree if v[0] == '#' else free:
             if not any(busy[r][c] for c in span):
                 if best is None or sum(busy[r]) > sum(busy[best]):
                     best = r
@@ -218,7 +287,10 @@ def split(ops, t, ii, long, count):
             texts[i] = head + ' ' + ', '.join(a)
         texts = [x.replace(name + '_', name) for x in texts]
         texts.insert(max(d) + 1, 'move.xyzw %%%s, %%%s' % (name, v))
+        copies = {o.text for o in ops if o.copy} | {texts[max(d) + 1]}
         ops = [Op(x) for x in texts]
+        for o in ops:
+            o.copy = o.text in copies
         return ops
     return ops
 
@@ -233,25 +305,31 @@ def generate(lines, head):
     for x in opt['free'].split(','):
         a, _, b = x.partition('-')
         free += ['VF%02d' % i for i in range(int(a[2:]), int((b or a)[2:]) + 1)]
+    ifree = []
+    for x in opt['ifree'].split(',') if 'ifree' in opt else []:
+        a, _, b = x.partition('-')
+        ifree += ['VI%02d' % i for i in range(int(a[2:]), int((b or a)[2:]) + 1)]
     carry = opt.get('carry', '').split(',') if opt.get('carry') else []
     ops = [Op(x) for x in lines]
     uppers = sum(not o.lower for o in ops)
     rng = random.Random(1)
     best = None
-    for ii in range(uppers, uppers + 12):
-        for k in range(4000):
+    for ii in range(max(uppers, int(opt.get('ii', 0))), uppers + (60 if 'one' in opt else 12)):
+        for k in range(int(opt.get('tries', 4000))):
+            if best and 'one' in opt:
+                break                          # (a stage is a stage)
             cur, extra = ops, 0
-            for _ in range(6):
-                got = attempt(cur, ii, carry, rng)
+            for _ in range(8 if 'parts' in opt else 6):
+                got = attempt(cur, ii, carry, rng, opt)
                 if got is None:
                     break
                 t, slot = got
-                regs, long = allocate(cur, t, ii, free, carry)
+                regs, long = allocate(cur, t, ii, free, carry, ifree)
                 if regs is not None:
                     stages = max(t) // ii + 1
                     # room for the pointers, the count and their order
                     empty = [c for c in range(ii) if ('L', c) not in slot]
-                    need = len(ptr) + 1
+                    need = len(ptr) + ('count' in opt)
                     if len([c for c in empty if c <= ii - 5]) >= need and (best is None or stages < best[0]):
                         best = (stages, ii, cur, t, slot, regs, empty)
                     break
@@ -267,7 +345,7 @@ def generate(lines, head):
     # pointer steps go in idle lower slots; offsets below follow
     at = {}
     pool = [c for c in empty if c <= ii - 5]
-    for k in list(ptr) + ['count']:
+    for k in list(ptr) + ['count'] * ('count' in opt):
         at[k] = pool.pop()
     up, lo = ['NOP'] * ii, ['NOP'] * ii
     for i, o in enumerate(ops):
@@ -277,14 +355,25 @@ def generate(lines, head):
             reg, step = ptr[o.mem[1]]
             d = o.mem[0] - s * step - (step if c > at[o.mem[1]] else 0)
             a[-1] = '%d(%s)' % (d, reg)
-        text = o.name + ' ' + ', '.join(re.sub(r'%([a-z]+\d+)', lambda m: regs[m[1]], x) if '%' in x else x for x in a)
+            if o.base == 'iaddiu':
+                a[1:] = [reg, str(d)]
+        name = lambda m: regs[('#' if m[1] == '#' else '') + m[2]]
+        text = o.name + ' ' + ', '.join(re.sub(r'([%#])([a-z]+\d+)', name, x) for x in a)
         (lo if o.lower else up)[c] = text
     for k, (reg, step) in ptr.items():
         lo[at[k]] = 'iaddiu %s, %s, %d' % (reg, reg, step)
-    lo[at['count']] = 'isubiu %s, %s, 1' % (opt['count'], opt['count'])
-    lo[ii - 2] = 'ibgtz %s, %s' % (opt['count'], opt['NAME'])
+    if 'count' in opt:
+        lo[at['count']] = 'isubiu %s, %s, 1' % (opt['count'], opt['count'])
+    branch = opt.get('branch', 'ibgtz:%s:%s' % (opt.get('count'), opt['NAME'])).split(':')
+    if branch != ['none']:
+        lo[ii - 2] = branch[0] + ' ' + ', '.join(branch[1:])
     print('%s: %d cycles an iteration, %d stages (%d operations, %d of them upper)' % (opt['NAME'], ii, stages, len(ops), uppers))
+    last = {t[i] // ii for i, o in enumerate(ops) if o.mem and o.mem[1] == 'out' or any(v in carry for v in o.w)}
     code = ['; [code] stages=%d: %d cycles an iteration (tools/vu_loop.py)' % (stages, ii), opt['NAME'] + ':']
+    if 'early' in opt:
+        if len(last) != 1:
+            sys.exit('%s: results in stages %s' % (opt['NAME'], sorted(last)))
+        code[0] += ', results in stage %d' % last.pop()
     return code + ['\t' + u + '\t' * max(1, 5 - len(u) // 8) + l for u, l in zip(up, lo)]
 
 

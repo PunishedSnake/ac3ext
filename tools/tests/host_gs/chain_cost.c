@@ -340,7 +340,8 @@ static void run(int pc, double start, Program *p)
         default: fail("lower %02x (%08x) at %d", lop, lo, pc);
         }
         /* ---- results ---- */
-        if (wl.set && wl.reg) for (int k = 0; k < 4; ++k) if (wl.mask >> (3 - k) & 1) { s_vf[wl.reg].u[k] = wl.v.u[k]; s_ready[wl.reg][k] = s_now_vu + 4; }
+        /* (both write one register: the hardware keeps the upper instruction's alone) */
+        if (wl.set && wl.reg && !(wu.set && wu.reg == wl.reg)) for (int k = 0; k < 4; ++k) if (wl.mask >> (3 - k) & 1) { s_vf[wl.reg].u[k] = wl.v.u[k]; s_ready[wl.reg][k] = s_now_vu + 4; }
         if (wu.set) {
             if (wu.reg == 32) { for (int k = 0; k < 4; ++k) if (wu.mask >> (3 - k) & 1) s_acc.u[k] = wu.v.u[k]; }   /* (ACC at once) */
             else if (wu.reg) for (int k = 0; k < 4; ++k) if (wu.mask >> (3 - k) & 1) { s_vf[wu.reg].u[k] = wu.v.u[k]; s_ready[wu.reg][k] = s_now_vu + 4; }

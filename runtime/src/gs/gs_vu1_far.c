@@ -535,7 +535,7 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
     }
     for (int i = 0; i < 3; i++) c[6][i] = f->fog ? 0.0f : (float)f->fc[i] / 65536.0f;
     c[6][3] = f->fog ? 0.0f : 1.0f / 4096.0f;   /* (fog: the colours stay; ir0 is the vertices' F x 16) */
-    c[7][0] = f->A; c[7][1] = f->qmax; c[7][2] = f->K1; c[7][3] = f->K0;
+    c[7][0] = f->A; c[7][1] = f->qmax; c[7][2] = f->K1; c[7][3] = f->K0;   /* (fog: qmax 0, and the program tells it by that) */
     c[8][0] = f->farthest > f->fade_from ? 256.0f / (f->farthest - f->fade_from) : 0.0f;
     c[8][1] = 0.0f; c[8][2] = 121.0f; c[8][3] = f->farthest;
     ((uint32_t *)c[8])[1] = s_vuf_dblk >= 0;   /* (GROUND DETAIL: a second strip a quad, gs_detail.c) */
