@@ -22,7 +22,6 @@ for _, _, names in CUMULATIVE:
 
 REQUIRED = set(COLUMNS[12:])
 OPTIONAL = (
-    ("terrain rescue cumulative near/detail/busy/patch bypass ", "", "rescue_near rescue_detail rescue_busy bypass"),
 )
 for _, _, names in OPTIONAL:
     COLUMNS.extend(names.split())

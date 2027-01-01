@@ -75,30 +75,22 @@ int main(void)
     mem_w32(K_DISPLAY, DISPLAY);
     /* nothing saved: nothing is touched, and the file has no line of it */
     settings_defaults();
-    assert(g_setting[SET_TEXCACHE] == 1 && g_setting[SET_EMOTION_POOL] == 15);
-    assert(g_setting[SET_RENDERER_STAGES] == 8191 && g_setting[SET_RENDERER_POLICY] == 255);
-    settings_format(s_file, sizeof s_file);
-    assert(strstr(s_file, "renderer_stages=8191\n") && strstr(s_file, "renderer_policy=255\n"));
-    load();
-    assert(g_setting[SET_RENDERER_STAGES] == 8191 && g_setting[SET_RENDERER_POLICY] == 255);
-    assert(settings_parse_line("renderer_stages=0") && !g_setting[SET_RENDERER_STAGES]);
-    assert(settings_parse_line("renderer_policy=0") && !g_setting[SET_RENDERER_POLICY]);
-    assert(settings_parse_line("emotion_pool=0") && !g_setting[SET_EMOTION_POOL]);
-    assert(settings_parse_line("texcache=0") && !g_setting[SET_TEXCACHE]);
-    settings_format(s_file, sizeof s_file);
-    load();
-    assert(!g_setting[SET_RENDERER_STAGES] && !g_setting[SET_RENDERER_POLICY]);
-    assert(!g_setting[SET_EMOTION_POOL] && !g_setting[SET_TEXCACHE]);
-    assert(settings_parse_line("texcache=2") && g_setting[SET_TEXCACHE] == 1);
-    settings_format(s_file, sizeof s_file);
-    assert(strstr(s_file, "texcache=1\n"));
-    assert(settings_parse_line("layer_rules=31") && g_setting[SET_LAYER_RULES] == 31);
-    for (int i = 0; i < 2; ++i) {
-        g_setting[SET_TEXCACHE] = i;
+    /* the keys of settings that are gone (1 January 2027): left alone, whatever an old file says, and not written again */
+    static const char *const gone[] = { "texcache", "native_batch", "render_batch", "render_recovery",
+                                        "layer_rules", "emotion_pool", "renderer_stages", "renderer_policy" };
+    static int were[SETTING_COUNT];
+    memcpy(were, g_setting, sizeof were);
+    for (unsigned i = 0; i < sizeof gone / sizeof gone[0]; ++i) {
+        char line[64];
+        snprintf(line, sizeof line, "%s=0", gone[i]);
+        assert(!settings_parse_line(line) && !memcmp(were, g_setting, sizeof were));
         settings_format(s_file, sizeof s_file);
-        load();
-        assert(g_setting[SET_TEXCACHE] == i);
+        assert(!strstr(s_file, gone[i]));
     }
+    /* drawpath: read, for a test, and not written */
+    assert(settings_parse_line("drawpath=1") && g_setting[SET_DRAWPATH] == 1);
+    settings_format(s_file, sizeof s_file);
+    assert(!strstr(s_file, "drawpath"));
     settings_defaults();
     scene_random();
     options(want);

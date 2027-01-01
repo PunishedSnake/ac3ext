@@ -61,10 +61,8 @@ void gsb_post_world(void) {}
 void gsb_world_begin(void) {}
 void gsb_world_again(void) {}
 static int nearness, kinds[2048];
-int g_vu_table_order = 1;
 /* the fog's palettes (gs_fogpal.c): which set stands where the tiles look */
-static int threshold = -1, set_now = -1, sets[2048], refuse = -1;
-int gsb_copy_threshold(void) { return threshold; }
+static int set_now = -1, sets[2048], refuse = -1;
 void gsb_fog_keep(void) { assert(set_now == -1); set_now = -2; }
 int gsb_fog_use(int set, const uint32_t *lights, int n)
 {
@@ -180,7 +178,7 @@ static void check_intervals(void)
         {.kind=GR_PUFFS}, {.kind=GR_DOTS}, {.kind=GR_LINE}, {.kind=GR_RECT}
     };
     trace=1; refuse=-1;
-    for (int kind=0;kind<18;kind++) for (int mode=0;mode<3;mode++) {
+    for (int kind=0;kind<18;kind++) {
         const int nested=kind==10, native=kind==11 || kind==16, same=kind==12;
         refuse=kind==17 ? 0 : -1;
         const int barrier=same ? 200 : 160;
@@ -189,8 +187,6 @@ static void check_intervals(void)
         if (kind==13) t[2].fade=2;
         if (kind==14) t[2].local_mats=1;
         if (kind==15) t[2].material_mask=2;
-        g_layer_intervals=mode!=0; g_near_at_once=mode!=1;
-        threshold=mode==2 && (kind&1) ? 3990 : -1;
         display_picture_begin();
         display_begin_world(a-4,0);
         draw_world_open(a-4);
@@ -222,15 +218,10 @@ static void check_intervals(void)
         draw_world();
         assert(sent==4 && !s_dl.live && !near_of(a) && !z && set_now==-1 && !nearness);
         assert(events[0]==10 && nevent==(nested?8:5));
-        if (!mode) {
-            /* The previous frame missed the copy. The old walker outran it. */
-            if (kind==0) assert(events[4]==0);
-            continue;
-        }
         unsigned j=1;
         if (!same) {
             assert(events[j++]==11);
-            assert(sets[1]==(mode==2 && kind!=17 ? 0 : -1));
+            assert(sets[1]==(kind!=17 ? 0 : -1));
         }
         if (nested) {
             assert(events[j++]==33 && events[j++]==1 && events[j++]==32 && events[j++]==0);
@@ -263,7 +254,6 @@ static void check_intervals(void)
 
 int main(void)
 {
-    g_layer_intervals=0;
     table_limits();
     tick_links();
     const uint32_t a = 0x10000, b = 0x20000, top = 4093 * 4;
@@ -386,9 +376,9 @@ int main(void)
         assert(far_vu_order(g)<far_vu_order(h) || (far_vu_order(g)==far_vu_order(h) && g->nv<h->nv));
     }
     /* The near ground of every band when its first tile is due: each with
-     * the set its entry would have had by then, far to near, what cannot go
-     * left where it was (a tile with materials of its own, a set that cannot
-     * be had, what lies nearer than a copy of the screen). */
+     * the set its entry would have had by then, far to near, up to the first
+     * that cannot go yet (materials of its own, a set that cannot be had, an
+     * entry that must see the picture as it stands). The rest in its place. */
     for (int round=0;round<3;++round) {
         int16_t copied[16];
         for (int i=0;i<16;++i) copied[i]=(int16_t)(250*(i+1)+1);      /* (set i below entry 250 (i+1) + 1) */
@@ -396,7 +386,9 @@ int main(void)
             many[i].fade=0; many[i].table=1; many[i].local_mats=round==0 && i%97==5;
             depths[i]=(uint16_t)((i*1171u)%4000u) | (i%3==0?NEAR_PLAIN:0u);
         }
-        refuse=round==1 ? 7 : -1; threshold=round==2 ? 900 : -1;
+        refuse=round==1 ? 7 : -1;
+        memset(s_barrier,0,sizeof s_barrier);
+        if (round==2) layer_stop(900);
         display_near_vu(a+top,&f,many,depths,NEAR_MAX);
         for (int i=0;i<16;++i) for (int k=0;k<i;++k) display_fog_light(a,i,k,0);
         display_fog_bands(a,copied);
@@ -405,20 +397,27 @@ int main(void)
         near_flush(nl,3990);
         assert(set_now==-1 && nearness==0);
         const int once=sent;
+        int due=0;
+        while (due<sent && (depths[ids[due]]&NEAR_SLOT)>=3990) ++due;
 #define SET_OF(at) ((at) ? ((at)-1)/250 : 0)
         for (int i=0;i<once;++i) {
             const int at=depths[ids[i]]&NEAR_SLOT;
-            assert(sets[i]==SET_OF(at));
-            assert(sets[i]!=refuse && at>threshold && !many[ids[i]].local_mats);
+            assert(sets[i]==(i<due ? -1 : SET_OF(at)));                 /* (the palettes stand for what is due now) */
+            assert(i<due || (sets[i]!=refuse && !many[ids[i]].local_mats && !(round==2 && at<=900)));
             assert(kinds[i]==(depths[ids[i]]&NEAR_PLAIN?2:1));
             if (i) assert(at<=(depths[ids[i-1]]&NEAR_SLOT));
         }
-        assert(once>NEAR_MAX/2 && (round==0 ? NEAR_MAX-once==11 : once<NEAR_MAX));
+        assert(due && once>due && once<NEAR_MAX);
+        {   /* (it stopped for a reason) */
+            const int at=nl->slot[once]&NEAR_SLOT;
+            int own=0;
+            for (unsigned i=once;i<NEAR_MAX && (nl->slot[i]&NEAR_SLOT)==at;++i) own|=nl->tiles[i].local_mats;
+            assert(round==0 ? own : round==1 ? SET_OF(at)==7 : at<=900);
+        }
         near_flush(nl,0);
         assert(sent==NEAR_MAX && !near_of(a));
         for (int i=once;i<sent;++i) {
-            const int at=depths[ids[i]]&NEAR_SLOT;
-            assert(sets[i]==-1 && (many[ids[i]].local_mats || SET_OF(at)==refuse || at<=threshold));
+            assert(sets[i]==-1);
         }
         memset(seen,0,sizeof seen);
         for (int i=0;i<sent;++i) assert(!seen[ids[i]]++);

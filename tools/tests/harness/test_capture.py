@@ -72,10 +72,9 @@ class Capture(unittest.TestCase):
         with self.assertRaises(ValueError):
             gold.run(args, self.b, [])
 
-    def test_masks(self):
-        for pair, status in [(["--native","31","65567"],1), (["--native","31","16777215"],1),
-                             (["--native","0","16777216"],2), (["--recovery","0","64"],2),
-                             (["--native","31","95"],1), (["--batch","64","0"],2)]:
+    def test_settings_of_a_side(self):
+        for pair, status in [(["--set","bloom=1"],1), (["--set-base","mipmaps=0","--set-candidate","mipmaps=1"],1),
+                             (["--native","31","95"],2), (["--distance","endless"],2)]:
             # Valid options reach the missing game check. argparse rejects invalid options first.
             result = subprocess.run([sys.executable,HERE/"render_ab.py","a","b","out",*pair],
                                     env=dict(os.environ, AC3_GAME=str(self.a)), capture_output=True)

@@ -27,174 +27,8 @@ def run(cc, directory, name, body, libs=()):
 
 
 def check_batch_harness():
-    import struct
-    from harness.render_ab import settings, validate
-    for scene in ("turn", "legacy"):
-        for mask in (0, 95, 127):
-            options = settings(scene, "extended", mask)
-            cfg = dict(s.split("=") for s in options[1::2])
-            assert cfg["smooth_sky"] == cfg["texcache"] == "0"
-            assert cfg["render_batch"] == str(mask)
-            assert cfg["ground_detail"] == cfg["mipmaps"] == ("0" if scene == "legacy" else "1")
-            assert cfg["view_distance"] == ("0" if scene == "legacy" else "1")
-    with tempfile.TemporaryDirectory() as tmp:
-        out = Path(tmp)
-        (out/"pcsx2.log").write_text("")
-        (out/"RAM_1.BIN").write_bytes(bytes(2097152))
-        (out/"VRAM_1.BIN").write_bytes(bytes(1048576))
-        (out/"TARGET_1_0.BIN").write_bytes(struct.pack("<4sHH8xH", b"AC3T", 1, 1, 0))
-        log = out/"AC3LOG.TXT"
-        applied = "settings: render_batch 127 smooth_sky 0\n"
-        log.write_text(applied)
-        assert validate(out, 1, 127) == ["TARGET_1_0.BIN"]
-        opts = settings("turn", "extended", stages=32, require_post_reuse=True)
-        assert all(k in opts for k in ("renderer_stages=32", "bloom=1", "light_shafts=1", "motion_blur=0"))
-        post = ("settings: renderer_stages 32\nsettings: native_batch 31\n"
-                "settings: bloom 1 shafts 1 motion 0\ngs: staging 256x64, texture slots 24\n"
-                "terrain mip memo checked 12 bad 0\n"
-                "render stages: sampled 0 bounds hits/scans 0/0 near 0 priority 0 post reuse/busy 36/0\n")
-        log.write_text(post)
-        assert validate(out, 1, native=31, stages=32, require_post_reuse=True)
-        log.write_text(post.replace("stages 32", "stages 0").replace("256x64", "512x128")
-                       .replace("slots 24", "slots 21").replace("36/0", "0/0"))
-        assert validate(out, 1, native=31, stages=0, require_post_reuse=True)
-        for key in ("stages 32", "bloom 1", "slots 24", "checked 12", "36/0"):
-            log.write_text(post.replace(key, "wrong"))
-            try:
-                validate(out, 1, native=31, stages=32, require_post_reuse=True)
-            except ValueError:
-                continue
-            raise AssertionError(f"accepted invalid staging log for {key}")
-        for bad in ("36/1", "0/0"):
-            log.write_text(post.replace("36/0", bad))
-            try:
-                validate(out, 1, native=31, stages=32, require_post_reuse=True)
-            except ValueError:
-                continue
-            raise AssertionError(f"accepted invalid post activity {bad}")
-        assert "emotion_pool=15" in settings("turn", "extended", pool=15)
-        counters = ("settings: emotion_pool 15\n"
-                    "emotion pool: live work/mip/land/disc 0/0/0/0 opens 3 pending 0 bad 0\n"
-                    "emotion cache: asks 22 changed 1 readbacks 1 pinned spans 0 forced 0\n"
-                    "emotion terrain: pictures 2 paused 0 untracked 1 peak us 17\n"
-                    "emotion levels: near/moderate/distant/horizon/mixed 1/2/3/4/5 base-only 1 broad batches 0\n"
-                    + "".join(f"emotion forecast: lead {h} useful 2 unused 1 missed 3\n" for h in (3,6,15)))
-        log.write_text(counters)
-        assert validate(out, 1, pool=15)
-        for key in ("pool 15", "bad 0", "opens 3", "forced 0", "lead 6", "broad batches"):
-            log.write_text(counters.replace(key, "wrong"))
-            try:
-                validate(out, 1, pool=15)
-            except ValueError:
-                continue
-            raise AssertionError(f"accepted invalid pool log for {key}")
-        assert "native_batch=0" in settings("turn", "extended", 127, 0)
-        log.write_text(applied + "settings: native_batch 28\n")
-        assert validate(out, 1, 127, 28) == ["TARGET_1_0.BIN"]
-        try:
-            validate(out, 1, 127, 0)
-        except ValueError:
-            pass
-        else:
-            raise AssertionError("accepted wrong native mask")
-        assert "layer_rules=0" in settings("turn", "extended", layers=0)
-        mask = "settings: layer_rules 7\n"
-        beat = "layers: heads peak 90 resizes 2 tick runs peak 12 held 1 lost 0 native lost 0 local fallback 0 model peak 18 full lists 0\n"
-        log.write_text(mask + beat)
-        assert validate(out, 1, layers=7)
-        for layers, good, wrong in ((15, "3 0 0", "0 0 3"), (31, "0 0 3", "3 0 0")):
-            prefix = f"settings: layer_rules {layers}\n" + beat
-            def trail(row):
-                return "trail lines: tested {} fallback {} legacy {}\n".format(*row.split())
-            log.write_text(prefix + trail(good))
-            assert validate(out, 1, layers=layers, require_trails=True)
-            for row in ("", "trail lines: tested 1", trail(wrong), trail("0 0 0"),
-                        trail("1 0 1"), trail("1 1 0"), trail(good) + beat):
-                log.write_text(prefix + row)
-                try:
-                    validate(out, 1, layers=layers, require_trails=True)
-                except ValueError:
-                    continue
-                raise AssertionError("accepted unverified trail coverage")
-        for body in (mask, beat, mask + beat + "settings: layer_rules 3", mask + beat[:-4],
-                     mask + beat.replace("native lost 0", "native lost 4"),
-                     mask + beat.replace("local fallback 0", "local fallback 1"),
-                     mask + beat.replace("full lists 0", "full lists 12"),
-                     mask + beat + "layer order: barriers reached 8 advanced runs 2 deferred 0 copy guards 1 excess tiles 1",
-                     mask + beat + "draw list cumulative pictures 100 lost 0 raw links 0, records lost 7",
-                     mask + beat + "near cumulative hits 50 bad 0; tiles lost 2"):
-            log.write_text(body)
-            try:
-                validate(out, 1, layers=7)
-            except ValueError:
-                continue
-            raise AssertionError("accepted unverified or lossy layer run")
-        options = settings("fire", "extended", 127, 28, mips=0, sky=1, recovery=3)
-        assert {"mipmaps=0", "smooth_sky=1", "render_recovery=3"} <= set(options)
-        assert "mipmaps=0" in settings("legacy", "extended", 127, 31, mips=1)
-        log.write_text(applied.replace("sky 0", "sky 1") + "settings: texcache 0 mipmaps 0\nsettings: render_recovery 3\n")
-        assert validate(out, 1, 127, mips=0, sky=1, recovery=3)
-        assert "texcache=2" in settings("turn", "extended", 127, cache=2)
-        log.write_text(log.read_text().replace("texcache 0", "texcache 1"))
-        hybrid = log.read_text()
-        row = "adaptive: evictions 4 candidates 2 loads 1 bytes 8192 hits 2 escapes 0 busy 0 changed 0 checked 3 bad 0\n"
-        for bad in ("", row[:32], row.replace("bad 0", "bad 1"), row.replace("checked 3", "checked 0"),
-                    row.replace("hits 2", "hits 0").replace("checked 3", "checked 1"),
-                    row.replace("loads 1", "loads 0").replace("checked 3", "checked 2")):
-            log.write_text(hybrid+bad)
-            try:
-                validate(out, 1, 127, mips=0, sky=1, cache=2, require_compact=True)
-            except ValueError:
-                continue
-            raise AssertionError("unverified compact run accepted")
-        log.write_text(hybrid+row)
-        assert validate(out, 1, 127, mips=0, sky=1, cache=2, require_compact=True)
-        assert validate(out, 1, 127, mips=0, sky=1, cache=1, require_compact=True)
-        assert "renderer_policy=0" in settings("turn","extended",policy=0)
-        policy = "settings: renderer_policy 255\n"
-        victim = "tile victims: loans 1 frees 0 saves 42 hits 3 bad 0 denied 0\n"
-        log.write_text(hybrid+row+policy+victim)
-        assert validate(out, 1, 127, mips=0, sky=1, cache=1, policy=255)
-        for bad in (victim, policy.replace("255","0"), policy+victim.replace("bad 0","bad 2")):
-            log.write_text(hybrid+row+bad)
-            try:
-                validate(out, 1, 127, mips=0, sky=1, cache=1, policy=255)
-            except ValueError:
-                continue
-            raise AssertionError("accepted wrong policy or bad tile promotion")
-        log.write_text(applied.replace("sky 0", "sky 1") + "settings: texcache 0 mipmaps 0\nsettings: render_recovery 3\n")
-        for kwargs in (dict(mips=1, sky=1), dict(recovery=4, sky=1), dict(cache=2, mips=0, sky=1)):
-            try:
-                validate(out, 1, 127, **kwargs)
-            except ValueError:
-                continue
-            raise AssertionError("accepted wrong recovery settings")
-        for native, shape in ((31, "256x64, texture slots 24"), (159, "512x128, texture slots 21")):
-            opts = settings("start", "extended", 127, native, require_mip_room=True)
-            assert {"mipmaps=1", "edge_smoothing=1", "bloom=0", "light_shafts=0"} <= set(opts)
-            prefix = applied + f"settings: native_batch {native}\ngs: staging {shape}\n"
-            memo = "terrain mip memo checked 85 bad 0\n"
-            log.write_text(prefix + memo)
-            assert validate(out, 1, 127, native, require_mip_room=True)
-            for bad in (prefix, prefix + memo[:26], prefix + memo.replace("85", "0"),
-                        prefix + memo.replace("bad 0", "bad 2"), prefix.replace(shape, "512x128, texture slots 41") + memo):
-                log.write_text(bad)
-                try:
-                    validate(out, 1, 127, native, require_mip_room=True)
-                except ValueError:
-                    continue
-                raise AssertionError("accepted unverified mip layout")
-        for body in ("", applied.replace("127", "0"), applied.replace("sky 0", "sky 1"),
-                     applied + "terrain detail cumulative hits 5 checks 1 bad 1",
-                     applied + "mip check: page 6,0 palette 22 level 1 differs",
-                     applied + "mip reuse check: page 6,0 palette 320,128: level differs (page changed)",
-                     applied + "mip reuse check: 256 checked, 1 stale (page changed 1, palette changed 0)"):
-            log.write_text(body)
-            try:
-                validate(out, 1, 127)
-            except ValueError:
-                continue
-            raise AssertionError("accepted invalid batch log")
+    """The harness's own tests (harness/test_render_ab.py)."""
+    subprocess.run([sys.executable, str(ROOT / "tools/tests/harness/test_render_ab.py")], check=True, stderr=subprocess.DEVNULL)
 
 
 def pool_host(*, disc=False):
@@ -215,34 +49,16 @@ static void *test_aligned(size_t alignment, size_t bytes) {
 
 
 def check_trials(cc, tmp, include):
-    from harness.emotion_trace import pictures, misses, audit, mission_pictures, profile, evaluate, pinned_footprint
+    from harness.emotion_trace import pictures, misses, audit, mission_pictures
     run(cc, tmp, "trials", include + pool_host() + r"""
 #include <stdio.h>
 #define rt_log printf
 """ + source("runtime/src/gs/gs_clock.h") + source("game/include/ac3/far_vu.h")
         + source("runtime/src/gs/gs_terrain_demand.h") + source("runtime/src/gs/gs_trace.h")
-        + source("game/logic/ports/exe_a/terrain_pair.h") + r"""
+        + source("game/logic/ports/exe_a/terrain_rows.h") + r"""
 int main(void) {
-    ep_mode = EP_POOL;
-    ep_stats.stages = EP_GHOST | EP_LIFETIME | EP_TRACE;
-    ep_service(50,100);
-    assert(ep_stats.loans==1 && ep_stats.owner_sets==2 && ep_stats.owner_peak[0]==sizeof(Ghost));
-    for (unsigned i=0;i<70;++i) ep_ghost_tile(i,7,1);
-    ep_ghost_tile(0,7,0); ep_ghost_tile(0,7,0);
-    ep_ghost_tile(10,7,0); ep_ghost_tile(50,7,0); ep_ghost_tile(69,8,0);
-    assert(!ep_stats.ghost_hits[0] && ep_stats.ghost_hits[1]==1 && ep_stats.ghost_hits[2]==2 &&
-           ep_stats.ghost_hits[3]==3 && ep_stats.ghost_stale==1);
-    ep_ghost_reset(); ep_ghost_tile(68,7,0); assert(!ep_stats.ghost_hits[0]);
-    ep_service(22,100); assert(!ep_stats.bytes && ep_stats.returns==1);
-    max_block=100; ep_service(50,100); ep_service(50,100);
-    assert(ep_stats.failed==1 && !loan.data);
-    max_block=UINT32_MAX;
-    for (int i=0; i<10; ++i) ep_service(50,100);
-    assert(ep_stats.loans==2);
-    ep_service(5,100); assert(!loan.data && !ep_stats.bad && !ep_stats.count);
-
-    ep_stats.policy=EP_VICTIM|EP_SHARED;
-    ep_service(8000000,10000000); ep_ghost_tile(5,1,0); ep_service(8000000,10000000);
+    ep_service(8000000,10000000); assert(!victims.pixels);          /* (nobody asked for a tile) */
+    ep_service(8000000,10000000); ep_victim_read(); ep_service(8000000,10000000);
     assert(victims.pixels && ep_stats.victim_loans==1);
     static unsigned char pixels[TILE_BYTES], copy[TILE_BYTES];
     for (unsigned j=0; j<32; ++j) {
@@ -257,15 +73,15 @@ int main(void) {
     assert(!ep_victim_take(5,7,copy) && !ep_victim_take(6,7,copy));
     assert(!ep_victim_take(7,8,copy) && !ep_victim_take(7,7,copy));
     ep_victim_drop(8); assert(!ep_victim_take(8,7,copy));
-    ep_ghost_reset(); assert(!ep_victim_take(9,7,copy));
+    ep_victim_reset(); assert(!ep_victim_take(9,7,copy));
     ep_victim_save(5,7,pixels,6); ep_victim_flight(); assert(!ep_victim_take(5,7,copy));
     ep_service(8000000,10000000); assert(!victims.pixels && ep_stats.victim_frees==1);
-    ep_service(8000000,10000000); ep_ghost_tile(5,1,0); ep_service(8000000,10000000);
+    ep_service(8000000,10000000); ep_victim_read(); ep_service(8000000,10000000);
     assert(victims.pixels);
     ep_service(5,100); assert(!victims.pixels && !ep_stats.bytes && !ep_stats.bad);
     ep_service(8000000,10000000);
     for (unsigned limit=8;limit<=32;limit*=2) {
-        ep_ghost_tile(5,1,0);
+        ep_victim_read();
         ep_service(2500000+4096+limit*TILE_BYTES,10000000);
         assert(ep_stats.victim_limit==limit);
         for (unsigned j=0;j<40;j++) ep_victim_save(5+j%11+16*(j/11),7,pixels,127);
@@ -285,37 +101,24 @@ int main(void) {
     clock_wait(17,0,1,1,UINT32_MAX-10,30);
     assert(ep_stats.dma_stamps==2);
 
-    PairView a={.frame=1,.tick=60,.forward={0,0,1}};
     static uint16_t grid[256*256];
-    cluster_begin(grid,a,0);
+    cluster_begin(grid,1,1,1,0);
     assert(!cluster_row(255));
     grid[65535]=5; grid[255*256]=1;
-    ++a.revision; cluster_begin(grid,a,0);
+    cluster_begin(grid,1,2,1,0);
     assert(cluster_row(255)==0x80000001u && !cluster_row(0));
-    grid[65535]=0; ++a.map; cluster_begin(grid,a,0);
+    grid[65535]=0; cluster_begin(grid,2,2,1,0);
     assert(cluster_row(255)==1);
-    grid[65535]=5; cluster_begin(grid,a,1);
+    grid[65535]=5; cluster_begin(grid,2,2,1,1);
     assert(cluster_row(255)==0x80000001u);
-    pair_begin(a,1,0); pair_cell(-1,2); pair_cell(1,2); pair_end(2);
-    ++a.frame; pair_begin(a,0,0);
-    assert(pair_share(a)); a.sec_x=1; assert(!pair_share(a)); a.sec_x=0;
-    ++a.model_gen; assert(!pair_share(a)); --a.model_gen;
-    pair_cell(1,2); pair_cell(2,2); pair_end(2);
-    assert(ep_stats.pairs==1 && ep_stats.both==1 && ep_stats.first_only==1 && ep_stats.second_only==1);
-    pair_begin(a,1,0); pair_cell(1,1); pair_end(1);
-    ++a.frame; ++a.revision; pair_begin(a,0,0); assert(!s_pair.mode);
-    pair_begin(a,1,0); pair_cell(64,0); assert(!s_pair.mode && !s_pair.ready);
-    pair_begin(a,1,0); pair_end(0); ++a.frame; a.forward[2]=-1;
-    pair_begin(a,0,0); assert(!s_pair.mode && ep_stats.pair_reject==3);
 
     uint32_t v[5]={0};
     assert(trace_key(64,256,-1,v)==0 && trace_key(64,256,-1,v)==0);
     trace_event(0,2,7); trace_event(0,0,7);
     v[4]=1; assert(trace_key(64,256,-1,v)==1);
     trace_event(1,4,-1); trace_event(1,7,-1); trace_event(0,10,-1);
-    ep_mode|=EP_LEVELS;
-    demand_record(0,8,1);
-    trace_finish(70); demand_finish(); assert(!trace_active());
+    demand_request(3); demand_request(40); assert(s_demand.requests==8);
+    trace_finish(70); demand_finish(); assert(!trace_active() && s_demand.previous==8 && !s_demand.requests);
     gsb_trace_report(); assert(trace_active());
     for (int i=0;i<17;++i) trace_event(trace_key(i,0,0,v),1,0);
     assert(s_mip_trace.lost==1);
@@ -326,27 +129,12 @@ int main(void) {
     raw = subprocess.check_output([str(Path(tmp)/"trials")], text=True)
     [(frame, events)] = pictures(raw.splitlines())
     assert frame == 70 and events[0][0] != events[2][0]
-    [(f, _, levels)] = pictures(raw.splitlines(),True)
-    assert f==70 and list(levels.values())==[9,9]
-    assert pinned_footprint(events,levels,1)["payload_bytes"]==1024
-    trial=[(k,"memo",0) for k in "ABCDDE"]
-    assert pinned_footprint(trial,{},1)["missed_events"]==3
-    assert pinned_footprint(trial,dict(A=3,B=3,C=3,D=13,E=9),1)["levels"]==[3,1,2]
-    assert pinned_footprint(trial,dict(A=3,B=3,C=3,D=15,E=9),1)["levels"]==[3,0,1]
     assert audit(events)["version_changes"]==1 and audit(events)["built_bytes"]==10752
     lines=["renderer mission id 8, aircraft 26", *raw.splitlines(), "renderer mission id 6, aircraft 26", *raw.splitlines()]
     samples=mission_pictures(lines,8)
     assert samples==[(frame,events)]
-    data=profile(samples,8,"map8",6)
-    assert evaluate(data,samples,8,"map8",6)["covered"]==4
-    for mission, ident in ((6,"map8"),(8,"other")):
-        try:
-            evaluate(data,samples,mission,ident,6)
-        except ValueError:
-            continue
-        raise AssertionError("accepted wrong map")
     assert [r for k,r,s in events] == ["built","memo","pressure","repeat_pressure","early"]
-    for bad in (raw.replace("masks 99","masks 3"), raw.replace("masks 99","masks 42"), raw.replace("lost 0","lost 1"), raw.replace("te 0","te 2"),
+    for bad in (raw.replace("lost 0","lost 1"), raw.replace("te 0","te 2"),
                 raw.replace("tk 0","tk 2"), raw.split("trace end")[0], raw.replace("0207","02FF")):
         try:
             list(pictures(bad.splitlines()))
@@ -565,7 +353,7 @@ enum { GS_REG_PRIM, GS_REG_RGBAQ, GS_REG_XYZ2 };
 #define ad(r,v) do { if ((r)==GS_REG_XYZ2) { assert(n<2); sent[n++]=(v); } } while(0)
 """ + region(source("runtime/src/gs/gs_depth.h"), "#define Z_MEET", "/* Clip the same Z plane")
     + region(source("runtime/src/gs/gs_cut.c"), "#define CUT_LOW", "/* A corner:")
-    + region(source("runtime/src/gs/gs_prims2d.c"), "int g_trail_depth = 1;", "/* GP0 02h:") + r"""
+    + region(source("runtime/src/gs/gs_prims2d.c"), "void gsb_line(RasterState *rs", "/* GP0 02h:") + r"""
 static void check(GsLine *l, int expected, uint32_t a, uint32_t b) {
     RasterState rs = {0};
     n=0; mode=-1;
@@ -577,11 +365,10 @@ int main(void) {
     uint32_t a=zval_sz(2048), b=zval_sz(6144);
     check(&l,2,a,b);
     clip=1; check(&l,2,(a+b)/2,b); clip=0;
-    g_trail_depth=0; check(&l,0,0,0); g_trail_depth=1;
     s_world_z=0; check(&l,0,0,0); s_world_z=1;
     l.trail=0; check(&l,0,0,0); l.trail=1;
     l.z[1]=0; check(&l,0,0,0);
-    assert(hw_stats.trail_lines[0]==2 && hw_stats.trail_lines[1]==2 && hw_stats.trail_lines[2]==1);
+    assert(hw_stats.trail_lines[0]==2 && hw_stats.trail_lines[1]==2);
 }
 """, ["-I" + str(ROOT/"game/include")])
         run(cc, tmp, "depth_rule", include + r"""
@@ -883,8 +670,8 @@ int main(void){
 """)
         far = source("runtime/src/gs/gs_vu1_far.c")
         detail = source("runtime/src/gs/gs_detail.c")
-        run(cc, tmp, "detail_state", include + source("game/include/ac3/far_vu.h") + r"""
-int g_vu_table_order = 1;
+        demand = pool_host() + source("game/include/ac3/far_vu.h") + source("runtime/src/gs/gs_terrain_demand.h")
+        run(cc, tmp, "detail_state", include + demand + r"""
 #include <math.h>
 static int s_detail_valid, s_sfy=131072;
 """ + region(detail, "static float s_view_h", "/* the level's block")
@@ -904,8 +691,6 @@ int main(void) {
     CHANGE(offset); CHANGE(frame); CHANGE(scissor); CHANGE(zbuf); CHANGE(block); CHANGE(k);
     s_detail_valid=0;
     assert(detail_changed(a));
-    g_detail_context_cache=0;
-    assert(detail_changed(a) && detail_changed(a));
     FarVuFrame f={0};
     f.r[2][0]=1;
     float v[8]={0,0,0,1, -3,1,2,1};
@@ -919,7 +704,7 @@ int main(void) {
 }
 """, libs=("-lm",))
         run(cc, tmp, "material_reuse", include + r"""
-#define VUF_MATS 8
+#define VUF_MATS 16
 #define VUF_MATQ 8
 static int s_far_material_qw;
 #define VUF_CONSTS 13
@@ -929,16 +714,6 @@ typedef struct { uint64_t lo, hi; } qword;
         + region(far, "static unsigned char s_vuf_last", "static int vuf_neutral") + r"""
 int main(void) {
     unsigned char table[2048]={0};
-    assert(vuf_material_upload(table,128)==128);
-    assert(vuf_material_upload(table,64)==0);
-    for(int i=0;i<2048;i++) {
-        table[i]^=1;
-        assert(vuf_material_upload(table,128)==8*(1+i/128));
-        assert(!vuf_material_upload(table,128));
-    }
-    s_far_material_qw=0;
-    assert(vuf_material_upload(table,8)==8);
-    assert(vuf_material_upload(table,16)==16);
     assert(vuf_material_delta(table,0x8005)==0x8005);
     assert(vuf_material_delta(table,0x8005)==0);
     table[128]^=1;
@@ -948,15 +723,14 @@ int main(void) {
     assert(vuf_material_delta(table,0x8007)==0x8000);
     s_far_material_qw=0;
     assert(vuf_material_delta(table,7)==7);
-    assert(vuf_material_upload(table,16)==16);
-    assert(vuf_material_delta(table,3)==3);
-    /* Replay every mask in the two eight-slot tables, runs longer than the
+    assert(vuf_material_delta(table,7)==0);
+    /* Replay every mask of the sixteen slots, runs longer than the
        hole before them included. */
     qword original[142], packet[142], vu[141];
     for (int i=0;i<142;++i) original[i]=(qword){i+11,i+21};
     unsigned saved=0;
-    for (int sparse=0;sparse<=2;++sparse) {
-        s_vuf_trim=sparse==2;
+    {
+        const int sparse=1;
         for (unsigned mask=0;mask<65536;++mask) {
             /* Vary one physical qword even while its slot is inactive.
              * Simulate clobbering VU memory between terrain runs. */
@@ -971,7 +745,6 @@ int main(void) {
             int n=vuf_pack(packet,original,128,writes);
             int full=14+8*__builtin_popcount(writes)+__builtin_popcount(writes & ~(writes<<1) & ~1u);
             assert(n>=14 && n<=full && full<=142);
-            if (!s_vuf_trim) assert(n==full);
             saved+=full-n;
             for (int i=0;i<n;) {
                 uint32_t cmd=packet[i++].hi>>32;
@@ -993,8 +766,7 @@ int main(void) {
         # Replay the VU1 XY conversion using the actual packet constants.
         # Hold the view-space input fixed to isolate rounding from the division.
         run(cc, tmp, "near_grid", include + source("game/include/ac3/far_vu.h") + r"""
-int g_vu_table_order = 1;
-static int s_vuf_near=1, g_vu_near_grid=1, s_vuf_dblk=-1;
+static int s_vuf_near=1, s_vuf_dblk=-1;
 #define Z_C 1
 #define Z_B 1
 #define Z_A 1
@@ -1022,61 +794,44 @@ int main(void) {
 """)
         run(cc, tmp, "overflow_runs", include
             + source("game/include/ac3/far_vu.h") + r"""
-int g_vu_table_order = 1;
 typedef int RasterState;
 #define AC3_TEST_SCRIPT 1
 #define Z_MEET 2048.0f
 static int s_vuf_near, batches, total;
 """ + region(far, "#define VUF_CONSTS", "void gsb_vu_far(") + r"""
-static void vuf_batch(RasterState *r, const FarVuFrame *f, const FarVuTile *tiles, int n, const uint8_t *tail) {
-    assert(f->nmat && f->nmat<=8);
+static void vuf_batch(RasterState *r, const FarVuFrame *f, const FarVuTile *tiles, int n, const VufRun *run) {
+    assert(f->nmat && f->nmat<=FAR_VU_MATS);
     ++batches;
-    if (tail) {
-        uint32_t dst[VUF_CHUNK*9], nq;
-        assert(vuf_group(tiles,n,s_vuf_near ? VUF_CHUNK_D : VUF_CHUNK,&nq)==n && n>1);
-        uint32_t *end=vuf_rebase(dst,tiles,n);
-        assert(end==dst+9*nq);
-        vuf_apply_ids(end,tail,tiles[n-1].nq);
-        assert(vuf_check_remap(f,tiles,n,dst,9*nq));
-        assert(!vuf_check_remap(f,tiles,n,dst,9*nq-1));
-        for(unsigned j=0;j<9*nq;++j) {
-            dst[j]^=1;
-            assert(!vuf_check_remap(f,tiles,n,dst,9*nq));
-            dst[j]^=1;
-        }
-        const uint32_t *q=end-tiles[n-1].nq*9;
-        for(uint32_t j=0;j<tiles[n-1].nq;++j,q+=9) {
-            assert((q[8]&255)==tail[j]);
-            assert((q[8]>>8)==(tiles[n-1].quads[j*9+8]>>8)+tiles[0].nv);
-        }
-    }
+    VufRun own={0};
+    for(int i=0;i<n;++i) vuf_tile(&own,&tiles[i]);
+    assert(!run || !memcmp(run,&own,sizeof own));
     for(int i=0;i<n;++i) {
         total+=tiles[i].nq;
         const uint32_t *q=tiles[i].quads;
         for(uint32_t k=0;k<tiles[i].nq;++k,q+=FAR_VU_QUAD_WORDS) {
-            unsigned id=tail && i==n-1 ? tail[k] : q[8]&255;
+            unsigned id=q[8]&255;
             assert(id<f->nmat && f->mat_key[id]==((q[1]&0xffff0000u)|(q[2]>>16)));
             assert(f->mat_op[id]==((q[4]>>24)&3));
         }
     }
 }
-#define VUF_CHUNK 24
-""" + far[far.rindex("int g_vu_join_local"):] + r"""
+""" + far[far.index("/* Extend an existing local table"):] + r"""
 int main(void) {
+    enum { M = FAR_VU_MATS, Q = M+2 };
     FarVuFrame f={0};
-    uint32_t q[10*FAR_VU_QUAD_WORDS]={0};
-    for(int i=0;i<10;++i) q[i*FAR_VU_QUAD_WORDS+2]=i<<16;
-    assert(far_material_run(&f,q,q,10)==8);
-    assert(far_material_run(&f,q+72,q+72,2)==2);
+    uint32_t q[Q*FAR_VU_QUAD_WORDS]={0};
+    for(int i=0;i<Q;++i) q[i*FAR_VU_QUAD_WORDS+2]=i<<16;
+    assert(far_material_run(&f,q,q,Q)==M);
+    assert(far_material_run(&f,q+9*M,q+9*M,2)==2);
     FarVuTile t[4]={0};
     for(int i=0;i<4;i++){ t[i].quads=q; t[i].nq=4; t[i].local_mats=1; }
-    t[2].nq=10;
+    t[2].nq=Q;
     gsb_vu_far(NULL,&f,t,4);
-    assert(batches==4 && total==22);
+    assert(batches==4 && total==12+Q);
     batches=total=0;
-    for(int i=0;i<4;i++) t[i].nq=10;
+    for(int i=0;i<4;i++) t[i].nq=Q;
     gsb_vu_far(NULL,&f,t,4);
-    assert(batches==8 && total==40);
+    assert(batches==8 && total==4*Q);
     float model[2];
     uint32_t second[9]={0};
     t[0].verts=model; t[0].nq=1;
@@ -1091,17 +846,6 @@ int main(void) {
     batches=total=0;
     gsb_vu_far(NULL,&f,t,2);
     assert(batches==2 && total==2);
-    t[0].nv=4; t[1].nv=8; second[8]=0x300;
-    g_vu_remap=1;
-    batches=total=0;
-    gsb_vu_far(NULL,&f,t,2);
-    assert(batches==1 && total==2 && second[8]==0x300);
-    t[1].fade=1;
-    batches=total=0;
-    gsb_vu_far(NULL,&f,t,2);
-    assert(batches==2 && total==2);
-    t[1].fade=0;
-    g_vu_remap=0;
     {   /* tiles with the map's tables: a call for each run of one table */
         static FarVuTable tables[3];
         static uint32_t tq[12*FAR_VU_QUAD_WORDS];
@@ -1109,11 +853,11 @@ int main(void) {
         for(int k=0;k<3;++k) for(int m=0;m<FAR_VU_MATS;++m) { tables[k].key[m]=(uint32_t)(100*k+m)<<16|7; tables[k].op[m]=0; }
         for(int k=0;k<3;++k) for(int j=0;j<4;++j) {
             uint32_t *w=&tq[(4*k+j)*FAR_VU_QUAD_WORDS];
-            w[1]=tables[k].key[2*j]; w[2]=7u<<16; w[8]=(uint32_t)(2*j);
+            w[1]=tables[k].key[5*j]; w[2]=7u<<16; w[8]=(uint32_t)(5*j);
         }
         const int order[7]={0,0,1,1,1,3,2};
         for(int i=0;i<7;++i) {
-            run[i].nv=4; run[i].nq=4; run[i].material_mask=0x55;
+            run[i].nv=4; run[i].nq=4; run[i].material_mask=0x8421; run[i].fade=i==1;
             run[i].table=order[i]==3 ? 0 : 1+order[i];
             run[i].local_mats=order[i]==3;
             run[i].quads=order[i]==3 ? q : &tq[4*order[i]*FAR_VU_QUAD_WORDS];
@@ -1123,15 +867,13 @@ int main(void) {
         gsb_vu_far(NULL,&f,run,7);
         assert(batches==4 && total==28);
         f.tables=NULL;
+        /* one look at a run's tiles: what they name, solid and fading, and the slots that leaves */
+        VufRun all={0};
+        vuf_tile(&all,&run[0]); assert(all.mask==0x8421 && all.tables==1 && !all.all && vuf_used(&all,16)==0x8421);
+        assert(vuf_used(&all,8)==255);                     /* (names one the table has not) */
+        vuf_tile(&all,&run[1]); assert(all.tables==3);
+        run[2].material_mask=0; run[2].clip=1; vuf_tile(&all,&run[2]); assert(all.all && all.clips && vuf_used(&all,16)==65535);
     }
-    uint8_t ids[VUF_CHUNK];
-    assert(far_material_run(&f,q,q,8)==8);
-    assert(!vuf_remap(&f,t+1,ids) && f.nmat==8);
-    t[1].quads=q;
-    t[1].nq=4;
-    batches=total=0;
-    gsb_vu_far(NULL,&f,t,2);
-    assert(batches==1 && total==5);
     /* Append an ID without modifying the input, then reject a conflicting
        ID after a tentative append. */
     FarVuTile next={.quads=q,.nq=3};
@@ -1142,14 +884,12 @@ int main(void) {
     q[2*9+8]=0;
     assert(!vuf_join(&f,&next) && f.nmat==1);
     q[2*9+8]=2;
-    g_vu_join_local=0;
-    assert(!vuf_join(&f,&next) && f.nmat==1);
 }
 """)
         mesh = source("game/logic/ports/exe_a/far_mesh.c")
         run(cc, tmp, "land_edits", include + pool_host() + r"""
 static void display_retire_geometry(void) {
-    assert(ep_stats.pending==ep_stats.count && ep_stats.bytes==368*1024);
+    assert(ep_stats.pending==ep_stats.count && ep_stats.bytes==256*1024);
 }
 #include <stdint.h>
 static inline uint32_t tile_model(uint32_t models, uint32_t number) { (void)models; (void)number; return 0; }   /* (tile_model.h; no case here asks it) */
@@ -1181,6 +921,7 @@ static int summarize(void *m, u32 p) { abort(); }
 static int tv_level(void) { return 0; }
 static void tv_factor(s32 x, s32 z, s32 *f) { abort(); }
 static void display_far_written(void) {}
+static u32 display_spare(u32 steady, u32 least, u32 most) { assert(least<=steady && steady<=most); return steady; }
 static u32 clock_step;
 static u32 fm_cycles(void) { static u32 c; return c+=clock_step; }
 static void display_far_range(const void *p, uint32_t bytes) { (void)p; (void)bytes; }
@@ -1203,18 +944,6 @@ static int fl_strip(const FlRows *w, s32 start, u32 cols) {
     assert(!last_cols); last_start=start; last_cols=cols; return 1;
 }
 static int fl_ok(s32 x, s32 z, u32 l) { return 1; }
-static void border_run(int b0, int b1, int along_z) {
-    const int patches=0, dir=1, step=1, ring=0, ra=8, gA=8, gB=9;
-    const FlPatchWhere pw={0};
-    FlRows w={0};
-    last_cols=0;
-    do {
-""" + region(mesh, "/* Repeated border columns may be negative, including -1. */", "            /* the row's two edges") + r"""
-    while (0);
-    assert(last_cols==b1-b0+2 && last_start==b0);
-    return;
-full: abort();
-}
 static s32 bake_x=128, bake_z=128, bake_reach=20;
 static void bake(void) {
     fl_reset();
@@ -1223,156 +952,8 @@ static void bake(void) {
     memcpy(s_index,grid,sizeof grid);
     while (s_fl_stage<FL_DONE) fl_build_step(bake_x,bake_z,bake_reach);
 }
-static void rules(void) {
-    s_fm[1]=(FmModel){.corner={7,-8,4,0},.rgb=0x804020,.state=1};
-    s_fm[2]=(FmModel){.corner={13,25,-20,16},.rgb=0x032599,.state=1};
-    for (int i=0;i<65536;i++) grid[i]=1;
-    bake();
-    for (int b=-10;b<0;b++) { border_run(b,3,1); border_run(b,-1,0); }
-    for (int undo=0;undo<2;undo++) {
-        for (u32 j=0;j<16;j++) {
-            u32 x=j==0?8:j==15?247:48+j, z=j==0?8:j==15?247:64;
-            grid[256*z+x]=undo?1:j%2?2:0;
-            far_grid_changed(x,z);
-            far_grid_changed(x,z);
-        }
-        fl_repair();
-        s_edit_count=0;
-#define SAVE(a) static unsigned char copy_##a[sizeof a]; memcpy(copy_##a,a,sizeof a)
-#define CHECK(a) assert(!memcmp(copy_##a,a,sizeof a))
-        SAVE(s_mix_x); SAVE(s_mix_z);
-        SAVE(s_fl_h); SAVE(s_fl_c); SAVE(s_fl_cc); SAVE(s_fl_bx); SAVE(s_fl_bz);
-        SAVE(s_flt_h); SAVE(s_flt_c); SAVE(s_flt_cc);
-        bake();
-        CHECK(s_mix_x); CHECK(s_mix_z);
-        CHECK(s_fl_h); CHECK(s_fl_c); CHECK(s_fl_cc); CHECK(s_fl_bx); CHECK(s_fl_bz);
-        CHECK(s_flt_h); CHECK(s_flt_c); CHECK(s_flt_cc);
-    }
-    /* A flat channel meeting a higher bank. Diagonal low corners
-     * have no common edge and must retain the ordinary average. */
-    s_fm[3]=(FmModel){.corner={800,800,800,800},.rgb=0,.state=1};
-    s_fm[4]=(FmModel){.corner={-800,-800,-800,-800},.rgb=0,.state=1};
-    grid[30*256+30]=grid[31*256+30]=3;
-    grid[30*256+31]=grid[31*256+31]=4;
-    bake(); assert(corner(31,31).y==0);
-    g_land_recovery=1;
-    bake(); assert(corner(31,31).y==800 && g_land_lower);
-    grid[31*256+30]=4; grid[31*256+31]=3;
-    bake(); assert(corner(31,31).y==0);
-    g_land_recovery=0;
-    grid[30*256+30]=grid[31*256+30]=grid[30*256+31]=grid[31*256+31]=1;
-    grid[32*256+32]=grid[33*256+33]=0;
-    bake();
-    assert(fl_mixed(32,32,2));
-    assert(s_mix_x[k_fl_row0[1]+16][0] & (1ull<<16));
-    assert(s_mix_z[k_fl_row0[1]+16][0] & (1ull<<16));
-    assert(!fl_mixed(36,36,2));
-    FlRows w={.along_z=1,.step=2,.rA=16,.rB=17};
-    assert(fl_patch(&w,16,1));
-    const FarMeshVertV *v=s_fl_strip[0][0].patch;
-    assert(s_fl_ns==1 && s_patch_used==10 && !s_fl_strip[0][0].cols);
-    assert(!memcmp(v+3,v+4,16) && !memcmp(v+5,v+6,16));
-    assert(v[0].x==v[6].x+2048 && v[0].z==v[6].z-2048);
-    s_fm[1].cliff=1;
-    data[1]=64; data[3]=256; data[4]=512;
-    data[16]=4; data[64]=1; data[69]=0x03020100;
-    data[17]=20; data[18]=((u32)(u16)-1500<<16)|20; data[19]=10;
-    data[22]=((u32)(u16)-1500<<16)|10; data[20]=11|(11<<16); data[21]=12; data[25]=12;
-    w.step=1;w.rA=36;w.rB=37;
-    assert(fl_patch(&w,36,-1));
-    assert(s_patch_used==16 && s_fl_ns==1 && s_fl_strip[0][0].skip==16);
-    assert(v[12].x==v[13].x && v[12].z==v[13].z && v[12].y-v[13].y==1500);
-    {   /* the wall seen from behind: left out (its face only: no patch);
-         * the old rules (native_batch +32) draw it from either side */
-        FlRows back=w; back.cam_x=back.cam_z=2*((36-128)*2048+1024);
-        const u32 culled=g_land_culled, used=s_patch_used, ns=s_fl_ns;
-        const FarLandStrip keep=s_fl_strip[0][0];
-        s_patch_used=0; s_fl_ns=0;
-        assert(!fl_patch(&back,36,-1)); assert(g_land_culled==culled+1); assert(!s_patch_used && !s_fl_ns);
-        g_land_recovery=2;
-        assert(fl_patch(&back,36,-1)==2 && g_land_hidden==1 && !s_patch_used && !s_fl_ns);
-        g_land_recovery=0;
-        g_land_rules=0;
-        assert(fl_patch(&back,36,-1) && s_patch_used==4 && s_fl_ns==1);
-        g_land_rules=1;
-        /* a full patch budget: the cell is left coarse, counted */
-        const u32 budget=g_land_budget;
-        s_patch_used=FM_MAX_VERTS/2-5; s_fl_ns=0;
-        assert(!fl_patch(&w,36,-1) && g_land_budget==budget+1 && s_patch_used==FM_MAX_VERTS/2-5);
-        s_patch_used=used; s_fl_ns=ns; s_fl_strip[0][0]=keep;
-    }
-    {   /* non-planar 012/213 strip, two opposed camera positions */
-        const FarLandStrip keep=s_fl_strip[0][0];
-        const u32 used=s_patch_used, ns=s_fl_ns;
-        const int centre=(36-128)*2048+1024;
-        FlRows fold=w;
-        s_patch_used=s_fl_ns=0;
-        g_land_recovery=2;
-        data[17]=0; data[18]=10; data[19]=10<<16; data[22]=(10<<16)|10;
-        data[20]=data[21]=0; data[25]=10;
-        fl_faces_reset();
-        fold.cam_x=centre-20; fold.ry=20; fold.cam_z=centre-10;
-        assert(fl_patch(&fold,36,1)==1 && s_patch_used==4);
-        assert(s_fl_face[0].k[0]==FL_FOLDED && v[0].x==20 && v[1].x==30);
-        assert(!memcmp(v+2,v+3,16));
-        fold.cam_x=centre+20; fold.ry=-20; fold.cam_z=centre+10;
-        assert(fl_patch(&fold,36,1)==1 && s_patch_used==10 && s_fl_ns==1);
-        assert(!memcmp(v+3,v+4,16) && !memcmp(v+5,v+6,16) && !memcmp(v+6,v+7,16));
-        assert(v[8].z==-10 && v[9].z==0 && s_fl_face[0].k[0]==FL_FOLDED);
-        assert(g_land_fold_tests==2 && g_land_fold_partial==2);
-        fold.cam_x=centre-20; fold.ry=20;
-        assert(fl_patch(&fold,36,1)==2 && s_patch_used==10);
-        data[25]=0;
-        fl_faces_reset();
-        fold.cam_z=centre-10;
-        assert(fl_patch(&fold,36,1)==1 && s_patch_used==16 && !s_fl_face[0].k[0]);
-        assert(g_land_fold_tests==3 && g_land_fold_partial==2);
-        g_land_recovery=0;
-        s_patch_used=used; s_fl_ns=ns; s_fl_strip[0][0]=keep;
-    }
-    {   /* a skirt under the ground level: its positions raised to FM_UNDER,
-         * a face wholly under it not baked; the old rules keep both */
-        const FarLandStrip keep=s_fl_strip[0][0];
-        const u32 used=s_patch_used, ns=s_fl_ns;
-        s_patch_used=s_fl_ns=0;
-        data[17]=20; data[18]=(4096u<<16)|20; data[19]=10;
-        data[22]=(4096u<<16)|10; data[20]=11|(11<<16); data[21]=12; data[25]=12;
-        fl_faces_reset();
-        FlRows sk=w; sk.cam_x=sk.cam_z=2*((36-128)*2048+1024);
-        assert(fl_patch(&sk,36,-1)==1 && s_patch_used==4);
-        assert(v[1].y==sk.ry+FM_UNDER && v[0].y==sk.ry);   /* (0 stays, 4096 raised) */
-        data[17]=(100u<<16)|20; data[19]=(100u<<16)|10;    /* (all four under) */
-        fl_faces_reset(); s_patch_used=s_fl_ns=0;
-        assert(!fl_patch(&sk,36,-1) && !s_fl_model[1][1]);
-        g_land_rules=0; fl_faces_reset(); s_patch_used=s_fl_ns=0;
-        assert(fl_patch(&sk,36,-1) && s_patch_used==4 && v[1].y==sk.ry+4096);
-        g_land_rules=1; fl_faces_reset();
-        data[17]=20; data[18]=((u32)(u16)-1500<<16)|20; data[19]=10;
-        data[22]=((u32)(u16)-1500<<16)|10; data[25]=12;
-        s_patch_used=used; s_fl_ns=ns; s_fl_strip[0][0]=keep;
-    }
-    data[64]=4; data[78]=0xFF;
-    fl_faces_reset();   /* (the model changed: baked again, and its bad index gives the cell up) */
-    assert(!fl_patch(&w,36,-1));
-    assert(s_patch_used==16 && s_fl_ns==1 && s_fl_strip[0][0].skip==16);
-    assert(fl_mixed(36,36,1));
-    g_land_recovery=16;
-    s_fl_ns=FL_PATCH_STRIPS-3; s_patch_used=0;
-    assert(fl_attempt(0,0) && !fl_attempt(0,1) && !fl_attempt(1,0));
-    assert(g_land_presplit==2);
-    s_fl_ns=0; s_patch_used=FL_PATCH_VERTS-5;
-    assert(!fl_attempt(0,0));
-    g_land_recovery=0;
-    assert(fl_attempt(0,0));
-    far_grid_changed(248,128);
-    assert(s_edit_count>FL_EDITS);
-    s_edit_count=0;
-}
-
-/* the same edits with the current rules (g_land_banks), then while the bake
- * is under way: whatever the order, the grids of a whole bake */
+/* edits while the bake is under way: whatever the order, the grids of a whole bake */
 static void banks(void) {
-    g_land_banks=1; g_land_recovery=0; g_land_rules=1;
     memset(s_fm,0,sizeof s_fm); memset(s_map_used,0,sizeof s_map_used);
     s_fm[1]=(FmModel){.corner={7,-8,4,0},.edge={5,-6,2,0},.rgb=0x804020,.state=1};
     s_fm[2]=(FmModel){.corner={13,25,-20,16},.edge={10,20,-10,8},.rgb=0x032599,.state=1};
@@ -1419,7 +1000,6 @@ static float area(const FlVert *a,const FlVert *b,const FlVert *c) {
 }
 static void cuts(void) {
     fl_faces_reset();
-    if (!s_fl_face) { s_fl_face=malloc(FL_FACES*sizeof *s_fl_face); s_fl_fv=memalign(16,FL_FVERTS*sizeof *s_fl_fv); }
     /* a planar wall, 1000 wide: every set of its corners under the line */
     for (int mask=0;mask<16;mask++) {
         const float X[4]={0,1000,0,1000}, near[2]={-3000,-2500}, mid[2]={-1000,-1800}, deep[2]={900,700}, deeper[2]={4096,2000};
@@ -1433,11 +1013,11 @@ static void cuts(void) {
         }
         s_fl_nfv=4;
         for (int k=0;k<4;k++) s_fl_fv[k]=(FlVert){X[k], y[k], .25f*X[k]+.125f*y[k], 0};
-        FlFace f[2]={{.k={0,1,2,3},.d=5}};
+        FlFace f[2]={{.k={0,1,2,3},.at={.d=5}}};
         const u32 n=fl_cut(f,1);
         int under=0; for (int k=0;k<4;k++) under+=mask>>k&1;
         if (mask==0||mask==15||mask==9||mask==6) { assert(n==1 && s_fl_nfv==4); continue; }
-        assert(n==(under==1?2u:1u) && (n==1 || f[1].d==5));
+        assert(n==(under==1?2u:1u) && (n==1 || f[1].at.d==5));
         /* the part above, triangle by triangle, measured finely */
         double want=0, got=0;
         const u32 tri[2][3]={{0,1,2},{2,1,3}};
@@ -1472,7 +1052,6 @@ static u32 corners_of(const FarLandStrip *s) {     /* a patch's corners as VU1 h
     return n;
 }
 static void cells(void) {
-    g_land_banks=1; g_land_rules=1; g_land_topology=1;
     memset(s_index,0,sizeof s_index); memset(s_fm,0,sizeof s_fm); fl_reset(); fl_faces_reset();
     memset(data,0,sizeof data);
     data[1]=64; data[3]=256; data[4]=512; data[16]=4;
@@ -1495,20 +1074,6 @@ static void cells(void) {
     assert(s_fl_strip[0][0].runs[0].corners==s_fl_strip[0][0].runs[1].corners && !s_fl_made);
     s_fl_strip[0][s_fl_ns++].cols=2;                /* (a land run between) */
     assert(fl_patch(&w,36,1)==1 && s_fl_ns==3 && corners_of(&s_fl_strip[0][2])==4 && s_patch_used==12);
-    {   /* a folded quad with one side hidden: made for the picture, the hidden triangle without area */
-        const FarLandStrip keep=s_fl_strip[0][0]; const u32 ns=s_fl_ns, was=s_patch_used, runs=s_fl_runs;
-        const u32 d17=data[17], d18=data[18], d19=data[19], d20=data[20], d21=data[21], d22=data[22], d25=data[25];
-        const int centre=(36-128)*2048+1024;
-        FlRows fold=w; fold.cam_x=centre-20; fold.ry=20; fold.cam_z=centre-10;
-        s_patch_used=s_fl_ns=s_fl_runs=0; g_land_recovery=2;
-        data[17]=0; data[18]=10; data[19]=10<<16; data[22]=(10<<16)|10; data[20]=data[21]=0; data[25]=10;
-        fl_faces_reset();
-        assert(fl_patch(&fold,36,1)==1 && s_fl_made==1 && corners_of(&s_fl_strip[0][0])==4);
-        assert(cn[0].x==20 && cn[1].x==30 && !memcmp(&cn[2].x,&cn[3].x,3*sizeof(float)) && cn[1].w==2048 && !cn[2].w);
-        g_land_recovery=0;
-        data[17]=d17; data[18]=d18; data[19]=d19; data[20]=d20; data[21]=d21; data[22]=d22; data[25]=d25;
-        fl_faces_reset(); s_fl_strip[0][0]=keep; s_fl_ns=ns; s_patch_used=was; s_fl_runs=runs; s_fl_made=0;
-    }
     const u32 used=s_patch_used, out=g_land_outside, hidden=g_land_hidden;
     w.sides=&shut; assert(fl_patch(&w,36,1)==2 && s_patch_used==used && g_land_outside==out+1 && g_land_hidden==hidden+1);
     w.sides=&open; w.from=1e9f; assert(fl_patch(&w,36,1)==2 && s_patch_used==used);
@@ -1531,57 +1096,12 @@ static void cells(void) {
     assert(fl_cells(&w,&pw,36,30,43,37,1,1,1,-1)==FL_ROW_OK && !s_fl_ns && g_land_limited==l+14);
 }
 int main(void) {
-    ep_mode=EP_POOL; g_land_banks=0; rules(); banks(); cuts(); cells();
-    assert(ep_stats.count==1 && ep_stats.bytes==368*1024);
+    banks(); cuts(); cells();
+    assert(ep_stats.count==1 && ep_stats.bytes==256*1024);
     fl_pool_retire();
-    assert(!ep_stats.bytes && !ep_stats.pending && !s_fl_face && !s_fl_quad);
-    ep_stats.stages=EP_PROBE;
+    assert(!ep_stats.bytes && !ep_stats.pending && !s_fl_plane && !s_fl_quad);
     clock_step=0;
-    FarMeshFrame camera={.h=160,.squeeze=1,.alpha0=5000,.r={{1,0,0},{0,1,0},{0,0,1}}};
-    camera.ofx=160; camera.ofy=120;
-    u32 heights[]={0,0};
-    FarLandStrip ground[]={
-        {.cols=2,.h={heights,heights},.org={-32,512,768},.ba={64,0,-128},.ab={0,0,128}},
-        {.cols=2,.h={heights,heights},.org={-128,256,256},.ba={256,0,-256},.ab={0,0,256}}};
-    horizon_land(&camera,ground,2);
-    assert(ep_stats.horizon_writes && ep_stats.horizon_hidden==1);
-    horizon_land(&camera,ground,1); /* starts empty */
-    ground[1].org[1]=180; horizon_land(&camera,ground,2); /* bottom gap */
-    ground[1].org[1]=256; ground[1].org[2]=120; horizon_land(&camera,ground,2); /* near clip */
-    ground[1].org[2]=256; ground[1].morph[3]=1; heights[0]=1; horizon_land(&camera,ground,2);
-    assert(ep_stats.horizon_hidden==1 && ep_stats.hz_gaps);
-    ep_stats.policy|=EP_SPANS;
-    heights[0]=0; ground[1].morph[3]=0; ground[1].org[1]=170;
-    ground[0].org[1]=400;
-    horizon_land(&camera,ground,2);
-    assert(ep_stats.detached && ep_stats.detached_hits==1);
-    ground[0].org[1]=8; horizon_land(&camera,ground,2);
-    assert(ep_stats.detached_hits==1);
-    ground[0].org[1]=512;
-    u32 ramp[]={0,2,4,6,9,10};
-    FarLandStrip span_test=ground[0]; span_test.cols=6; span_test.h[0]=ramp; span_test.h[1]=ramp;
-    assert(horizon_width(&span_test,0)==3);
-    span_test.morph[3]=1; assert(horizon_width(&span_test,0)==1);
-    span_test.morph[3]=0; memset(ramp,0,sizeof ramp);
-    horizon_land(&camera,&span_test,1); assert(ep_stats.hz_merged==4);
-    s16 face[]={-256,-256,0,2048, 256,-256,0,2048, -256,256,0,0, 256,256,0,0};
-    FarPatchRun runs[]={{face,NULL,4,{0,0,2048}},{face,NULL,4,{0,0,1024}}};
-    FarLandStrip strip={.runs=runs,.nruns=2};
-    probe_land(&camera,&strip,1,10);
-    assert(ep_stats.probe_hidden==1 && ep_stats.probe_cells && ep_stats.probe_tick==10);
-    assert(ep_stats.bytes==6144 && ep_stats.probe_faces==2);
-    strip.nruns=1; probe_land(&camera,&strip,1,11);  /* no stale coverage */
-    strip.nruns=2;
-    runs[1].at[2]=2048; probe_land(&camera,&strip,1,12);  /* equal depth */
-    runs[1].at[2]=1024; runs[1].at[0]=160; probe_land(&camera,&strip,1,13); /* partial */
-    runs[1].at[0]=0; camera.alpha0=1025; probe_land(&camera,&strip,1,14);
-    camera.alpha0=5000; face[12]=-256; probe_land(&camera,&strip,1,15); /* degenerate */
-    assert(ep_stats.probe_hidden==1 && ep_stats.probe_tick==10);
-    clock_step=60000; probe_land(&camera,&strip,1,16); assert(ep_stats.probe_stops);
-    ep_stats.pressure=EP_HIGH; probe_land(&camera,&strip,1,17); assert(!ep_stats.count);
-    ep_stats.pressure=EP_NORMAL;
-    ep_stats.stages=EP_EDGE;
-    s_fl_stage=FL_DONE; g_land_rules=1;
+    s_fl_stage=FL_DONE;
     assert(edge_ready() && ep_stats.bytes==8064);
     s_fm[1].state=1; s_fm[2].state=2; s_fm[3].state=s_fm[3].cliff=1;
     for (int j=0;j<256;j++) for(int i=0;i<256;i++)
@@ -1602,9 +1122,9 @@ int main(void) {
     assert(!edge_ready() && !ep_stats.bytes);
     ep_stats.pressure=EP_NORMAL; max_block=512;
     assert(!edge_ready() && !edge_ready() && !ep_stats.bytes);
-    edge_reset(); ep_stats.stages=0;
+    edge_reset();
     max_block=128*1024;
-    assert(fl_pool_open() && ep_stats.count==4);
+    assert(fl_pool_open() && ep_stats.count==3);
     fl_pool_retire();
     assert(!ep_stats.bytes && !ep_stats.pending && !ep_stats.bad);
     return 0;
@@ -1628,15 +1148,32 @@ static void far_mesh_consts(const RasterState *rs, const FarMeshFrame *f) { abor
 #define VU_MESH_PROG 1024
 """ + region(gscore, "#define VIF_NOP ", "#define VIF_MPG") + region(gscore, "#define VIF_UNPACK_V4_32", "\n") + "\n"
     + region(gscore, "static inline void vif_qword(", "\n}\n") + "\n}\n"
-    + region(gsvu, "#define VIF_STCYCL(", "\n") + "\n" + region(gsvu, "#define VIF_UNPACK(", "\n") + "\n" + r"""
-/* what the DMA sends for a REF with TTE: the tag's two codes, the data */
-static void dma_ref(uint32_t bit, const void *data, int qwc, uint32_t v0, uint32_t v1) {
-    assert(!((uintptr_t)data&15));
-    vif_qword(&s_pkt[0][s_n++], VIF_NOP, VIF_NOP, v0, v1);
-    memcpy(&s_pkt[0][s_n], data, 16*(size_t)qwc); s_n+=qwc;
-}
+    + region(gscore, "#define DMA_TAG(", "static inline void cnt_close") + region(gsvu, "#define VIF_STCYCL(", "\n") + "\n" + region(gsvu, "#define VIF_UNPACK(", "\n") + "\n" + r"""
+static int s_cnt; static uint32_t s_ref_pending, s_ref_qw;
 """ + region(farmesh, "#define VUM_MAX", "static void far_mesh_consts") + region(farmesh, "static void far_mesh_vu(const RasterState *rs, const FarMeshVertV *v, uint32_t nv, const uint16_t *strips, uint32_t nstrips,\n                        const FarMeshFrame *f, uint64_t prim)\n{", "/* Tile faces from where they were baked")
     + region(farmesh, "#define VIF_STMOD(", "/* ---- the land from baked grids, on VU1") + r"""
+/* what the DMA sends for the chain (TTE: a tag's upper half too, as two codes) */
+static const void *places[2]; static size_t place_bytes[2];
+static void dma_play(void) {
+    static qword out[400000]; int n=0, refs=0;
+    s_pkt[0][s_cnt].lo=DMA_TAG(DMA_CNT,s_n-s_cnt-1,0); s_pkt[0][s_cnt].hi=0;
+    for (int i=0;i<s_n;) {
+        const qword t=s_pkt[0][i++];
+        const unsigned qwc=t.lo&0xffff, id=t.lo>>28&7; const uint32_t addr=(uint32_t)(t.lo>>32);
+        out[n++]=(qword){0,t.hi};
+        if (id==DMA_CNT) { memcpy(out+n,&s_pkt[0][i],16*qwc); i+=qwc; }
+        else {
+            assert(id==DMA_REF); refs+=qwc; int k=0;
+            uint32_t off=(addr-(uint32_t)(uintptr_t)places[0])&0x7fffffff;
+            if (off>=place_bytes[0]) { k=1; off=(addr-(uint32_t)(uintptr_t)places[1])&0x7fffffff; }
+            assert(!(off&15) && off+16*qwc<=place_bytes[k]);
+            memcpy(out+n,(const char *)places[k]+off,16*qwc);
+        }
+        n+=qwc;
+    }
+    assert((uint32_t)refs==s_ref_qw);
+    memcpy(s_pkt[0],out,16*(size_t)n); s_n=n;
+}
 typedef struct { float p[3][3]; uint32_t c[3]; } Tri;
 static Tri tri[2][40000]; static int ntri[2];
 static uint32_t vu[1024][4];
@@ -1697,7 +1234,8 @@ int main(void) {
         const FarMeshFrame f={0};
         s_n=0; far_mesh_vu(NULL,v,n,&len,1,NULL,FAR_MESH_PRIM); vif(0);
         const int copied=s_n;
-        s_n=0; far_patch_runs(&f,&s); vif(1);
+        places[0]=q; place_bytes[0]=sizeof q; places[1]=c; place_bytes[1]=sizeof c;
+        s_n=1; s_cnt=0; s_ref_qw=0; far_patch_runs(&f,&s); dma_play(); vif(1);
         assert(ntri[0]==2*quads && ntri[1]==2*quads && !memcmp(tri[0],tri[1],ntri[0]*sizeof(Tri)));
         (void)copied;
     }
@@ -1733,7 +1271,7 @@ typedef uint64_t u64;
 static u16 s_index[256][256];
 static struct { unsigned char state; } s_fm[512];
 """ + region(mesh, "static inline s32 border(", "static s32 floor_div")
-    + region(mesh, "int g_land_rules = 1;", "static void fl_fill")
+    + region(mesh, "/* A coarse cell is one quad from its four corners", "static void fl_fill")
     + region(mesh, "static inline u64 fl_bits", "/* one strip:") + r"""
 int main(void) {
     u64 flags[6]={0};
@@ -1778,12 +1316,6 @@ int main(void) {
     assert(!cell_covered(160,160,4) && cell_covered(164,160,4));
     s_fm[7].state=1; assert(cell_covered(160,160,4));
     memset(s_index,1,sizeof s_index);
-    /* the old rule (native_batch +32) still selectable: it took the diagonal */
-    g_land_rules = 0;
-    for(int i=0;i<4;i++) s_index[64+i][64+i]=0;
-    assert(cell_covered(64,64,4));
-    g_land_rules = 1;
-    assert(!cell_covered(64,64,4));
 }
 """)
         core = source("runtime/src/gs/gs_core.c")
@@ -1848,116 +1380,98 @@ int main(void) {
     }
 }
 """)
+        # The one store of varied tiles (both pictures read it): found again, made once, and never a block of
+        # anything the last two pictures used taken for something else.
         run(cc, tmp, "detail_cache", include + r"""
+#include <stdio.h>
 typedef uint32_t u32;
 typedef int32_t s32;
 typedef int16_t s16;
 #define FAR_VU_QUAD_WORDS 9
 typedef uint8_t u8;
 typedef uint16_t u16;
-""" + region(terrain, "#ifdef AC3_DEBUG\n#define NVC_LOG2 9", "typedef struct { s32 tx, tz;") + r"""
+#define NVC_Q 4
+""" + region(terrain, "static inline u32 cache_span(", "\n}\n") + "\n}\n" + r"""
 typedef struct { u32 addr; } FtModel;
-static FtModel s_model[2];
+static FtModel s_model[64];
 typedef struct { u32 nq; const u32 *quads; } FarVuTile;
-static struct { s32 x,z; u32 index; } s_cell[4];
 #define NQ_MAX 100
 static u32 s_near_written[2];
 static u32 s_nquad[2][NQ_MAX][9], s_nvc_gen=1, s_nbuf, s_nq, g_quad_spills, builds, writes;
-static int g_far_detail_cache=1;
 static int tv_level(void) { return 1; }
 static int tv_tile(int x,int z,u32 i,u32 addr) { ++builds; return 1; }
 static void vary_quad(const FtModel *m,u32 *d) { d[0] += builds; }
 static void display_far_range(void *p,u32 b) { ++writes; }
-""" + region(terrain, "/* A one-quad cell would", "static FarVuTile s_vsorted") + r"""
-#define VARY(t, k, buf, end) vary_detail(t, &s_model[s_cell[k].index], s_cell[k].x, s_cell[k].z, buf, end)
+""" + region(terrain, "enum { VT_TILES", "static FarVuTile s_vsorted") + r"""
+static u32 in[100*9], end=NQ_MAX;
+static const u32 *vary(u32 n, s32 x, s32 z, u32 index, u32 buf) {
+    FarVuTile t={n,in};
+    vary_detail(&t,&s_model[index],x,z,buf,&end);
+    return t.quads;
+}
 int main(void) {
-    g_detail_wide=g_dense_cache=0;
-    u32 in[64*9]={0}, end=100;
-    FarVuTile t={2,in};
-    s_detail_frame=1;
-    VARY(&t,0,0,&end);
-    const u32 *first=t.quads;
-    assert(first[0]==1);
-    s_cell[1].x=NVC/2;   /* the same line at one probe */
-    t.quads=in;
-    VARY(&t,1,0,&end);
-    assert(t.quads!=first && first[0]==1 && builds==2);
+    s_detail_frame=2;
+    const u32 *first=vary(2,0,0,0,0);
+    assert(first!=in && first[0]==1 && builds==1 && writes==1);
+    assert(vary(2,0,0,0,1)==first && builds==1);            /* the other list: the same quads */
+    assert(vary(2,256,0,0,0)!=first && first[0]==1 && builds==2);
     ++s_detail_frame;
-    t.quads=in;
-    VARY(&t,0,0,&end);
-    assert(t.quads==first && builds==2 && writes==1);
-    ++s_nvc_gen;
+    assert(vary(2,0,0,0,0)==first && builds==2);
+    ++s_nvc_gen;                                             /* (another rule: made anew, elsewhere: in use) */
+    const u32 *second=vary(2,0,0,0,0);
+    assert(second!=first && second[0]==3 && first[0]==1 && writes==3);
     ++s_detail_frame;
-    t.quads=in;
-    VARY(&t,0,0,&end);
-    assert(builds==3 && first[0]==3 && writes==2);
-    g_far_detail_cache=0;
-    ++s_detail_frame;
-    t.quads=in;
-    VARY(&t,0,0,&end);
-    assert(t.quads!=first && builds==4 && writes==2);
-    g_detail_wide=g_far_detail_cache=g_dense_cache=1;
-    t.nq=37;
-    ++s_detail_frame;
-    for (int i=0;i<2;++i) {
-        t.quads=in;
-        VARY(&t,i,1,&end);
-        if (!i) first=t.quads;
-        else assert(first!=t.quads && first[0]==5 && t.quads[36*9]==6);
+    assert(vary(37,5,5,1,0)[36*9]==4 && vary(64,6,5,1,1)[63*9]==5 && g_detail_tail==0);
+    /* a few thousand tiles over forty pictures: no run taken from under a list that is still read */
+    static struct { const u32 *q; u32 n, seen, value; } live[4096];
+    unsigned r=12345, made=0;
+    for (u32 f=0; f<40; ++f) {
+        ++s_detail_frame; end=NQ_MAX; tail_begin(f&1);
+        for (int k=0;k<500;++k) {
+            r=r*1103515245u+12345u;
+            const u32 id=(f*40+(r>>16)%700)&4095, n=1+(id*2654435761u>>26)%(id%9 ? 12 : 64);
+            const u32 tail=g_detail_tail, fills=g_detail_fills;
+            const u32 *q=vary(n,(s32)(id&63),(s32)(id>>6),id&63,f&1);
+            if (g_detail_tail!=tail) { end=NQ_MAX; continue; }       /* (its set or the store is full: the list's own tail) */
+            made+=g_detail_fills-fills;
+            assert(q>=s_vt_quads[0] && q+n*9<=s_vt_quads[0]+VT_BLOCKS*NVC_Q*9);
+            live[id].q=q; live[id].n=n; live[id].seen=s_detail_frame; live[id].value=q[0];
+            for (u32 j=0;j<n;++j) assert(q[9*j]==q[0]);
+        }
+        for (u32 id=0;id<4096;++id) if (live[id].q && s_detail_frame-live[id].seen<2)
+            for (u32 j=0;j<live[id].n;++j) assert(live[id].q[9*j]==live[id].value);
+        /* every block belongs to the tile that says so */
+        u32 blocks=0, named=0;
+        for (u32 t=0;t<VT_TILES;++t) for (u32 i=0;s_vt[t].count && i<cache_span(s_vt[t].count);++i) { assert(s_vt_of[s_vt[t].start+i]==t+1); ++blocks; }
+        for (u32 b=0;b<VT_BLOCKS;++b) named+=s_vt_of[b]!=0;
+        assert(blocks==named);
     }
-    assert(writes==4);
-    ++s_detail_frame;
-    for (int i=0;i<2;++i) {
-        t.quads=in;
-        VARY(&t,i,1,&end);
-        assert(t.quads[0]==5+i && builds==6 && writes==4);
-    }
-    /* Force primary line collisions, then hit both lines after retirement. */
-    t.nq=1;
-    s_cell[1].x=32;
-    ++s_detail_frame;
-    const u32 *held[2];
-    for(int i=0;i<2;++i) {
-        t.quads=in;
-        VARY(&t,i,1,&end);
-        held[i]=t.quads;
-    }
-    assert(held[0]!=held[1] && *held[0]==7 && *held[1]==8 && g_detail_alt==1);
-    assert(s_detail_dirty[0]&1);
-    ++s_detail_frame;
-    for(int i=1;i>=0;--i) {
-        t.quads=in;
-        VARY(&t,i,1,&end);
-        assert(t.quads==held[i] && builds==8);
-    }
-    g_detail_wide=0;
-    t.quads=in;
-    VARY(&t,1,1,&end);
-    assert(g_tail_single==1 && *held[0]==7 && *held[1]==8);
-    g_far_detail_cache=0;
-    g_compact_spans=1;
-    t.nq=4;
+    printf("varied tiles: %u made, %u found, %u in the tail\n",made,g_detail_hits,g_detail_tail);
+    assert(made>1500 && g_detail_hits>10000);
+    /* the tail: the same ranges of the same arena stay as they are */
+    g_detail_tail=g_tail_saved=0;
     for (int i=0;i<4;i++) {
-        tail_begin(0);
-        end=NQ_MAX;
-        t.quads=in;
-        s_near_written[0]=i==2 ? 97 : 0;
+        tail_begin(0); end=NQ_MAX;
+        s_near_written[0]=i==2 ? 20 : 0;
         if (i==3) ++s_nvc_gen;
-        VARY(&t,0,0,&end);
-        assert(end==96 && s_tail_dirty==(i==1 ? NQ_MAX : 96));
-        assert(g_tail_saved==(i ? 4 : 0));
+        vary(70,1,1,1,0);
+        assert(end==28 && s_tail_dirty==(i==1 || i==2 ? NQ_MAX : 28));
+        assert(g_tail_saved==(i ? i==1 ? 70 : 140 : 0));
     }
+    s_near_written[0]=40; tail_begin(0); end=NQ_MAX; --s_nvc_gen;
+    vary(70,1,1,1,0); assert(s_tail_dirty==28 && g_detail_tail==5);      /* (the near ground wrote there) */
+    vary(70,1,1,1,0); assert(g_quad_spills==1);
 }
 """)
         run(cc, tmp, "terrain_chunks", include + r"""
 #define Z_MEET 2048.0f
 #define FAR_VU_QUAD_WORDS 9
 typedef struct { const uint32_t *quads; uint32_t nq, nv, fade, material_mask, packed, clip; } FarVuTile;
-static int g_vu_table_order = 1;
+static int s_vuf_near;
 """ + region(far, "#define VUF_CONSTS", "void gsb_vu_far(") + r"""
 int main(void)
 {
-    uint32_t src[9]={0x03020100,0,0,0,0,0,0,0,0x205}, dst[24*9], total;
+    uint32_t src[9]={0x03020100,0,0,0,0,0,0,0,0x205}, total;
     FarVuTile tiles[25];
     for(int i=0;i<25;i++) tiles[i]=(FarVuTile){src,1,6,0,0};
     int pending=0;
@@ -1977,44 +1491,25 @@ int main(void)
     assert(vuf_shared(132,1,ops,mip,tex1)<0);
     mip[2]=1; tex1[2]=16;
     assert(vuf_shared(132,2,ops,mip,tex1)<0);
-    assert(vuf_used(tiles,25,8)==255);
-    tiles[0].material_mask=4;
-    tiles[1].material_mask=128;
-    assert(vuf_used(tiles,2,8)==132);
-    assert(vuf_used(tiles,3,8)==255);
-    assert(vuf_used(tiles,2,4)==15);
     assert(vuf_group(tiles,25,24,&total)==24 && total==24);
     tiles[2].packed=1;
     assert(vuf_group(tiles,25,24,&total)==2 && total==2);
     tiles[2].packed=0;
-    assert(vuf_rebase(dst,tiles,24)==dst+216);
-    for(int i=0;i<24;i++) {
-        assert(dst[9*i]==src[0]+i*6*0x01010101u);
-        assert(dst[9*i+8]==0x205+i*6*256);
-    }
-    int clips; assert(vuf_tables(tiles,25,&clips)==1 && !clips);
     tiles[3].fade=1;
-    assert(vuf_tables(tiles,25,&clips)==3 && vuf_tables(tiles+3,1,&clips)==2);
     assert(vuf_group(tiles,25,12,&total)==3 && total==3);
     /* tiles of any level of the fade share a call; with a batch that blends
-     * whole, the others too. Fades first (g_vu_table_order 0): one level. */
+     * whole, the others too */
     tiles[4].fade=2; tiles[5].fade=4;
     assert(vuf_group(tiles+3,22,12,&total)==3);
     s_vuf_blend=1; assert(vuf_group(tiles,25,12,&total)==12); s_vuf_blend=0;
-    g_vu_table_order=0; assert(vuf_group(tiles+3,22,12,&total)==1); g_vu_table_order=1;
     tiles[4].fade=tiles[5].fade=0;
     tiles[1].nv=9;
     assert(vuf_group(tiles,25,12,&total)==3 && total==3);
-    vuf_rebase(dst,tiles,3);
-    assert(dst[18]==src[0]+15*0x01010101u && dst[26]==0x205+15*256);
     tiles[1].nv=203;
     assert(vuf_group(tiles,25,12,&total)==2);
     tiles[1].nv=204;
     assert(vuf_group(tiles,25,12,&total)==1);
     tiles[1].nv=9;
-    g_vu_wide_groups=0;
-    assert(vuf_group(tiles,25,12,&total)==1);
-    g_vu_wide_groups=1;
     tiles[1].nv=0;
     assert(vuf_group(tiles,25,12,&total)==1);
     for(int i=0;i<25;i++) tiles[i]=(FarVuTile){src,8,24,0,0};
@@ -2022,19 +1517,9 @@ int main(void)
     assert(vuf_group(tiles,25,12,&total)==1 && total==8);
     for(int i=0;i<25;i++) tiles[i].nq=1;
     assert(vuf_group(tiles,25,24,&total)==8 && total==8);
-    for(int i=1;i<=7;i++) src[i]=0x12340000u+i;
-    vuf_rebase(dst,tiles,8);
-    for(int i=0;i<8;i++) {
-        assert(!memcmp(dst+9*i+1,src+1,7*sizeof(uint32_t)));
-        assert(dst[9*i]==src[0]+i*24*0x01010101u);
-        assert(dst[9*i+8]==0x205+i*24*256);
-    }
     for(int i=0;i<3;i++) tiles[i]=(FarVuTile){src,11,104,0,0};
     assert(vuf_group(tiles,3,24,&total)==2 && total==22);
     assert(vuf_group(tiles,3,12,&total)==1);
-    g_vu_wide_groups=0;
-    assert(vuf_group(tiles,3,24,&total)==1);
-    g_vu_wide_groups=1;
     tiles[0].nv=tiles[1].nv=105;
     assert(vuf_group(tiles,3,24,&total)==1);
     _Alignas(16) uint32_t words[8];
@@ -2042,18 +1527,12 @@ int main(void)
         uint32_t chunk = detail ? VUF_CHUNK_D : VUF_CHUNK;
         for (uint32_t n = 1; n <= 8192; ++n) {
             FarVuTile tile = { words, n };
-            g_vu_far_first_chunk = 1;
             uint32_t first = vuf_first(&tile, chunk);
             assert(first == (n < chunk ? n : chunk));
             assert(first == n || (first * FAR_VU_QUAD_WORDS) % 4 == 0);
             assert(1 + (n - first + chunk - 1) / chunk == (n + chunk - 1) / chunk);
-            g_vu_far_first_chunk = 0;
-            assert(vuf_first(&tile, chunk) == (n <= chunk ? n : 0));
             for (unsigned skew = 1; skew < 4; ++skew) {
                 tile.quads = words + skew;
-                g_vu_far_first_chunk = 0;
-                assert(!vuf_first(&tile, chunk));
-                g_vu_far_first_chunk = 1;
                 first = vuf_first(&tile, chunk);
                 assert(first && first <= chunk && first <= n);
                 assert(first == n || (skew + 9 * first) % 4 == 0);
@@ -2086,7 +1565,7 @@ int main(void)
 #undef world_spoilt
 #define world_spoilt(...) (++spoilt)
 static struct { uint32_t word[4]; } s_marked;
-static int spoilt, replacement, s_img_on, g_gs_imgcache, s_hybrid;
+static int spoilt, replacement;
 static uint32_t s_tile_ver[128], s_img_frame, s_page_epoch, s_imgc_epoch, s_clut_frame;
 static uint8_t s_tile_gs[128];
 static struct { int valid, slot; } s_tmemos[TMEMO_N];
@@ -2116,14 +1595,14 @@ static int texture_slot(int x,int y,int d) {
         TexSlot *s=&s_slots[i];
         if(s->valid && s->tpx==x && s->tpy==y && s->depth==d) {
             s->used=++s_use_clock;
-            if(ep_mode & EP_COST) residency_touch(page_key(x,y,d),0);
+            residency_touch(page_key(x,y,d),0);
             return TEXC_BLOCK0+i*128;
         }
     }
     const int span=slot_span(d), i=texture_slot_free(span);
     for(int j=0;j<span;j++) s_slots[i+j]=(TexSlot){.valid=1,.head=i,.used=++s_use_clock,
                                                    .tpx=j?-1:x,.tpy=y,.depth=d};
-    if(ep_mode & EP_COST) residency_touch(page_key(x,y,d),0);
+    residency_touch(page_key(x,y,d),0);
     transferred+=span*32768; churn_bytes+=span*32768;
     return TEXC_BLOCK0+i*128;
 }
@@ -2137,7 +1616,7 @@ static TexRepUse use;
 static int u[2]={5,88}, v[2]={5,85};
 static int draw(PrimState p, int pal) {
     s_lazy_tpx=p.tpx; s_lazy_tpy=p.tpy; s_lazy_depth=p.depth;
-    s_page_lazy=s_hybrid && adaptive_lazy(&p,&rs);
+    s_page_lazy=adaptive_lazy(&p,&rs);
     s_tex0_want=(uint64_t)pal<<37;
     if(!s_page_lazy) s_tex0_want|=texture_slot(p.tpx,p.tpy,p.depth);
     int rep=tex_bind(&rs,&p,u,v,2,&use);
@@ -2148,21 +1627,19 @@ static int draw(PrimState p, int pal) {
     } else assert(!s_page_lazy && s_tex0==s_tex0_want && s_clamp==s_page_clamp);
     return rep;
 }
-static void reset(int mode) {
-    s_img_on=-1; g_gs_imgcache=mode;
-    if(ep_mode & EP_COST) memset(s_heat,0,sizeof s_heat);
-    imgc_layout(); imgc_reset();
-    assert(s_hybrid==(mode==1 || mode==2));
+static void reset(void) {
+    memset(s_heat,0,sizeof s_heat);
+    imgc_layout(); imgc_reset(); memset(&s_adaptive.stats,0,sizeof s_adaptive.stats);
     memset(s_slots,0,sizeof s_slots);
     transferred=0;
 }
 static void frame(void) {
     ++s_img_frame;
     s_clut_frame=s_use_clock;
-    if(s_hybrid) adaptive_frame();
+    adaptive_frame();
 }
-static unsigned cycle(int mode,int count) {
-    reset(mode);
+static unsigned cycle(int count) {
+    reset();
     for(int f=0;f<16;f++) {
         frame();
         for(int i=0;i<count;i++) draw((PrimState){320+64*i,0,0},f);
@@ -2184,11 +1661,11 @@ static void check_arena(void) {
     }
 }
 static void churn_test(void) {
-    reset(2);
+    reset();
     int h=0, draws=0, cuts=0;
     churn_bytes=0;
     for(int f=0;f<12000;f++) {
-        if(f%179==0) {reset(1); reset(0); reset(2);}
+        if(f%179==0) reset();
         frame();
         for(int i=0;i<9;i++) {
             int id=(i+f/250)%9,d=(id==4 || id==8);
@@ -2227,14 +1704,14 @@ static void churn_test(void) {
     assert(h>cuts && cuts>0);
 }
 int main(void) {
-    reset(1); reset(2); reset(0);
+    reset();
     for (int x=-1; x<=257; ++x) for(int y=-1; y<=257; ++y) {
         int fits=0;
         for(unsigned q=0;q<4;++q) fits+=adaptive_fits(&x,&y,1,q);
         assert(fits==(x>=1 && x<=254 && y>=1 && y<=254 &&
                       (x<127 || x>128) && (y<127 || y>128)));
     }
-    reset(1);
+    reset();
     s_adaptive.pressure=1;
     PrimState first={320,0,0};
     assert(!draw(first,0));
@@ -2243,18 +1720,15 @@ int main(void) {
     u[0]-=128; u[1]-=128;
     assert(adaptive_key(960,256,1)<0 && adaptive_key(320,0,2)<0);
     assert(adaptive_key(256,0,0)<0 && adaptive_key(321,0,0)<0);
-    assert(cycle(0,4)==4*32768);
-    assert(cycle(1,4)==4*32768 && !s_adaptive.stats.loads);
-    unsigned base=cycle(0,5), compact=cycle(1,5);
+    assert(cycle(4)==4*32768 && !s_adaptive.stats.loads);
+    const unsigned base=16*5*32768, compact=cycle(5);   /* (whole pages in turn: each one again in every picture) */
     printf("Adaptive Pages, synthetic 5 pages in 4 slots over 16 frames: %u -> %u bytes, %u loads, %u hits\n",
            base,compact,s_adaptive.stats.loads,s_adaptive.stats.hits);
-    assert(base==16*5*32768 && compact<base && s_adaptive.stats.loads && s_adaptive.stats.hits);
+    assert(compact<base && s_adaptive.stats.loads && s_adaptive.stats.hits);
     imgc_layout(); imgc_reset();
-    assert(s_adaptive.stats.hits && s_adaptive.stats.loads && !s_adaptive.pressure);
-    g_gs_imgcache=0; imgc_layout();
-    assert(!s_adaptive.stats.hits && !s_adaptive.stats.loads);
+    assert(!s_adaptive.pressure);
     for(int d=0;d<=1;d++) for(int q=0;q<4;q++) {
-        reset(2);
+        reset();
         PrimState p={896,256,d};
         AdaptivePage *a=&s_adapt[adaptive_key(p.tpx,p.tpy,d)];
         u[0]=4+(q&1)*128; u[1]=u[0]+50; v[0]=7+(q>>1)*128; v[1]=v[0]+66;
@@ -2298,7 +1772,7 @@ int main(void) {
             assert(!draw(p,7) && s_adaptive.stats.busy==1 && s_adaptive.stats.quota==1 && a->cooldown);
         }
     }
-    reset(2);
+    reset();
     for(int i=0;i<4;i++) s_slots[i]=(TexSlot){.valid=1,.tpx=-2};
     s_imgc[0]=(ImgEnt){.valid=1,.depth=8,.order=5};
     owner_fill(0,512,1);
@@ -2320,22 +1794,19 @@ int main(void) {
         }
     }
     churn_test();
-    const uint64_t reference=churn_bytes;
-    reset(0);
-    /* One hot page and bursts of four streaming pages. Same trace twice. */
-    unsigned reloads[2];
-    for (int mode=0;mode<2;mode++) {
-        ep_mode=mode ? EP_COST : 0;
-        reset(0);
-        for(int i=0;i<64;i++) {
-            for(int j=0;j<5;j++) texture_slot(320,0,0);
-            for(int j=0;j<4;j++) texture_slot(384+64*((i*4+j)%10),0,0);
-        }
-        reloads[mode]=transferred/32768;
+    /* one hot page and bursts of four streaming pages, against the oldest slot of four */
+    unsigned oldest=0, clock=0; struct { int page; unsigned used; } lru[4]={{-1,0},{-1,0},{-1,0},{-1,0}};
+    reset();
+    for(int i=0;i<64;i++) for(int j=0;j<9;j++) {
+        const int page=j<5 ? 320 : 384+64*((i*4+j-5)%10);
+        texture_slot(page,0,0);
+        int at=0;
+        for(int k=0;k<4;k++) { if(lru[k].page==page) { at=k; break; } if(lru[k].used<lru[at].used) at=k; }
+        oldest+=lru[at].page!=page; lru[at].page=page; lru[at].used=++clock;
     }
-    printf("Emotion cache: burst uploads %u -> %u\n",reloads[0],reloads[1]);
-    assert(reloads[1]<reloads[0] && ep_stats.cost_changed);
-    reset(0);
+    printf("Emotion cache: burst uploads %u -> %u\n",oldest,transferred/32768);
+    assert(transferred/32768<oldest && ep_stats.cost_changed);
+    reset();
     memset(s_heat,0,sizeof s_heat);
     texture_slot(320,0,1);
     texture_slot(448,0,0);
@@ -2356,10 +1827,8 @@ int main(void) {
     assert(residency_choose(1)==2);
     pinned_slots=0;
     assert(residency_choose(2)==0);
-    seed=12345678;
     churn_test();
-    assert(churn_bytes<reference);
-    reset(0);
+    reset();
 }
 """)
         # The packed vertex input (points.c): the two MMI instructions, lane by
@@ -2394,8 +1863,6 @@ int main(void)
 #include <stdio.h>
 int main(void) {
     EpHandle h=0;
-    assert(!ep_tick(500));
-    ep_mode=EP_POOL;
     assert(ep_tick(0));
     ep_sample(25,100); assert(!ep_stats.pressure && !ep_tick(59) && ep_tick(60));
     ep_sample(24,100); assert(ep_stats.pressure==EP_ELEVATED && ep_shelf_limit(100)==50);
@@ -2444,64 +1911,20 @@ int main(void) {
             + source("game/include/ac3/far_vu.h") + source("runtime/src/gs/gs_terrain_demand.h") + r"""
 #include <stdio.h>
 int main(void) {
-    ep_mode = EP_POOL | EP_LEVELS | EP_FORECAST;
     FarVuFrame f = {.h=128};
     f.r[2][2]=1;
     float v[8]={0,0,-10,1, 0,0,10,1};
     FarVuTile t={.verts=v,.nv=2};
-    t.o[2]=512;   assert(demand_range(&f,&t,1,65536)==1);
-    t.o[2]=6144;  assert(demand_range(&f,&t,1,65536)==3);
-    t.o[2]=12288; assert(demand_range(&f,&t,1,65536)==6);
-    t.o[2]=24576; assert(demand_range(&f,&t,1,65536)==12);
-    t.o[2]=65536; assert(demand_range(&f,&t,1,65536)==8);
-    assert(demand_range(&f,&t,1,131072)==12);
-    struct { FarVertexRef tag; int16_t v[8]; } pair = {{0},{0,0,-10,1,0,0,10,1}};
-    t.verts=&pair; t.packed=1;
-    assert(demand_range(&f,&t,1,65536)==8);
-    t.o[2]=5;
-    assert(demand_range(&f,&t,1,65536)==15);
-    t.o[2]=24576; t.clip=1;
-    assert(demand_range(&f,&t,1,65536)==15);
-    t.clip=0; s_demand.vertices=DEMAND_VERTICES;
-    assert(demand_range(&f,&t,1,65536)==15);
-    demand_record(0,1,0); demand_record(0,8,1);
-    demand_record(23,12,0); demand_record(23,12,0);
-    demand_record(24,8,0);
+    demand_request(3); demand_request(7); demand_request(DEMAND_LAYERS);
+    assert(s_demand.requests==136 && !s_demand.previous);
     demand_finish();
-    assert(ep_stats.untracked==1 && ep_stats.demand[4]==1 && ep_stats.demand[2]==1 && ep_stats.absent==1);
-    demand_reset();
-    for(unsigned frame=0;frame<32;frame++) {
-        assert(demand_ready());
-        demand_record(2,8,1); demand_record(frame&1,1,0); demand_finish();
-    }
-    assert(ep_stats.useful[0]==29 && ep_stats.unused[0]==29 && ep_stats.missed[0]==29);
-    assert(ep_stats.useful[1]==52 && !ep_stats.unused[1] && !ep_stats.missed[1]);
-    assert(ep_stats.useful[2]==17 && ep_stats.unused[2]==17 && ep_stats.missed[2]==17);
-    ep_sample(7,100);
-    assert(!demand_ready() && !demand_ready() && ep_stats.paused==1);
-    demand_finish();
-    assert(!s_demand.filled);
-    ep_sample(60,100);
-    s_demand.ticks=120000;
-    assert(!demand_ready());
-    demand_finish();
-    assert(s_demand.filled==1 && ep_stats.demand_peak==120000);
-    /* Exhausting the probe must never lose a late material request. */
-    ep_stats.stages=EP_NEAR|EP_BOUNDS;
-    for (int i=0;i<20;i++) {
-        demand_record(3,8,1);
-        s_demand.ticks=120000;
-        assert(!demand_ready());
-        demand_request(7);
-        demand_finish();
-        assert(s_demand.previous==136 && !s_demand.paused && !s_demand.requests);
-    }
-    assert(s_demand.filled==16 && ep_stats.sampled==53);
-    assert(ep_stats.demand[3]==52);
-    demand_reset();
+    assert(s_demand.previous==136 && !s_demand.requests && ep_stats.pictures==1);
+    demand_finish(); assert(!s_demand.previous && ep_stats.pictures==1);
+    demand_request(2); demand_reset(); assert(!s_demand.requests);
+    ep_sample(7,100); assert(demand_pressure());
+    ep_sample(60,100); assert(!demand_pressure());
     t.o[2]=1024; t.radius=256;
     assert(demand_near(&f,&t,1,65536));
-    assert(demand_range(&f,&t,1,65536)==1 && ep_stats.bound_hits && !s_demand.vertices);
     t.o[2]=2816;
     assert(!demand_near(&f,&t,1,65536));  /* sphere crosses the safety margin */
     t.o[2]=1024;
@@ -2510,25 +1933,20 @@ int main(void) {
     assert(!demand_near(&f,batch,2,65536));
     t.clip=1; assert(!demand_near(&f,&t,1,65536));
     t.clip=0; f.r[2][2]=1.25f; assert(!demand_near(&f,&t,1,65536));
-    assert(demand_range(&f,&t,1,65536)==1 && s_demand.vertices==2);
     f.r[2][2]=1; t.radius=0; assert(!demand_near(&f,&t,1,65536));
-    /* Rounded bounds may add levels, but cannot take any away. */
+    /* said of a tile, it holds for its farthest corner: a quarter short of the first smaller level */
+    unsigned yes=0;
+    t.radius=256;
     for (int i=1;i<60000;i+=53) {
-        t.o[2]=(float)i; s_demand.vertices=0;
-        unsigned exact=demand_range(&f,&t,1,65536);
-        t.radius=256;
-        assert(!(exact & ~demand_range(&f,&t,1,65536)));
-        if (demand_near(&f,&t,1,65536)) assert(exact==1);
-        t.radius=0;
+        t.o[2]=(float)i;
+        if (demand_near(&f,&t,1,65536)) { ++yes; assert(t.o[2]+10 < 32.f*f.h); }
     }
-    for(int i=0;i<DEMAND_BATCHES;i++) assert(demand_ready());
-    assert(!demand_ready());
-    printf("Terrain demand: packed and float LOD, reset, pressure and 3/6/15-picture prediction OK\n");
+    assert(yes>40);
 }
 """)
         run(cc, tmp, "cloud_samples", include + r"""
 typedef struct { uint32_t rgba[4]; } GsPuff;
-""" + region(source("runtime/src/gs/gs_clouds.c"), "static inline unsigned puff_colours(", "#endif") + r"""
+""" + region(source("runtime/src/gs/gs_clouds.c"), "static inline unsigned puff_colours(", "void gsb_puffs(") + r"""
 int main(void) {
     for (unsigned i=0;i<256;++i) {
         GsPuff p;
@@ -2548,10 +1966,13 @@ int main(void) {
 }
 """)
         run(cc, tmp, "mip_lut", source("tools/tests/mip_lut.c").replace('#include "gs_mip.h"', source("runtime/src/gs/gs_mip.h")))
-        run(cc, tmp, "mip_layers", include + r"""
+        run(cc, tmp, "mip_layers", include + demand + r"""
 #include <stdio.h>
+#define AC3_CLOCK_H
+static int s_flip_pending;
+static uint32_t prof_now(void) { return 7; }
+static uint32_t s_heat[128]; /* cost history reset at map entry */
 static uint32_t s_img_frame = 1, s_tile_ver[128];
-static int g_stable_mip_palette = 1;
 static uint16_t vram[512][1024];
 static unsigned reads;
 static void vram_read(int x, int y, int w, int h, uint16_t *d, int stride)
@@ -2563,12 +1984,7 @@ static void vram_prefetch(int x, int y, int w, int h) { }
 static uint32_t page_ver[32];
 static uint32_t page_version(int x, int y, int depth) { return page_ver[(x >> 6) | (y >> 8) << 4]; }
 static const uint16_t *page_at(int x) { static uint16_t p[256][64]; for (int j = 0; j < 256; ++j) memcpy(p[j], &vram[j][x], 128); return p[0]; }
-#include <stdlib.h>
-static int fail_levels;
-static void *test_alloc(size_t n) { return fail_levels && n == 10752 ? NULL : malloc(n); }
-#define malloc test_alloc
 """ + source("runtime/src/gs/gs_mip.h") + source("runtime/src/gs/gs_mip_cells.c") + r"""
-#undef malloc
 static uint32_t rng = 99;
 static uint32_t rnd(uint32_t n) { rng = rng * 1664525u + 1013904223u; return (rng >> 8) % n; }
 typedef struct { uint32_t uv0, uv1, uv2; } Quad;
@@ -2708,11 +2124,11 @@ int main(void)
     n=2; q[0]=quad(6,20,0,0,63,63); q[1]=quad(6,21,64,0,63,63);
     map(q,n); const uint32_t tag=mpl_version(s_mpl);
     q[1]=quad(6,21,128,0,63,63); map(q,n); assert(tag!=mpl_version(s_mpl));
-    s_mpj.layer=1; fail_levels=1;
+    s_mpj.layer=1; max_block=4096;
     gsb_mip_map_begin(); gsb_mip_map_quad(20u<<16,6u<<16,0); gsb_mip_map_end();
     assert(!s_mpj.layer && !s_nmpl && !s_mpl && !s_mpl_lv && mpl_find(6,20)<0);
     assert(!g_mip_layers && !g_mip_layer_pairs && g_mip_pairs_alone==1);
-    fail_levels=0; map(q,n); assert(g_mip_layers==1);
+    max_block=UINT32_MAX; map(q,n); assert(g_mip_layers==1);
     return 0;
 }
 """)
@@ -2744,20 +2160,18 @@ int main(void)
 {
     gs_map_check();
     assert(sizeof s_map == 32);
-    for (int i=0; i<64; ++i) {
+    for (int i=0; i<16; ++i) {
         const int hd=i&1, fy=(i&2 ? 2 : 1)<<16, samples=i&4 ? 4 : 1;
-        s_map = *gs_layout(hd, fy, samples, i&8, i&16, i&32);
-        assert(s_map.slots == (hd ? 33 : (i&6)!=6 ? 41 : i==14 ? 24 : 21));
+        s_map = *gs_layout(hd, fy, samples, i&8);
+        assert(s_map.slots == (hd ? 33 : (i&6)!=6 ? 41 : i&8 ? 24 : 21));
         assert(STAGE_BLK + STAGE_W * STAGE_H / 128 == CLUT_BLK);
         assert(TEXC_BLOCK0+TEXC_SLOT_BLKS*s_map.slots <= IMG_BLK);
         if (s_map.samples) assert(rep_slots_fit() == 10);
         if (s_map.samples && s_map.stage_shift) assert(STAGE_W == 256 && STAGE_H == 64);
     }
-    assert(post_scratch(&k_map480m,0)<0);
-    ep_stats.stages=EP_POST;
-    for (int i=0;i<64;i++) {
+    for (int i=0;i<16;i++) {
         const int hd=i&1, fy=(i&2 ? 2 : 1)<<16, samples=i&4 ? 4 : 1;
-        s_map=*gs_layout(hd,fy,samples,i&8,i&16,i&32);
+        s_map=*gs_layout(hd,fy,samples,i&8);
         assert(s_map.slots==(hd ? 33 : (i&6)!=6 ? 41 : i&8 ? 24 : 21));
         if (s_map.stage_shift) {
             assert(post_scratch(&s_map,0)==240 && post_scratch(&s_map,1)<0 && post_scratch(&s_map,-1)<0);
@@ -2767,9 +2181,8 @@ int main(void)
             --s_map.stage_blk; s_map.samples=0; assert(post_scratch(&s_map,0)<0);
         } else assert(post_scratch(&s_map,0)==STAGE_BLK/32);
     }
-    ep_stats.stages=0;
     for (int small=0; small<2; ++small) for (from_ram=0; from_ram<2; ++from_ram) {
-        s_map = *gs_layout(0, 2<<16, 2, small, 0, 0);
+        s_map = *gs_layout(0, 2<<16, 2, small);
         memset(seen,0,sizeof seen); resets=0;
         targets_load_piece(2,1,1000,510,from_ram ? src[0] : NULL,1040);
         assert(resets==1);
@@ -2796,13 +2209,14 @@ int main(void)
 #define AC3_NATIVE_PS2
 #define AC3_TEST_SCRIPT
 #define rt_log printf
+""" + source("runtime/src/gs/gs_trace.h") + r"""
 #define AC3_CLOCK_H
 static int s_flip_pending;
 static uint32_t prof_now(void) { return 7; }
 #define TMEMO_N 8
 #define GS_PSM_4 20
 #define ad(...) ((void)0)
-static int g_gs_mipmaps=1, g_mip_table=1;
+static int g_gs_mipmaps=1;
 static uint32_t s_heat[128]; /* cost history reset at map entry */
 static struct { int valid, slot; } s_tmemos[TMEMO_N];
 static uint32_t s_page_epoch, s_img_frame=1, s_imgc_epoch=1, s_tile_ver[128];
@@ -2853,9 +2267,8 @@ static int ask(int i)
 }
 static void footprint(int room,int base)
 {
-    g_mip_room=room;
-    s_map=*gs_layout(0,2<<16,2,room,room==2,room==2);
-    s_post_slots=1;
+    s_map=*gs_layout(0,2<<16,2,room!=0);
+    s_post_slots=room<2;
     unsigned capacity=(TEXC_SLOTS-base)*3, want=capacity<9 ? capacity : 9;
     memset(s_slots,0,sizeof s_slots); imgc_reset(); ++s_img_frame;
     for (int j=0;j<base;++j)
@@ -2882,7 +2295,6 @@ int main(void)
             assert(index>=MPL_MAX && index<n);
         }
     }
-    ep_mode=EP_POOL;
     max_block=55000;   /* 96,768 bytes cannot fit in one piece */
     gsb_mip_map_begin();
     for (int i=0;i<9;++i) gsb_mip_map_quad((unsigned)((128+i)*64+20)<<16,(6+i%8)<<16,0xffffffffu);
@@ -2891,10 +2303,7 @@ int main(void)
     for (int i=0;i<70;++i) { ++s_img_frame; mpl_pump(); }
     for (int i=0;i<9;++i) assert(s_mpl[i].lv_ok);
     footprint(0,18); footprint(1,21); footprint(1,18);
-    footprint(2,18); assert(hw_stats.mip_missing==36);
-    ep_stats.stages=EP_POST;
     footprint(2,18); assert(!hw_stats.mip_missing);
-    ep_stats.stages=0;
     /* A real slot retirement invalidates even a same-picture memo. */
     const int li=mpl_find(6,128*64+20);
     int e[3]; assert(pmip_find(384,0,-1-li,s_mpl[li].lv_ver,e));
@@ -2909,7 +2318,6 @@ int main(void)
     palette--; ++s_tile_ver[37]; assert(ask(9) && uploads==33);
     ++s_img_frame; page++; ++s_tile_ver[7]; assert(ask(9) && uploads==36);
     g_gs_mipmaps=0; assert(!ask(0)); g_gs_mipmaps=1;
-    g_mip_lanes=0; assert(!ask(0)); g_mip_lanes=1;
     assert(s_memo_checks && !s_memo_bad);
     /* Raw hits are legal during a multi-frame layer build. Scripted
      * rechecks must not overwrite that job's source with the raw page. */
@@ -2926,13 +2334,13 @@ int main(void)
            hw_stats.mip_early+hw_stats.mip_pinned+hw_stats.mip_pressure+hw_stats.mip_pressure_repeats);
     gsb_mip_map_begin(); gsb_mip_map_end();
     assert(!ep_stats.count && !ep_stats.bytes && !ep_stats.bad);
-    ep_stats.stages=EP_PRIORITY|EP_CLOCK;
-    ep_stats.policy=EP_JOBS;
     gsb_mip_map_begin();
     for (int i=0;i<9;++i) gsb_mip_map_quad((unsigned)((128+i)*64+20)<<16,(6+i%8)<<16,0xffffffffu);
     gsb_mip_map_end(); assert(s_nmpl==9);
     s_fog_recent=3;
-    demand_request(7); demand_finish(); ++s_img_frame; mpl_pump();
+    gsb_mip_map_vote(6+7,(128+7)*64+20,300); gsb_mip_map_vote(6,0x1234,9);   /* (the ground round the start; a pair of no layer) */
+    assert(s_mpl[7].start==300 && !s_mpl[7].waiting);
+    ++s_img_frame; mpl_pump();
     assert(ep_stats.priority==1 && s_mpl[7].lv_ok && !s_mpl[0].lv_ok);
     FarVuTable prev={{4,4,7,9},{1,0,0,0}}, cur={{4,8,4,7},{0,1,1,0}};
     assert(far_align_table(&prev,4,&cur,4)==3);
@@ -2952,13 +2360,11 @@ int main(void)
     mpl_vote(&s_mpl[3]); mpl_vote(&s_mpl[4]); mpl_vote(&s_mpl[4]);
     mpl_order(order,active-1);
     assert(order[0]==active-1 && order[1]==4 && order[2]==3);
-    const unsigned mode=ep_mode;
-    ep_mode|=EP_FORECAST;
-    s_demand.filled=6; s_demand.history[(s_demand.at-6u)&15u]=1u<<6;
-    s_demand.requests=(1u<<7)|(1u<<5); /* 7 already published */
-    mpl_order(order,active-1);
-    assert(order[0]==active-1 && order[1]==4 && order[2]==3 && order[3]==5 && order[4]==6);
-    ep_mode=mode; demand_reset();
+    demand_request(5); demand_request(3); mpl_order(order,active-1);      /* (asked for in this picture: after the ones that waited) */
+    assert(order[1]==4 && order[2]==3 && order[3]==5);
+    s_mpl[2].start=900; mpl_order(order,active-1);                       /* (the start's ground: after the draws, before the rest) */
+    assert(order[1]==4 && order[2]==3 && order[3]==2 && order[4]==5); s_mpl[2].start=0;
+    demand_reset();
     const int cursor=s_mpj.at;
     volatile uint32_t field=0;
     s_mpj.ready=1; mpl_slice(0,&field,UINT32_MAX);
@@ -2977,11 +2383,10 @@ int main(void)
     gsb_mip_map_begin(); gsb_mip_map_end();
     assert(!s_demand.previous && !s_mpj.layer && !ep_stats.bytes);
     /* Same nine synthetic layers, with a burst on a late layer. Compare
-     * request-weighted order with circular priority and check every byte. */
-    unsigned cold[3];
+     * the builds alone with those helped along in waits, and check every byte. */
+    unsigned cold[2];
     static uint8_t reference[9][MPL_BYTES];
-    for (int pass=0;pass<3;++pass) {
-        ep_stats.policy=pass ? EP_JOBS : 0;
+    for (int pass=0;pass<2;++pass) {
         gsb_mip_map_begin();
         for (int i=0;i<9;++i) gsb_mip_map_quad((unsigned)((128+i)*64+20)<<16,(6+i%8)<<16,0xffffffffu);
         gsb_mip_map_end();
@@ -2993,7 +2398,7 @@ int main(void)
             ++s_img_frame;
             for (int i=0;i<9;++i) ask(i);
             for (int j=0;j<20;++j) ask(6);
-            if (pass==2) mpl_slice(0,&field,0);
+            if (pass) mpl_slice(0,&field,0);
             demand_finish();
         }
         cold[pass]=hw_stats.mip_pending;
@@ -3005,8 +2410,8 @@ int main(void)
         }
         gsb_mip_map_begin(); gsb_mip_map_end();
     }
-    printf("mip warmup pending circular, ranked, paced: %u %u %u\n",cold[0],cold[1],cold[2]);
-    assert(cold[1]<cold[0] && cold[2]<=cold[1]);
+    printf("mip warmup pending, alone and with slices: %u %u\n",cold[0],cold[1]);
+    assert(cold[1]<=cold[0]);
     max_block=4096;
     gsb_mip_map_begin(); gsb_mip_map_quad(20u<<16,6u<<16,0); gsb_mip_map_end();
     assert(!s_nmpl && !ep_stats.count && !ep_stats.bytes);
@@ -3058,16 +2463,11 @@ int main(void)
     }
     {   /* stable lanes: a base page drawn last frame is not taken for mip
          * lanes (it would come back later in the frame and push the lanes
-         * out again); idle for MIP_IDLE_FRAMES it is; the old rule took it */
+         * out again); idle for MIP_IDLE_FRAMES it is */
         for (int i = 0; i < 4; ++i) s_slots[i] = (TexSlot){ .valid = 1, .tpx = 64 * i, .tpy = 0, .head = i, .depth = 0, .used = 100 + i };
         for (unsigned f = 0; f < 8; ++f) s_frame_clock[f] = 50 + 10 * f;   /* (frame starts: 50 .. 120) */
         s_frame_no = 7; s_clut_frame = 120; s_use_clock = 130;               /* (all four drawn within the last frames) */
-        g_mip_stable = 1;
         assert(!mip_lane(pos));
-        g_mip_stable = 0;
-        assert(mip_lane(pos) && s_slots[pos[0] / 128].tpx == -2);
-        g_mip_stable = 1;
-        for (int i = 0; i < 4; ++i) s_slots[i] = (TexSlot){ .valid = 1, .tpx = 64 * i, .tpy = 0, .head = i, .depth = 0, .used = 100 + i };
         s_slots[2].used = 40;                                                /* (idle since before the oldest frame kept) */
         assert(mip_lane(pos) && pos[0] / 128 == 2);
         for (int depth=1;depth<=2;++depth) {
@@ -3077,7 +2477,6 @@ int main(void)
             s_tmemos[0].slot=span-1; s_tmemos[0].valid=1;
             for (int d=0;d<span;++d) { pinned_slots=1u<<d; assert(!mip_lane(pos)); }
             pinned_slots=0;
-            g_mip_room=0; assert(!mip_lane(pos)); g_mip_room=1;
             s_slots[0].used=50; assert(!mip_lane(pos)); s_slots[0].used=1;
             s_slots[1].head=1; assert(!mip_lane(pos)); s_slots[1].head=0;
             assert(s_tmemos[0].valid && mip_lane(pos) && pos[0]==0 && !s_tmemos[0].valid);
@@ -3102,17 +2501,8 @@ int main(void)
     assert(!mip_lane(pos));
     s_img_frame=3; pinned_slots=15;
     assert(!mip_lane(pos));
-    /* a lane idle 3 frames: the old rule hands it on, the stable one keeps
-     * it until MIP_IDLE_FRAMES have passed */
+    /* a lane idle 3 frames is kept: MIP_IDLE_FRAMES must have passed */
     pinned_slots=14; assert(!mip_lane(pos));
-    g_mip_stable=0; pinned_slots=15; assert(!mip_lane(pos));
-    pinned_slots=14; assert(mip_lane(pos) && pos[0]<128);
-    g_mip_stable=1;
-    for(int k=0;k<3;k++) {
-        int id=imgc_id(pos[k]), size=32>>(2*k);
-        s_imgc[id]=(ImgEnt){.valid=1,.depth=8,.off=pos[k],.order=5-2*k};
-        owner_fill(pos[k],size,id+1); mip_link(id);
-    }
     s_img_frame=MIP_IDLE_FRAMES+1; pinned_slots=15;
     assert(!mip_lane(pos));
     pinned_slots=14; assert(mip_lane(pos) && pos[0]<128);
@@ -3397,7 +2787,7 @@ static uint32_t s_vsyncs;
 static uint32_t clock_stamp(void){return 1;}
 static volatile struct { uint32_t last,valid,reserved,origin; } s_present;
 #define AC3_NATIVE_PS2
-static int blank, waits, writes, g_packet_queue, kicks, dis;
+static int blank, waits, writes, running, kicks, dis;
 static volatile int s_flip_pending;
 static struct { int overlapped_flips, flips_in_blank, deferred_flips; uint32_t vsync_ticks; } hw_stats;
 static uint64_t s_dispfb;
@@ -3411,42 +2801,46 @@ static uint32_t prof_now(void);
 static void wait_vsync(void){waits++;blank=1;++s_vsyncs;}
 static void to_vblank(void){if(!blank) wait_vsync();}
 static void display_write_fb(uint64_t f){assert(blank);writes++;s_dispfb=f;s_present.valid=1;s_present.last=s_vsyncs;}
-""" + region(display,"#ifdef AC3_NATIVE_PS2\nstatic int s_flight_window;", "/* Blank the picture") + r"""
+static struct { uint32_t now, last; } s_idle;
+""" + region(display,"static inline void waited(", "\n") + "\n" + region(display,"#ifdef AC3_NATIVE_PS2\nstatic int s_flight_window;", "/* Blank the picture") + r"""
+""" + region(display, "uint32_t display_spare(", "static inline int flight_reserve(") + r"""
 /* time passes; the blank after a while, with its handler (vsync_handler) */
 static uint32_t prof_now(void){
     static uint32_t t;
-    if (g_packet_queue && !(++t & 7)) { assert(!dis); blank=1; ++s_vsyncs; if (s_flip_pending) flip_now(); }
+    if (running && !(++t & 7)) { assert(!dis); blank=1; ++s_vsyncs; if (s_flip_pending) flip_now(); }
     return t;
 }
 int main(void){
+    /* half of the last picture's wait, between two bounds */
+    s_idle.last=0; assert(display_spare(1000,250,2000)==250);
+    s_idle.last=1000*295; assert(display_spare(1000,250,2000)==500);
+    s_idle.last=9000*295; assert(display_spare(1000,250,2000)==2000);
+    /* nothing waits but a second flip, for the first one's blank */
+    running=1;
     gsb_flight_window(1);display_fb(1);
     flight_flip_commit(0);assert(!writes && !waits && s_flip_pending);
-    blank=1;flight_flip_commit(0);gsb_flight_window(0);
-    assert(writes==1 && !waits && !s_flip_pending);
-    blank=0;gsb_flight_window(1);display_fb(2);gsb_flight_window(0);
-    assert(writes==2 && waits==1 && s_dispfb==2);
-    blank=0;display_fb(3);assert(writes==3 && waits==2);
-    gsb_flight_window(0);blank=0;display_fb(4);assert(writes==4 && waits==3 && !s_flip_pending);
-    /* the queue: nothing waits but a second flip, for the first one's blank */
-    g_packet_queue=1; blank=0; kicks=0;
+    blank=1;++s_vsyncs;flight_flip_commit(0);gsb_flight_window(0);
+    assert(writes==1 && !waits && !s_flip_pending && kicks==1);
+    blank=0;display_fb(3);assert(writes==2 && waits==1);       /* (not the flight's: at the next blank) */
+    blank=0;display_fb(4);assert(writes==3 && waits==2 && !s_flip_pending);
+    blank=0; kicks=0;
     gsb_flight_window(1);display_fb(5);gsb_flight_window(0);
-    assert(writes==4 && s_flip_pending && !kicks);
+    assert(writes==3 && s_flip_pending && !kicks);
     gsb_flight_window(1);
-    assert(writes==5 && s_dispfb==5 && !s_flip_pending && kicks==1 && waits==3 && !dis);
+    assert(writes==4 && s_dispfb==5 && !s_flip_pending && kicks==1 && waits==2 && !dis);
     blank=0;display_fb(6);assert(s_flip_pending);
-    blank=1;flight_flip_commit(0);assert(writes==6 && !s_flip_pending && kicks==2 && !dis);
-    ep_stats.stages=EP_CLOCK; ep_stats.policy=EP_CADENCE;
+    blank=1;++s_vsyncs;flight_flip_commit(0);assert(writes==5 && !s_flip_pending && kicks==2 && !dis);
     display_fb(7); flight_flip_commit(0); gsb_flight_window(0);
-    assert(writes==6 && s_flip_pending && s_dispfb==6 && !dis && kicks==2);
+    assert(writes==5 && s_flip_pending && s_dispfb==6 && !dis && kicks==2);
     ++s_vsyncs; flip_now();
-    assert(writes==7 && !s_flip_pending && s_dispfb==7 && kicks==3);
+    assert(writes==6 && !s_flip_pending && s_dispfb==7 && kicks==3);
     assert(ep_stats.presented_next==1 && ep_stats.queued_same==1 && !ep_stats.queued_pending);
     gsb_flight_window(1); display_fb(7); assert(!s_flip_pending);
-    s_vsyncs=UINT32_MAX; display_fb(8); assert(writes==8 && !s_flip_pending);
-    display_fb(9); assert(s_flip_pending && !dis); flight_flip_commit(0); assert(writes==8);
-    ++s_vsyncs; flip_now(); assert(writes==9 && !s_flip_pending && ep_stats.presented_next==2);
-    ep_stats.policy=0; display_fb(10); assert(writes==10 && !s_flip_pending);
-    ep_stats.policy=1; blank=0; display_fb(11);assert(s_flip_pending);
+    s_vsyncs=UINT32_MAX; display_fb(8); assert(writes==7 && !s_flip_pending);
+    display_fb(9); assert(s_flip_pending && !dis); flight_flip_commit(0); assert(writes==7);
+    ++s_vsyncs; flip_now(); assert(writes==8 && !s_flip_pending && ep_stats.presented_next==2);
+    ++s_vsyncs; blank=1; display_fb(10); assert(writes==9 && !s_flip_pending);
+    blank=0; display_fb(11);assert(s_flip_pending);
     gsb_flight_window(1); assert(!s_flip_pending && s_dispfb==11 && !dis);
     /* Vary completion inside and outside blank, interrupt vs blocking
      * retirement, and immediate resubmission. Never lose a target. */
@@ -3605,7 +2999,6 @@ int main(void){
     assert(!shelf_has(5000) && !shelf_has(6000) && shelf_has(10000));    /* (the oldest have gone) */
     disc_shelf(20000,100000);assert(!shelf_has(20000));                  /* (too large: a film) */
     disc_shelf_room(~0u);assert(!shelf_bytes && !shelf_has(10000));
-    ep_mode=EP_POOL;
     disc_shelf(0,2); shelf_keep(0,sec);
     disc_shelf(40,1); shelf_keep(40,sec);
     assert(ep_stats.live[EP_SHELF]==3*RAW_SECTOR);
@@ -3739,7 +3132,7 @@ int main(void){
 #include <math.h>
 typedef unsigned u32;
 enum { HALF_NONE, HALF_UPPER, HALF_LOWER };
-static int g_half, g_land_topology=1, g_map_generation=1, present, held, g_pad_two[2];
+static int g_half, g_map_generation=1, present, held, g_pad_two[2];
 static struct { int who, came, given, special, gone, store, flares, shown, burnt, held, reconnect; } s_two;
 #define seat_turn(...) ((void)0)
 #define mem_r8(x) present
@@ -4037,7 +3430,8 @@ int main(void) {
 }
 """)
 
-        run(cc, tmp, "picture_dma", include + r"""
+        run(cc, tmp, "picture_dma", include + pool_host() + source("runtime/src/gs/gs_clock.h") + r"""
+static uint32_t clock_stamp(void) { return 0; }
 #undef world_reuses
 #undef world_spoilt
 #undef world_reads_image
@@ -4071,7 +3465,7 @@ static int s_stream_finished;
 static inline uint64_t world_place(int n, int pass) { return 0; }      /* (gs_samples.c; no world is kept here) */
 static void dma_channel_send_chain(int ch, qword *p, int n, int flags, int x);
 """ + region(core, "static inline void vif_qword(", "static void gsb_vu_close(void);")
-    + region(core, "int g_packet_queue = 1;", "static void close_tag(").replace("0x10009000)", "&d1[0])").replace("0x10009020)", "&d1[1])").replace("0x10009030)", "&d1[2])") + r"""
+    + (region(core, "#define D1_CHCR", '#include "gs_clock.h"') + region(core, "static int vif1_done(", "static void close_tag(")).replace("0x10009000)", "&d1[0])").replace("0x10009020)", "&d1[1])").replace("0x10009030)", "&d1[2])") + r"""
 static void dma_channel_send_chain(int ch, qword *p, int n, int flags, int x) {
     ++sends;
     last_n = n;
@@ -4095,7 +3489,6 @@ static void emit(unsigned bit){
     ++made;
 }
 int main(void){
-    g_packet_queue=0;                         /* a hand-over waits for the packet before */
     s_n+=8;
     for(int i=0;i<6;i++)emit(1);
     ++s_n;
