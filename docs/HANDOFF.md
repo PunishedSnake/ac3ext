@@ -10,6 +10,8 @@ elsewhere: [figures](RENDER_STUDY.md#the-night-after-one-ground-for-both-picture
 * To compare with every picture on its own: `GROUND_ALONE=1`, and without kept materials `NO_HEADS=1`, for the host's flight
   (`host_gs/flight.c`).
 * The host's flight prepares the map's levels now: EE figures from before are up to a millisecond off.
+* Counts and function order are new (`tools/profile.py`, `tools/tests/code_layout.py`): half the instruction cache misses. They
+  age fast: one day of renderer work had cost a quarter to two thirds of the last order's gain. Last step before a release.
 * Every second far tile model read its wide corners instead of the packed ones (`FarVuTile.packed`): fixed.
 
 ## The evening of 1 January 2027: nobody waits for the GS

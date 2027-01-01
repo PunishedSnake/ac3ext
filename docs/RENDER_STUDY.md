@@ -66,6 +66,10 @@ VU1 pays 0.0 to 0.2 ms for tiles at the edge that only the other camera sees.
 - **What one *packet* for both would still give**: at most 1.8 ms in the dense city, 0.4 in the canyon. It needs the origins
   on VU1, a CALL into the other picture's packets, and materials and palettes that stay where they are for both. Not built:
   the EE has 14 ms to spare in the city now, and the price is a second owner for every texture slot.
+- **The code's order in memory was worth as much again, and none of the figures above hold it.** A day of changes had undone
+  the order of 16:15: misses of the instruction cache a picture, `code_layout.py`'s model, with new counts and a new
+  order: city 19,416 to 9,827 and 16,095 to 9,026, canyon 15,862 to 8,846 and 14,023 to 8,382. At the 40 cycles a miss
+  that the rest of this study reckons with, 1.5 to 2.6 ms a tick. PCSX2 has no such cache: only a console can show it.
 - **Two quads equally deep**, one in either fog band, change places when the band's edge goes between them. The
   tick's own picture now has the edge where the one before had it, so such a flicker stays for two pictures
   instead of one, and comes half as often (seen once: a strip 2 x 14 pixels in the gorge).
