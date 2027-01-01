@@ -1443,7 +1443,7 @@ void far_terrain(u32 position, bool on, s32 near_cut)
                 dst->o[2] = r[2][0] * rx + r[2][1] * ry + r[2][2] * rz;
                 dst->local_mats = m->mat_over;
                 dst->material_mask = m->mat_over ? 0 : m->material_mask;
-                dst->packed = m->packed;
+                dst->packed = m->packed != 0;            /* (a place in the pool, into one bit) */
                 dst->fade = (u8)fade;
                 dst->verts = dst->packed ? (const void *)&s_packed[m->packed] : (const void *)&s_vpool[m->v0];
                 dst->nv = m->nv; dst->radius = (u16)m->radius256 << 8; dst->table = m->table; dst->clip = 0;
