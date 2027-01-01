@@ -1,5 +1,44 @@
 # Handoff: taking over AC3ext development
 
+## Start here, 1 January 2027 (Claude Opus 5.6)
+
+Same branch, [PR #12](https://github.com/PunishedSnake/ac3ext/pull/12). The entry below it, of 31 December,
+still holds but for the four points here.
+
+**1. New Game formats an unformatted card** (`181f9ef`):
+[what was wrong and what runs now](TRANSLATED_LOGIC_AUDIT.md#new-game-card-formatting). Seen in PCSX2 with
+blank cards: both slots, NO, a reboot that loads the pilot. The menu after a mission shares the code
+below the screen and is tested on the host only. No real card yet.
+
+**2. Boot without a log**, in PCSX2, test build of `181f9ef`: a game folder mounted read-only reaches the
+menus, a mission and its first film. A log that can be opened and not written (a link to `/dev/full`)
+reaches the flight. An ordinary folder gets its reports as before. Not tried: a USB stick, a card, a DVD.
+
+**3. PCSX2's hardware renderer** (OpenGL, here on llvmpipe): confirmed. In widescreen the build before the
+fix (`05501ee`) has black menus from the title to the hangar, and only the flight shows. This one shows
+all of them. Also seen in 4:3, and from the title to the briefing at 3x. Not tried: Vulkan, Direct3D.
+
+**4. The comparisons of the city were made of its pause menu.** Every script ends in a press of
+Start at field 5600, when mission 8 is flying already. There are two routes now that fly:
+`--scene city --mission-id 8` and `--scene gorge --mission-id 6`. Look at a picture
+before you trust a comparison. `render_ab.py` also could not pass with stage bit 1024: it looked for a number
+where the report has words.
+
+| 14 fields of each route, scripted build | City, 8 | Canyon, 6 |
+|---|---|---|
+| `eb4b73d` against `6a82df9` with the card's repair, both 8191 and 255 | pictures, VRAM and RAM the same | the same |
+| everything off (0 and 0) against 8191 and 255 | pictures and VRAM the same | the same |
+| Quadwords sent, off to on, reports of fields 6000 and 6600 | -2.3 %, -1.6 % | -0.6 %, -0.5 % |
+| Of these, material tables | -14.8 %, -11.3 % | -10.6 %, -8.4 % |
+| Missed blanks in PCSX2, off to on | 520 to 520, 530 to 535 | 165 to 161, 240 to 229 |
+
+With everything off or on, RAM differs in a few bytes of some fields. The missed blanks are PCSX2's with a
+build that checks itself, and say nothing about a console. They show no gain that one could see.
+What each trial did is in the [ledger](RENDERER_ROADMAP.md#stage-ledger).
+
+**Next**, in this order: the retail console (phase 5), since nothing here can answer for it. Timed mip jobs (AA),
+which scripted builds skip, in a manual log. Then decide about X and AF, below.
+
 ## Start here, 31 December 2026
 
 Continue [PR #12](https://github.com/PunishedSnake/ac3ext/pull/12) on
@@ -8,7 +47,7 @@ Continue [PR #12](https://github.com/PunishedSnake/ac3ext/pull/12) on
 The handoff update changes documentation only. Verify the branch tip
 before editing. Compare against `eb4b73d` for this renderer pass.
 
-**Start with New Game on an unformatted PS2 card.** The player reports
+**Start with New Game on an unformatted PS2 card** (done, see above). The player reports
 that formatting works after a mission but fails during account creation.
 `t1_new_sub` dispatches `0x800D061C` to `t1_n13_format`. Its helper
 `t1_card_format` still calls `unported` and returns failure. The caller
@@ -289,7 +328,7 @@ map-lifetime fixes and new counters. From the repository root with the
 usual harness environment, run
 
 ```sh
-python3 tools/tests/harness/render_ab.py "$ELF" "$ELF" ab-mips --scene start --mission-id 8 --native 159 31 --layers 15 15 --cache 1 1 --sky 1 1 --require-mip-room --fields 6400,6600,6800
+python3 tools/tests/harness/render_ab.py "$ELF" "$ELF" ab-mips --scene city --mission-id 8 --native 159 31 --layers 15 15 --cache 1 1 --sky 1 1 --require-mip-room --fields 6400,6600,6800
 ```
 
 Repeat with a fresh output directory for ID 6 (Ghosts of the Past) and

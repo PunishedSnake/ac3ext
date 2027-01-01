@@ -48,6 +48,8 @@ times. Repeat with Pages and include a mission restart. For timing use
 the same scene and input without dump overhead, then verify on hardware.
 
 AC3_PCSX2 can also point to an extracted AppImage directory with AppRun.
+`--scene city` is for `--mission-id 8` and `--scene gorge` for `--mission-id 6`, fields 5700 to 6900 and 5700 to
+6700. The other scenes are routes of mission 1: in mission 8 their press of Start at field 5600 is the pause menu.
 Use a fresh output directory each time. Use --scene turn for a short check.
 The default runs turn, dive and fire at 4x and a legacy control at 1x.
 The accepted choices are `--distance extended` (4×) and `--distance normal`
@@ -68,7 +70,7 @@ repository root with the environment above and a fresh output directory.
 
 ```sh
 python3 tools/tests/harness/render_ab.py "$ELF" "$ELF" ab-city-y \
-  --scene start --mission-id 8 --fields 6400,6600,6800 \
+  --scene city --mission-id 8 --fields 6100,6400,6600 \
   --pool 15 15 --stages 0 32 --native 31 31 --layers 15 15 \
   --cache 1 1 --sky 1 1 --recovery 0 0 --require-post-reuse
 ```

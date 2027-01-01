@@ -96,6 +96,28 @@ and [the contract](RENDER_CONTRACT.md) when comparing builds.
 | AI | Owner census, pressure and leases govern the AB trial. | Trace acquire, final consumer, release and transition overlap before borrowing across other owners. |
 | AJ | Host profiles rank observed keys. | Train and test on separate routes with matching map, pack and build identities. Keep hints advisory and reject mismatches. |
 
+### What the trials did on two routes, 1 January 2027
+
+`--scene city --mission-id 8` and `--scene gorge --mission-id 6`, aircraft 26, scripted build, PCSX2,
+[all pictures the same](HANDOFF.md#start-here-1-january-2027-claude-opus-56) with everything off. Totals of the last
+report, in flight at field 6600. A zero is a zero on these routes only.
+
+| Stage | City | Canyon |
+|---|---|---|
+| V, AE: empty groups | 0 tiles skipped, the map has no empty group in reach | 361,748 tiles skipped |
+| W: shared edge cells | not asked, no map edge near | not asked |
+| X: near land | 873 views, **all ended by the time limit**, 207 us at most, 61 writes, 0 candidates | not run |
+| AF: horizon | 1,049 views, 1,135 faces, 0 candidates, 213 us at most | not run |
+| Z: puffs | 202,986 quadwords saved on 101,613 puffs | no clouds |
+| AD, AG: trimmed tables | 153,517 quadwords | 47,757 |
+| AB: borrowed tiles | 6 loans, 6 returns, 76 saves, 7 hits, 0 bad | 6, 6, 52, 0 hits, 0 bad |
+| U: first builds | 12 layers ready, 8 votes, 0 pending in flight | 6, 3, 0 |
+| AA: timed jobs | skipped by scripted builds | the same |
+
+**X and AF only measure**, and cost up to 0.4 ms of each view over the city, in every build, the silent
+console build too, where nobody can read the result. That is about 1 % of a picture at 30 FPS. They stay
+on because the owner wants the trials kept. A console build without them would lose nothing.
+
 ### Comparison baseline
 
 The 123127 capture predates this pass and has no embedded commit ID.

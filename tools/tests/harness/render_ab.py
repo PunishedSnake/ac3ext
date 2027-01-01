@@ -14,7 +14,7 @@ HERE = Path(__file__).resolve().parent
 GOLD = HERE.parent / "golden_frames.py"
 SCENES = {"turn": 7300, "dive": 7100, "fire": 7900, "legacy": 6860}
 DEFAULT_SCENES = tuple(SCENES)
-SCENES.update(start=6800, river=6700, mesa=6500)
+SCENES.update(start=6800, river=6700, mesa=6500, city=6300, gorge=6500)
 LEGACY = "texcache terrain_variety mipmaps far_detail".split()
 
 
@@ -76,7 +76,7 @@ def validate(out, field, batch=None, native=None, *, mips=None, sky=0, pool=None
             raise ValueError(f"incomplete stage counters or unsafe post reuse in {out}")
         for bit, label in ((8, "terrain edge: hits"), (16, "land probe: views"), (64, "cloud samples: puffs"),
                            (128, "emotion clock: waits"), (256, "terrain pair: pairs"), (512, "horizon: views"),
-                           (1024, "pool census: peaks"), (2048, "trace sample: frame"), (4096, "tile shadow: loans")):
+                           (1024, "pool census: peaks work/mip/land/disc"), (2048, "trace sample: frame"), (4096, "tile shadow: loans")):
             if stages & bit and not re.search(rf"{label} \d+\b", log):
                 raise ValueError(f"missing {label} counters in {out}")
         if require_post_reuse and stages & 32 and not any(int(r[5]) for r in rows):
