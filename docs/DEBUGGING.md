@@ -110,6 +110,15 @@ buttons, which as a TESTPAD script fly the same fight in PCSX2 for a few hundred
   misses, ms). `--revision REV` for before and after, `--flags="-Os"` to try
   compiler flags. An estimate, for ranking: its header says what it leaves
   out.
+- Which part of the machine a picture waits for: `tools/tests/chain_cost.py
+  RAM.BIN VRAM.BIN`. The EE as above; the DMA chains of the same flight through
+  a VIF1, a VU1 that runs the real programs, and a GS, on one clock. It also
+  names words of VU1's memory written over while a kick or a program still
+  needs them, which PCSX2 cannot show. `--labels`, `--seen`, `--plan`.
+  `--no-ee` takes seconds. [What it found](RENDER_STUDY.md).
+- Whether the DMA controller reads what the EE wrote (PCSX2 has no data cache):
+  `tools/tests/flight_dcache.py RAM.BIN VRAM.BIN`. Run it after any change to
+  what lists read in place.
 - Zone profile: `PROF_NATIVE=1` (`tools/tests/harness/gold.sh` with
   `MODE=prof`; `zones.py` averages the `zones (ms/field)` lines). Its own
   bookkeeping inflates the GPU list walk; use it for comparisons.

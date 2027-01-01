@@ -1,0 +1,217 @@
+# What the renderer waits for, and what could still be taken away
+
+1 January 2027, at a954107. Three questions: which part of EE, DMA, VU1 and GS
+takes longest; what a fresh audit finds; and what the last twenty years of
+rendering work offers this machine. Nothing here is in the game yet, but for one
+line (A1). Nothing has run on a console.
+
+## The answer
+
+- **The ground is the bill, on both sides.** In the dense city it is 12 of the
+  EE's 21.5 ms a tick, and nearly all of VU1's work.
+- **VU1 is the longest link in the dense city**, not the EE: 16.6 ms of work in a
+  chain of 21.3, against 20.2 on the EE. Everywhere else the EE is, by half as
+  much again or twice.
+- **The GS is never the limit**: 2.6 to 5.5 ms of a tick's 33.4 (a lower bound;
+  page breaks and palette loads are not in it). Techniques that save pixels buy
+  nothing here. Techniques that spend pixels to save vertices do.
+- **In the city a third of VU1's work on the world ends in no pixel that is seen.**
+  In canyons it is 5 to 18 %.
+- **EDGE SMOOTHING 4X costs 42 ms in the dense city** and cannot run there. Drawn
+  another way (P2) it would take 27.
+
+SPEED_IDEAS.md said the near and far tiles cost VU1 2.0 ms a picture and that
+nothing waits for it. That was one pass of one picture. There are two pictures a
+tick and two passes each.
+
+## The benchmark
+
+`tools/tests/chain_cost.py` flies on from a RAM dump, writes down every DMA
+chain with its data, and runs it through a VIF1 that unpacks, a VU1 that executes
+our own microprograms instruction by instruction with their stalls, and the GS
+model of `harness/gs_cost.py`, all on one clock. The EE's time up to each chain is
+valgrind's, with the rule of `flight_cost.py` (40 cycles a miss).
+
+ms a tick (two pictures), 24 ticks each, EDGE SMOOTHING 2X:
+
+| Scene | EE | Chain | DMA | VIF1 | VU1 | GS | VU1 work that is seen |
+|---|---|---|---|---|---|---|---|
+| City, 6600 | 20.2 | **21.3** | 1.4 | 0.9 | 16.6 | 4.8 | 65 % |
+| City in a fight, 6000 | **28.3** (1) | 15.3 | 0.9 | 0.7 | 10.9 | 4.8 | 68 % |
+| Canyon, 6180 | **17.2** | 8.5 | 0.5 | 0.3 | 5.8 | 3.2 | 93 % |
+| Gorge, 6600 | **12.6** | 8.1 | 0.4 | 0.3 | 5.7 | 2.9 | 95 % |
+| Explosions, 7300 | **10.6** | 5.9 | 0.3 | 0.2 | 4.1 | 2.6 | 92 % |
+| River, 6700 | **12.4** | 8.2 | 0.4 | 0.3 | 5.8 | 3.8 | 82 % |
+| Mesa, 6500 | **11.9** | 8.3 | 0.4 | 0.2 | 5.5 | 3.9 | 83 % |
+| A hard turn, 6800 | **9.4** | 5.3 | 0.2 | 0.2 | 3.6 | 2.9 | 90 % |
+| A dive into an explosion, 6700 | **14.8** | 10.5 | 0.5 | 0.3 | 5.9 | 5.5 | 88 % |
+
+(1) 3.6 of it are mip levels worked out in a flight's first seconds: a dump begins
+with none.
+
+The chain is not the sum of its parts: DMA and unpacking run beside VU1, and the GS
+draws while VU1 works. It is the time from the list's start to the last pixel.
+VU1 stands still for 4.2 ms of the city's 21.3, mostly while VIF1 unpacks.
+
+With 4X: city 42.4 and 30.5, canyon 16.8, the others 10.6 to 20.2.
+
+### Where the EE's time goes
+
+| ms a tick | City, 6600 | City, 6000 | Canyon, 6180 |
+|---|---|---|---|
+| Ground: which tiles | 6.1 | 4.0 | 2.8 |
+| Ground: their packets | 5.9 | 4.2 | 1.6 |
+| Sprites, HUD, effects | 3.0 | 4.4 | 5.2 |
+| Models | 0.6 | 3.3 | 3.6 |
+| Textures, palettes | 1.5 | 1.8 | 0.9 |
+| Clouds and sky | 1.3 | 0.8 | 0.2 |
+| The game's own step, and the rest | 3.1 | 4.1 | 3.3 |
+| Mip levels (start of a flight) | 0 | 3.6 | 0 |
+| All (40 ticks) | 21.5 | 26.1 | 17.6 |
+
+`vuf_batch`, which writes the tiles' packets, is the longest function of all: 4.1 ms.
+
+### Where VU1's time goes (city, 6600)
+
+| | ms | What it does |
+|---|---|---|
+| Near and far tiles (`vu1_far`) | 12.9 | 23,800 corners at 50 cycles; 12,700 quads looked at, at 77; 7,600 of them written, at 208 |
+| Cliffs | 1.7 | |
+| Far land | 1.2 | |
+| Ground that is cut | 0.8 | |
+
+Of 100 quads that VU1 looks at, 40 are dropped there: 20 lie outside the picture, 21
+face away (some do both).
+
+### On a television's clock
+
+A picture that is done waits for the blank, and the next one's chains wait for it.
+With that in the model the dense city falls **11 pictures behind in 142** at 2X; on
+the console the game answers by leaving the smoothing out for a second or more. The
+cause is not too much work but one wait: `gsb_world_begin` lets the EE begin no world
+before the last pass of the one before is gone (`s_world` exists once). Without that
+wait it is 1 in 142.
+
+### How far to trust it
+
+- VU1's model against PCSX2: 18.0 thousand triangles a picture against 18.8 in a GS
+  dump of the same flight (other buttons, another HUD width). `vu_model_test.py` checks its
+  stalls, its kicks and its watch over memory on a program made for that.
+- Left out: EE and DMA in each other's way on the bus, GS page breaks, CLUT loads.
+  All of them make a PS2 slower. The order of the links would stay; the GS's share
+  could grow by half and still be the smallest.
+- No figure for split screen: a dump does not hold the second player's models.
+
+## What to do, in order
+
+Each row was tried in the model, or measured as far as the last column says.
+
+| # | What | From | Gain a tick | Work | How sure |
+|---|---|---|---|---|---|
+| **P1** | **Two kept worlds.** The EE begins a world while the last one is still being replayed | triple buffering, frames in flight | city: EE waits 9 to 1.5 ms; 11 pictures behind become 1 | small: a second `s_world`, its buffers are there | modelled |
+| **P2** | **Smoothing by kicks, in bands.** The screen in N bands; each band draws only the tiles that reach it, and VU1 gives every finished packet to the GS N times, each with its own offset and buffer | Xbox 360 predicated tiling [1, 2]; multipass kicks [3, 4] | city 2X: chain 21.3 to 16.3. **4X: 42.4 to 27.3.** Canyon 4X 16.8 to 11.7. At 2X also 40 pages of GS memory (320 KB) back | large | modelled with the real packets |
+| **P3** | **One ground for both pictures of a tick.** The list is built once for both cameras; only the camera's constants differ | VR's single-pass stereo [5] | EE: city about 5, canyon 1.7 | large: a tile's origin moves from the EE to VU1 | 89 % of what one picture reads in place the other reads too; the gain is an estimate |
+| **P4** | **`vu1_far` again**: depth, fog and fade once a corner instead of once a quad's corner; its loops overlapped by `vu_loop.py` | meshlets [6]; modulo scheduling | city: VU1 16.6 to 11.5; with P2 chain 12.9 (4X: 22.5) | medium | a program at 0.6 of today's cycles assumed; its operations allow about 0.5 |
+| **P5** | **The 16 nearest big walls hide the city.** A 40 x 30 depth buffer on the EE, tiles asked before their packets are made | Rainbow Six Siege's best occluders [7]; masked occlusion culling [8] | city 6600: 30 % of the triangles gone, 6000: 10 %. EE and VU1 both | medium, some 0.3 ms of EE | tried on the real triangles in groups of eight; canyon 1 %: a thing for cities |
+| **P6** | **Dither that alternates.** Every second picture with the complementary matrix: the eye sees the average | spatiotemporal blue noise [9] | no time. Error of a pixel over two pictures 3.4 to 1.9 of 255 | tiny (one register) | computed; needs eyes on a television, and only worth it at 60 pictures |
+| P7 | VIF1 unpacks while VU1 runs (two halves of its memory) | on the list since 2002 [SPEED_IDEAS 3] | city at most 1.7, canyon 0.5 | medium, fights P4 for memory | upper bound, modelled |
+
+`chain_cost.py --worlds 2` and `--plan N` show P1 and P2 again; P3's share, P4's
+factor and P5's walls were measured in changed copies of the model that were not
+kept.
+
+P1 first: it is small, and P2's figures are only worth having with it. P2 and P4
+together bring 4X into reach in every scene measured. P3 is the one that gives the
+EE back.
+
+**P2 in detail.** EDGE SMOOTHING sends the whole world through VU1 again for every
+sample, and the second run computes the same corners: only `XYOFFSET` differs. A
+packet that VU1 has finished could go to the GS twice. The reason it does not is
+memory: each sample needs its own colour and depth, and there is room for one depth
+buffer. That was the Xbox 360's problem with multisampling in 10 MB, and its answer
+was to draw the picture in bands. Half the screen with two samples is as large as
+the whole screen with one. So: band 1 with sample 1 and 2, average; band 2 with
+both, average. The depth buffer stays as it is; the third buffer W halves.
+
+- Between the kicks goes a packet of five quadwords: `FRAME`, `ZBUF`, `XYOFFSET`,
+  `SCISSOR`. Kicking a packet again with other state is an old PS2 habit for a
+  second texture [3, 4]. For samples in bands we found no trace of it on a PS2,
+  which is not proof that nobody did it.
+- A tile that reaches two bands is transformed twice. In the city that is 31 %
+  more, where today's second pass is 100 %. Clusters sorted by band would bring it down further.
+- The bands end where GS pages end: 256 rows and 224, or three of 128 and one of 96.
+  With that, two halves of a depth buffer are exactly as large as one.
+- The HUD and the post effects are drawn over the average, as today.
+- Two passes that are averaged once lose less than today's running average in
+  16-bit W.
+
+**P3 in detail.** FRAME RATE 60 draws two pictures a tick from two poses that are
+both known when the tick begins. That is a headset's problem: two nearly equal
+views. The view of both together picks the tiles (11 % more than one alone; those
+only one of them needs can hang on its own list, so that VU1 does not pay).
+The margin that settled N3 in SPEED_IDEAS.md is not needed, because nothing has to
+be guessed. What stands in the way: a tile's origin comes out of the EE already
+turned into the camera's axes. VU1 would have to do that, some ten cycles a tile.
+
+## Looked at, and not for us
+
+| Technique | Why not |
+|---|---|
+| Checkerboard rendering [7], variable rate shading, upsampling in time | They save pixels. The GS has 28 ms to spare |
+| Visibility buffer, deferred texturing | The same, and they need shaders |
+| Amortized supersampling [10], TAA | Needs reprojection for every pixel; without it, ghosts. Our cheap relative, one sample a picture in turn, shimmers by half a pixel at 30 Hz |
+| The far field drawn once for both pictures [11] | The relative of N6, which looked wrong on the television. Turning it is exact for far land, but it needs 80 more pages of GS memory |
+| Quads sorted by where they face, as in Assassin's Creed Unity [12] | 2,100 of 12,700 quads in the city, 885 of 3,000 in the canyon would never reach VU1: 0.6 and 0.2 ms. P4 makes dropping them cheaper still |
+| The last picture's depth read back from the GS (two-pass occlusion) | Even with a perfect depth buffer, boxes around today's clusters remove 20 % of VU1's work (city 6600), 4 and 2 %. And the read-back stops the chain |
+| The horizon test of `land_hide.h` also for the cliffs | Tried: not one cliff less in five of six scenes, 0.2 ms in a valley |
+| Frame graph [13] | Good for memory that changes hands. We have two such loans, by hand, and they work |
+| Nanite's clusters | The ground already is clusters with levels; what is missing is P5 |
+
+## The audit
+
+Static analysis of all 390 files (clang's analyzer, GCC's with every warning), the
+address and undefined-behaviour sanitizers on 30 flights of 400 ticks (ten places,
+three settings each), and two checks for what PCSX2 cannot show.
+
+| # | Found | State |
+|---|---|---|
+| A1 | `squeeze_begin` (gs_texcache.c): the squeeze's centre was never set when the HUD is not squeezed, and the leftover word is part of what ends a run of sprites. Wrong pictures: none. Runs could break for nothing | **fixed** |
+| A2 | One `s_world`: the wait above (P1) | open |
+| A3 | `vu1_far` tints near ground and far tiles by the same path; for the far ones, which the GS fogs, the tint is a multiplication by zero: some 30 cycles of a quad's 208 | open, goes with P4 |
+| A4 | SPEED_IDEAS.md N7 called VU1 no limit, from a figure for one pass | corrected |
+| A5 | The sampler of `pcprof.c` still reads the wrong program counter | known, open |
+
+Came out clean:
+
+- **Data cache.** What the EE writes stays in its cache until a line is written
+  back, and a list read in place would find old words. PCSX2 has no such cache.
+  `tools/tests/flight_dcache.py` keeps a second memory with only what was written
+  back: 26 million blocks over nine flights, none stale. With one write-back in
+  seven left out it reports 422 in two seconds of flight.
+- **VU1's memory.** PCSX2 hands a kick over at once; the hardware reads it while the
+  program goes on. `chain_cost.py` looks for words written over too early, by a
+  program or by VIF1: none in any flight. With the waits taken out it finds 1.4
+  million.
+- **Sanitizers.** No access out of bounds, no use after free. Only shifts of
+  negative numbers, which GCC defines.
+- **Analyzers.** Some fifty reports, read one by one: limits that the analyzers could
+  not see. A1 came from the sanitizers, not from them.
+
+Not covered: split screen and the second player's memory, the disc and memory card
+on a console, the IOP's module.
+
+## Sources
+
+1. Microsoft, [Predicated Tiling](https://learn.microsoft.com/en-us/previous-versions/windows/xna/bb464139(v=xnagamestudio.10)), XNA Game Studio
+2. Lee, *Advanced Xbox 360 Graphics Techniques Using Command Buffers and Predicated Tiling*, Gamefest
+3. Beyond3D, [Handing out free advice for everyone making their own PlayStation 2 game engines](https://forum.beyond3d.com/threads/handing-out-free-advice-for-everyone-making-their-own-playstation-2-game-engines.62122)
+4. Beyond3D, [on multipass with VU1](https://forum.beyond3d.com/goto/post?id=1956566)
+5. Unity manual, [Single-pass instanced rendering](https://docs.unity3d.com/2018.3/Documentation/Manual/SinglePassInstancing.html)
+6. Kapoulkine, [Meshlet size tradeoffs](https://zeux.io/2023/01/16/meshlet-size-tradeoffs/), 2023
+7. El Mansouri, [Rendering Rainbow Six Siege](https://archive.org/download/GDC2016Mansouri/GDC2016-Mansouri.pdf), GDC 2016
+8. Hasselgren, Andersson, Akenine-Möller, [Masked Software Occlusion Culling](https://diglib.eg.org/items/34c47f74-1362-489e-9abc-c9f6084d541a/full), HPG 2016
+9. Wolfe et al., [Spatiotemporal Blue Noise Masks](https://research.nvidia.com/publication/2022-07_spatiotemporal-blue-noise-masks), EGSR 2022
+10. Yang et al., [Amortized supersampling](https://hhoppe.com/proj/supersample/), SIGGRAPH Asia 2009
+11. Palandri, Green, [Hybrid Mono Rendering](https://developers.meta.com/horizon/blog/hybrid-mono-rendering-in-ue4-and-unity/), Oculus 2016; Fink et al., IEEE VR 2019
+12. Haar, Aaltonen, [GPU-Driven Rendering Pipelines](https://advances.realtimerendering.com/s2015/aaltonenhaar_siggraph2015_combined_final_footer_220dpi.pdf), SIGGRAPH 2015
+13. O'Donnell, [FrameGraph](https://www.slideshare.net/DICEStudio/framegraph-extensible-rendering-architecture-in-frostbite), GDC 2017

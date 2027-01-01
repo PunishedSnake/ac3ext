@@ -25,6 +25,9 @@ typedef struct { float x, y; uint64_t at[4]; } Vtx;      /* (at: XYZ with its fo
 static Vtx s_q[3];
 static int s_n;
 static double s_worst, s_now;
+static float s_top, s_low;                              /* (chain_cost.c: the rows reached, */
+static int s_row0, s_row1 = 1 << 30;                    /*  those that are drawn, */
+static void (*s_on_triangle)(const Vtx *v, const uint64_t *z, int x0, int y0, int x1, int y1);      /* and who looks at each) */
 static FILE *s_list;
 
 static inline uint64_t rd64(const uint8_t *p) { uint64_t v; memcpy(&v, p, 8); return v; }
@@ -80,16 +83,18 @@ static void draw(void)
     const int c = (s_prim >> 9) & 1, kind = s_prim & 7, textured = (s_prim >> 4) & 1, blended = (s_prim >> 6) & 1;
     const uint64_t sc = s_reg[0x40 + c], frame = s_reg[0x4C + c], off = s_reg[0x18 + c];
     const float ox = (float)(off & 0xFFFF) / 16.0f, oy = (float)((off >> 32) & 0xFFFF) / 16.0f;
-    const int x0 = (int)(sc & 0x7FF), x1 = (int)((sc >> 16) & 0x7FF) + 1, y0 = (int)((sc >> 32) & 0x7FF), y1 = (int)((sc >> 48) & 0x7FF) + 1;
+    const int x0 = (int)(sc & 0x7FF), x1 = (int)((sc >> 16) & 0x7FF) + 1, top0 = (int)((sc >> 32) & 0x7FF), low1 = (int)((sc >> 48) & 0x7FF) + 1;
     const int wide = textured ? 4 : 8;                          /* pixels across a clock, two rows high */
     const unsigned fbw = (unsigned)(frame >> 16) & 63, mask = (unsigned)(frame >> 32), psm = (unsigned)(frame >> 24) & 63;
     const int where = mask == 0xFFFFFFFFu ? 4 : fbw >= 8 && (x1 - x0) >= 300 && !(s_reg[0x4E + c] >> 32 & 1) ? 0
                     : psm == 0 || psm == 1 ? 1 : fbw >= 8 ? 2 : 3;
+    const int y0 = top0 > s_row0 ? top0 : s_row0, y1 = low1 < s_row1 ? low1 : s_row1;
     unsigned pixels = 0, cells = 0;
     Vtx v[3];
     const int n = kind >= 3 && kind <= 5 ? 3 : 2;
     if (s_list) note(n);
     for (int i = 0; i < n; ++i) { v[i].x = s_q[i].x - ox; v[i].y = s_q[i].y - oy; }
+    for (int i = 0; i < n; ++i) { if (v[i].y < s_top) s_top = v[i].y; if (v[i].y > s_low) s_low = v[i].y; }
     if (kind == 1 || kind == 2) {
         const float dx = fabsf(v[1].x - v[0].x), dy = fabsf(v[1].y - v[0].y);
         pixels = cells = (unsigned)(dx > dy ? dx : dy) + 1;     /* (one pixel a clock) */
@@ -132,6 +137,11 @@ static void draw(void)
         }
         if (band >= 0) cells += (unsigned)(br / wide - bl / wide + 1);
         ++s_all.tris; ++s_kind[where].tris;
+        if (s_on_triangle) {
+            uint64_t z[3];
+            for (int i = 0; i < 3; ++i) z[i] = s_q[i].at[0] >> 32 & ((s_prim >> 5 & 1) ? 0xFFFFFFu : 0xFFFFFFFFu);
+            s_on_triangle(v, z, x0, y0, x1, y1);
+        }
     } else { ++s_all.kicks; return; }
     /* a vertex: two clocks, a textured or shaded one four */
     const unsigned corners = kind == 4 || kind == 5 || kind == 2 ? 1 : (unsigned)n;

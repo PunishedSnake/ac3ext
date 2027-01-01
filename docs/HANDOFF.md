@@ -23,7 +23,10 @@ it the values that are built in now.
 
 **Not tested:** a real console, at all. PCSX2 with its hardware renderers, this time. Full missions from start to end.
 
-**Next:** the console, with `make -f Makefile.native CONSOLE=1 RETAIL_LOG=1`. Everything else waits for its figures.
+**Next:** the console, with `make -f Makefile.native CONSOLE=1 RETAIL_LOG=1`. And the owner's choice from
+[RENDER_STUDY.md](RENDER_STUDY.md): every link of the chain timed on ten flights, an audit, and what rendering
+work since the PS3 offers, each idea tried in a model first. In short: VU1 is the longest link in the dense city,
+the EE everywhere else, the GS nowhere. Two new checks for what PCSX2 hides: `chain_cost.py`, `flight_dcache.py`.
 
 The entries below are history. Settings and bits they name may be gone.
 

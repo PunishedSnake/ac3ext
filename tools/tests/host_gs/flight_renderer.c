@@ -15,6 +15,12 @@ void display_present(uint32_t start, uint32_t mode, int off)
     gsb_present(start, mode, off);
 }
 int host_side_packet(const void *at) { return (const char *)at >= (const char *)s_side && (const char *)at < (const char *)s_side + sizeof s_side; }
+/* of a chain that is sent: the packet buffer it lies in, or 255 (a pass's short packet); + 256: a part of the kept world */
+int host_chain_kind(const void *at)
+{
+    for (int i = 0; i < PKTS; ++i) if (at == (const void *)s_pkt_memory[i]) return i | (s_world.state > 0) << 8;
+    return 255;
+}
 void host_vram(const uint16_t *vram)
 {
     vs_put(320, 0, 704, 512, vram + 320, 1024);

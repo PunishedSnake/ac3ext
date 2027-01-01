@@ -767,7 +767,7 @@ def test_render_hosts():
 
 
 def main():
-    for script in ('vu_strip.py', 'vu_depth.py', 'tileset_test.py'):
+    for script in ('vu_strip.py', 'vu_depth.py', 'vu_model_test.py', 'tileset_test.py'):
         proc = subprocess.run([sys.executable, os.path.join(HERE, script)])
         check(script, proc.returncode == 0)
     proc = subprocess.run([sys.executable, '-m', 'unittest', 'discover', '-s', os.path.join(HERE,'harness')])
