@@ -100,12 +100,6 @@ ifeq ($(PROFILE)$(wildcard $(PROFILE_DIR)/made),use$(PROFILE_DIR)/made)
 # while keeping compiler diagnostics on for both game and runtime code.
 EE_CFLAGS += -fbranch-probabilities -fprofile-partial-training -fpeel-loops -Wno-error=coverage-mismatch -Wno-missing-profile
 PROFILE_MADE := $(shell cat $(PROFILE_DIR)/made)
-# This training set produces a negative edge count after the targeting
-# guards changed. Drop only that object's counts until the next training.
-ifneq ($(findstring after 75b44d4,$(PROFILE_MADE)),)
-$(BUILD)/game/logic/targeting.o: Makefile.native
-$(BUILD)/game/logic/targeting.o: private COUNTS = @rm -f $(@:.o=.gcda)
-endif
 # (GCC looks for a source's counts beside its object)
 COUNTS = @cp $(PROFILE_DIR)/$(<:.c=.gcda) $(@:.o=.gcda) 2>/dev/null || rm -f $(@:.o=.gcda)
 endif

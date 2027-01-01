@@ -29,6 +29,17 @@ lines, 2× smoothing, 4× distance, shafts, clouds.
 Where the code lies in the cache moves a figure by up to half a millisecond. Instructions alone, which do not
 have that noise: -5 %, -10 %, -3 % and -3 %. The model knows nothing of waits for VU1, the GS or the DMA.
 
+**On top of that, where the code lies.** The compiler's counts and the order of the functions were of 24 December, and
+both had lost their point. Counted again over eight scripted runs, ordered again. Misses of the EE's instruction
+cache a picture, as the shipped console builds lie in memory (`code_layout.py`):
+
+| | Before | Now | At 40 cycles a miss |
+|---|---:|---:|---:|
+| City, fields 6000 and 6600 | 25,460, 23,896 | 13,218, 13,332 | -1.7, -1.4 ms a picture |
+| Canyon, fields 6180 and 6600 | 18,775, 16,238 | 10,681, 9,395 | -1.1, -0.9 ms a picture |
+
+The two tables are two models. The first takes the code as a PC's compiler lays it, so the gains do not simply add up.
+
 ### Everything else
 
 | | Before | Now |
@@ -39,7 +50,7 @@ have that noise: -5 %, -10 %, -3 % and -3 %. The model knows nothing of waits fo
 | VU1 calls for the ground a tick, city and canyon | 76, 36 | 51, 26 |
 | Draws without smaller levels in the city's first seconds | 399 | 337 |
 | GS, lower bound a field, city | 1.6 to 1.9 ms | the same |
-| Lines of renderer and tests | | 2,300 fewer |
+| Lines of renderer, tests and tools | | 1,900 fewer |
 
 The GS is not what limits the picture at 2×: its lower bound is a tenth of a field.
 
@@ -99,6 +110,7 @@ of near tiles, where a sliver of far ground showed through and now the haze behi
 
 ## Next
 
-1. **The retail console.** Everything above is an estimate until then. `make -f Makefile.native CONSOLE=1 RETAIL_LOG=1`
+1. **The retail console.** Everything above is an estimate until then. After larger changes to the flight's code, count and
+   order again ([BUILDING.md](BUILDING.md#the-profile)): by these estimates it was worth about as much as all stages together. `make -f Makefile.native CONSOLE=1 RETAIL_LOG=1`
    writes the log on a writable device. Read `missed physical vblanks`, `emotion clock` and the flight times.
 2. What the time left is spent on is the owner's choice. At 2× smoothing the GS has room for more than the EE has.

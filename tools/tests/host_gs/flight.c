@@ -155,7 +155,7 @@ int main(int argc, char **argv)
         if (s_words_to) { fclose(s_words_to); s_words_to = NULL; }
     }
     g_flight_mark = 2;
-    { extern u32 g_hide_views, g_hide_walls, g_hide_asked, g_hide_tiles; if (getenv("HIDE")) printf("hide: views %u walls %u asked %u hidden %u\n", g_hide_views, g_hide_walls, g_hide_asked, g_hide_tiles); }
+    { extern u32 g_hide_views __attribute__((weak)), g_hide_walls __attribute__((weak)), g_hide_asked __attribute__((weak)), g_hide_tiles __attribute__((weak)); if (getenv("HIDE") && &g_hide_views) printf("hide: views %u walls %u asked %u hidden %u\n", g_hide_views, g_hide_walls, g_hide_asked, g_hide_tiles); }
     if (passes) { passes_report(warm + count); return s_pass_errors != 0; }
     CALLGRIND_TOGGLE_COLLECT;
     { extern u32 g_smooth_pictures;
