@@ -742,7 +742,7 @@ int main(void) {
             memset(packet,0xEE,sizeof packet);
             unsigned writes = sparse ? vuf_material_delta(original+14,mask) : mask;
             assert(!(writes & ~mask));
-            int n=vuf_pack(packet,original,128,writes);
+            int n=vuf_pack(packet,original+1,original+1+VUF_CONSTS,128,writes);
             int full=14+8*__builtin_popcount(writes)+__builtin_popcount(writes & ~(writes<<1) & ~1u);
             assert(n>=14 && n<=full && full<=142);
             saved+=full-n;

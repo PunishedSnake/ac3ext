@@ -75,7 +75,8 @@ Minutes of PCSX2 become seconds. The dumps hold game data: keep them out of
 the repository.
 
 `tools/tests/host_gs/materials.py` (no dumps needed) draws random batches of
-ground and checks that each material's TEX0 names the page it asked for.
+ground and checks that each material's TEX0 names the page it asked for, and that a
+kept set of materials (`VufHead`) is what the batch would get that is put together anew.
 
 `tools/tests/flight_compare.py REVISION RAM_<field>.BIN...` answers "does
 the flight still draw what it drew?" for any change to the game's code: it

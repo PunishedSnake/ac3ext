@@ -196,7 +196,7 @@ static unsigned vuf_material_delta(const void *src, unsigned live)
 static qword s_vuf_head[1 + VUF_MAT0 + VUF_MATS * VUF_MATQ] __attribute__((aligned(64)));
 
 /* Each skipped slot frees eight qwords and a new UNPACK costs one. */
-static int vuf_pack(qword *b, const qword *head, int prefix, unsigned live)
+static int vuf_pack(qword *b, const qword *consts, const qword *mats, int prefix, unsigned live)
 {
     const int slots = live ? prefix / VUF_MATQ : 0;
     int first = 0;
@@ -204,7 +204,8 @@ static int vuf_pack(qword *b, const qword *head, int prefix, unsigned live)
     int out = 1 + VUF_CONSTS + first * VUF_MATQ;
     if (first) out-=VUF_MATQ-s_vuf_hi[first-1];
     vif_qword(b, VIF_FLUSH, VIF_STCYCL11, VIF_NOP, VIF_UNPACK_V4_32(out - 1, 0));
-    memcpy(b + 1, head + 1, (out - 1) * sizeof *b);
+    memcpy(b + 1, consts, VUF_CONSTS * sizeof *b);
+    memcpy(b + 1 + VUF_CONSTS, mats, (out - 1 - VUF_CONSTS) * sizeof *b);
     while (first < slots) {
         while (first < slots && !(live & (1u << first))) ++first;
         if (first == slots) break;
@@ -215,7 +216,7 @@ static int vuf_pack(qword *b, const qword *head, int prefix, unsigned live)
         const int addr = VUF_MAT0 + first * VUF_MATQ + skip;
         const int n = (end - first) * VUF_MATQ - skip - tail;
         vif_qword(b + out++, VIF_NOP, VIF_NOP, VIF_NOP, VIF_UNPACK_V4_32(n, addr));
-        memcpy(b + out, head + 1 + addr, n * sizeof *b);
+        memcpy(b + out, mats + addr - VUF_MAT0, n * sizeof *b);
         out += n;
         first = end;
     }
@@ -265,6 +266,106 @@ static int vuf_keep_at(uint32_t key)
     return h;
 }
 
+/* ---- a batch's materials, kept whole ----
+ * 51 batches a tick in a city, and each put its materials together anew: page,
+ * slot, levels, eight quadwords for each. In flight hardly anything that they
+ * come from moves (s_page_epoch: less than once in two pictures), so the
+ * quadwords of a set are kept until it does, over any number of pictures. What
+ * is looked up each time is the palette, which goes by its colours.
+ *
+ * A picture's first use says what a first look-up says: the slots and levels
+ * are of this picture (the smoothing's passes and whoever needs a slot go by
+ * that), and a layer whose palette or levels moved on gives the set up. Kept is
+ * only what has all its levels: the others ask again. */
+#define VUF_HEADS 64
+typedef struct {
+    uint32_t epoch, frame;                              /* (s_page_epoch it holds under, 0: none; the last picture's) */
+    uint32_t key[VUF_MATS];
+    float h;
+    int sfy;
+    uint64_t base, pins, tex0[VUF_MATS];                /* (tex0: without the palette) */
+    uint64_t mip, tex1, alpha;                          /* compact: once for all */
+    uint16_t live;
+    uint8_t op[VUF_MATS], nm, tables, fog, compact;
+    struct { uint16_t cx, cy, slot, page, img[3], layer; uint32_t ver, made; } of[VUF_MATS];
+    qword e[VUF_MATS * VUF_MATQ] __attribute__((aligned(64)));
+} VufHead;
+static VufHead s_vuf_heads[VUF_HEADS];
+uint32_t g_vuf_heads_kept, g_vuf_heads_made;            /* (cumulative) */
+int g_vuf_heads_off;                                    /* tests */
+
+static int vuf_head_is(const VufHead *k, const uint32_t *key, const uint8_t *op, unsigned live, int nm, unsigned tables, unsigned fog, float h)
+{
+    if (k->epoch != s_page_epoch + 1 || k->live != live || k->nm != nm || k->tables != tables || k->fog != fog ||
+        k->h != h || k->sfy != s_sfy || k->base != s_tex1_base) return 0;
+    for (unsigned m = 0; live; ++m, live >>= 1)
+        if (live & 1u && (k->key[m] != key[m] || k->op[m] != op[m])) return 0;
+    return 1;
+}
+/* the set's place, and whether it is there */
+static VufHead *vuf_head_at(const uint32_t *key, const uint8_t *op, unsigned live, int nm, unsigned tables, unsigned fog, float h, int *there)
+{
+    const uint32_t first = key[nm - 1];
+    const unsigned at = ((first ^ first >> 16 ^ live * 2654435761u >> 20) * 5u + tables * 2u + fog) & (VUF_HEADS - 1);
+    VufHead *const a = &s_vuf_heads[at], *const b = &s_vuf_heads[at ^ 1];
+    if (vuf_head_is(a, key, op, live, nm, tables, fog, h)) { *there = 1; return a; }
+    if (vuf_head_is(b, key, op, live, nm, tables, fog, h)) { *there = 1; return b; }
+    *there = 0;
+    return a->epoch != s_page_epoch + 1 || s_img_frame - a->frame >= s_img_frame - b->frame ? a : b;
+}
+/* a picture's first use of it: 0, it is not good any more */
+static int vuf_head_touch(VufHead *k)
+{
+    for (unsigned m = 0, left = k->live; left; ++m, left >>= 1)
+        if (left & 1u) {
+            MipLayer *const l = &s_mpl[k->of[m].layer];
+            if (mpl_version(l) != k->of[m].ver || l->lv_ver != k->of[m].made) { k->epoch = 0; return 0; }
+        }
+    k->frame = s_img_frame;
+    for (unsigned m = 0, left = k->live; left; ++m, left >>= 1) {
+        if (!(left & 1u)) continue;
+        s_slots[k->of[m].slot].used = ++s_use_clock;
+        residency_touch(k->of[m].page, 0);
+        const uint32_t used = ++s_use_clock;
+        s_slots[s_imgc[k->of[m].img[0]].off / TEXC_SLOT_BLKS].used = used;
+        for (int l = 0; l < 3; ++l) { s_imgc[k->of[m].img[l]].used = used; s_imgc[k->of[m].img[l]].frame = s_img_frame; }
+    }
+    return 1;
+}
+
+/* ... and a set that was put together goes there, if it is one that lasts */
+static void vuf_head_keep(VufHead *k, const uint32_t *key, const uint8_t *op, unsigned live, int nm, unsigned tables, const FarVuFrame *f,
+                          const RasterState *pages, const uint64_t *tex0, const uint64_t *mip, int compact,
+                          uint64_t all_mip, uint64_t all_tex1, uint64_t all_alpha, const qword *mats)
+{
+    k->epoch = 0;
+    k->pins = 0;
+    for (int m = 0; m < nm; ++m) {
+        if (!(live & (1u << m))) continue;
+        const RasterState *r = &pages[m];
+        if (r->tp_depth || !mip[m]) return;
+        const int li = mpl_find((uint32_t)((r->tp_x >> 6) | (r->tp_y >> 8) << 4), (uint32_t)(r->clut_y << 6 | r->clut_x >> 4));
+        if (li < 0) return;
+        MipLayer *const l = &s_mpl[li];
+        k->of[m].layer = (uint16_t)li; k->of[m].ver = mpl_version(l); k->of[m].made = l->lv_ver;
+        if (l->lv_ver != (page_version(r->tp_x, r->tp_y, 0) ^ k->of[m].ver)) return;    /* (the new colours' levels are on their way) */
+        k->of[m].cx = (uint16_t)r->clut_x; k->of[m].cy = (uint16_t)r->clut_y;
+        k->of[m].slot = (uint16_t)(((int)(tex0[m] & 0x3FFF) - TEXC_BLOCK0) / TEXC_SLOT_BLKS);
+        k->of[m].page = (uint16_t)page_key(r->tp_x, r->tp_y, 0);
+        for (int i = 0; i < 3; ++i) k->of[m].img[i] = (uint16_t)imgc_id((int)(mip[m] >> 20 * i & 0x3FFF) - TEXC_BLOCK0);
+        k->pins |= 1ull << k->of[m].slot | 1ull << s_imgc[k->of[m].img[0]].off / TEXC_SLOT_BLKS;
+        k->key[m] = key[m]; k->op[m] = op[m];
+        k->tex0[m] = tex0[m] & ~(0x3FFFull << 37);
+        memcpy(&k->e[VUF_MATQ * m], &mats[VUF_MATQ * m], VUF_MATQ * sizeof *mats);
+    }
+    k->live = (uint16_t)live; k->nm = (uint8_t)nm; k->tables = (uint8_t)tables; k->fog = (uint8_t)f->fog; k->compact = (uint8_t)compact;
+    k->h = f->h; k->sfy = s_sfy; k->base = s_tex1_base;
+    k->mip = all_mip; k->tex1 = all_tex1; k->alpha = all_alpha;
+    k->frame = s_img_frame;
+    k->epoch = s_page_epoch + 1;
+    ++g_vuf_heads_made;
+}
+
 static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, int n, const VufRun *run)
 {
     VufRun own_run = { 0 };
@@ -287,8 +388,13 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
     uint64_t texclut[VUF_MATS], tex0[VUF_MATS], alpha[VUF_MATS], zbuf[VUF_MATS], prim[VUF_MATS], mip[VUF_MATS], tex1[VUF_MATS];
     RasterState pages[VUF_MATS];
     unsigned own = 0;
+    const unsigned family = run->tables == 3 ? 2 : run->tables;
+    int there = 0;
+    VufHead *const head = !s_rep_slots && g_gs_mipmaps && !g_vuf_heads_off ? vuf_head_at(key, op, live, nm, family, f->fog, f->h, &there) : NULL;
+    if (there && head->frame != s_img_frame) there = vuf_head_touch(head);
     for (int m = 0; m < nm; ++m) {
         if (!(live & (1u << m))) continue;
+        if (there && live & ((1u << m) - 1u)) break;       /* (only the first's is asked for) */
         /* Only the four page fields and two CLUT coordinates are consumed. */
         if (tile_page_named(key[m])) {             /* a page of our own maps (gs_tile_pages.c) */
             own |= 1u << m;
@@ -329,6 +435,19 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
         k_base = (int)(-log2f(32.0f * f->h * ((float)s_sfy / 65536.0f)) * 16.0f);
     }
     s_rep_batch = s_rep_clock + 1;   /* (gs_texrep.c: 2x pages used from here on stay) */
+    if (there) {
+        ++g_vuf_heads_kept;
+        pinned_slots |= head->pins;
+        for (int m = 0; m < nm; ++m) {
+            if (!(live & (1u << m))) continue;
+            uint64_t from;
+            const int cbp = clut_ref(head->of[m].cx, head->of[m].cy, 16, &from);
+            qword *const e = &head->e[VUF_MATQ * m];
+            e[1].lo = from;
+            e[2].lo = head->tex0[m] | (uint64_t)cbp << 37;
+        }
+        goto materials_known;
+    }
     const int keeps = !s_rep_slots;
     unsigned known = 0;
     uint8_t at[VUF_MATS] = { 0 };
@@ -475,6 +594,7 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
         zbuf[m] = GS_SET_ZBUF(ZBUF_FBP, Z_PSM, (layer_zmode(1, semi) != 1));
         prim[m] = GS_SET_PRIM(4, 1, 1, 0, semi, 0, 0, 1, 0);   /* strip, gouraud, ST and Q, context 2 */
     }
+materials_known:
     /* GROUND DETAIL on the near ground (gs_detail.c): context 1, and the
      * detail strip's tag and k for vu1_far.vsm (600, 601) */
     s_vuf_dblk = s_vuf_near && !s_vuf_plain ? detail_block() : -1;
@@ -497,12 +617,14 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
     if (s_vuf_blend) tables = 2;
     /* A single opaque family can share the depth, blend and mip state.
      * Keep TEXCLUT + TEX0 paired even when their addresses repeat (CLD). */
-    const int lead = vuf_shared(live, tables, op, mip, tex1);
-    const int compact = lead >= 0;
+    const int lead = there ? -1 : vuf_shared(live, tables, op, mip, tex1);
+    const int compact = there ? head->compact : lead >= 0;
+    uint64_t all_mip = there ? head->mip : 0, all_tex1 = there ? head->tex1 : 0, all_alpha = there ? head->alpha : 0;
+    if (lead >= 0) { all_mip = mip[lead]; all_tex1 = tex1[lead]; all_alpha = tables == 2 ? GS_SET_ALPHA(0, 1, 0, 1, 0) : alpha[lead]; }
     if (compact) {
-        set_reg(GS_REG_MIPTBP1_2, mip[lead], &s_miptbp);
-        set_reg(GS_REG_TEX1_2, tex1[lead], &s_tex1_2);
-        set_reg(GS_REG_ALPHA_2, tables == 2 ? GS_SET_ALPHA(0, 1, 0, 1, 0) : alpha[lead], &s_alpha);
+        set_reg(GS_REG_MIPTBP1_2, all_mip, &s_miptbp);
+        set_reg(GS_REG_TEX1_2, all_tex1, &s_tex1_2);
+        set_reg(GS_REG_ALPHA_2, all_alpha, &s_alpha);
         /* z_apply(1) already enabled writes for every opaque material. */
     }
     close_direct();
@@ -549,7 +671,7 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
     if (near_grid) c[10][2] = 16384.0f + ((float)rs->off_y - 2048.0f) * 16.0f * sy;
     c[11][0] = 128.0f; c[11][1] = 1.0f / 256.0f; c[11][2] = (s_vuf_near ? Z_C : Z_C / Z_FAR_F) * zk; c[11][3] = Z_GROUND * zk;
     b[1 + 12].lo = GIF_TAG(0, 1, 0, 0, 0, 0); b[1 + 12].hi = 0;   /* EOP */
-    for (int m = 0; m < nm; m++) {
+    for (int m = 0; m < nm && !there; m++) {
         qword *e = &b[1 + VUF_MAT0 + VUF_MATQ * m];
         if (!(live & (1u << m))) {
             continue;
@@ -571,13 +693,15 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
         e[7].lo = GIF_TAG(4, 0, 1, pr & 0x7FF, 0, 3); e[7].hi = f->fog ? 0x412 : 0x512;   /* ST, RGBAQ, XYZ2 (fog: XYZF2) */
     }
     const int materials = head_qw - VUF_CONSTS;
-    const unsigned changed = vuf_material_delta(&b[1 + VUF_MAT0], live);
+    if (!there && head && !own) vuf_head_keep(head, key, op, live, nm, family, f, pages, tex0, mip, compact, all_mip, all_tex1, all_alpha, &b[1 + VUF_MAT0]);
+    const qword *const mats = there ? head->e : &b[1 + VUF_MAT0];
+    const unsigned changed = vuf_material_delta(mats, live);
     {
         ++ep_stats.material_runs;
         ep_stats.material_slots+=__builtin_popcount(live);
         ep_stats.material_dirty+=__builtin_popcount(live & changed);
     }
-    const int packet = vuf_pack(&s_pkt[s_cur][s_n], b, materials, changed);
+    const int packet = vuf_pack(&s_pkt[s_cur][s_n], &b[1], mats, materials, changed);
 #ifdef AC3_NATIVE_PS2
     {
         const unsigned starts=changed & ~(changed<<1) & ~1u;

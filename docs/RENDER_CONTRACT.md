@@ -303,6 +303,16 @@ few places a key; a second lookup of the same batch may take the first one's.
 A wall had its neighbour's texture for a picture that way
 (`tools/tests/host_gs/materials.py`).
 
+**Sets of materials that are kept (`VufHead`, gs_vu1_far.c).** The finished quadwords of
+a batch's materials stand over any number of pictures, as long as `s_page_epoch` does. So
+whoever moves, replaces or gives away something in the texture area counts that epoch up
+(all of today's do); whoever adds something a material depends on puts it in the key
+(`vuf_head_is`). Palettes are asked for at every use. A picture's first use of a set says
+what a look-up would have said: its slots, pages and levels are of this picture
+(`vuf_head_touch`). EDGE SMOOTHING's replay and the choice of a victim go by that. Only
+sets with all their levels are kept, or one that was made too early would stay blurred
+or sharp. `materials.py` draws every kept set a second time without them and compares.
+
 **What the GS can be given.** A vertex register holds 4096 texels with the
 window's offset (2048) in the middle, and what goes past its end comes in at
 the other side: a line to a point 600 texels left of the screen ended on the
