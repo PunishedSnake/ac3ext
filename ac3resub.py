@@ -70,9 +70,9 @@ BRANCH = 'main'
 PS2DEV_TAG = os.environ.get('AC3RESUB_PS2DEV_TAG', 'latest')
 PS2DEV_DIGESTS = {
     'ps2dev-macos-15-intel.tar.gz': 'a0e94946478bcef3ec1b5d18a8e10f67aafcc76c43478f2e8836f6b933128edb',
-    'ps2dev-macos-latest.tar.gz': '322c22bd0a8d5921cec179ae295c5f93b8df0032ac0dfca527c77824e1d03e86',
-    'ps2dev-ubuntu-24.04-arm.tar.gz': '0cb6346cb0ad8a4411060b9153d5a779ae2c8fbe804ff98408086a7deadf0e76',
-    'ps2dev-ubuntu-latest.tar.gz': '291d0876379c54387214532c376e3d612ec48be799717740cf56425af5df9dfa',
+    'ps2dev-macos-latest.tar.gz': 'd654bf052b31653302efc264606fb1a97157dccfa4890b6db8496ade7c86dad0',
+    'ps2dev-ubuntu-24.04-arm.tar.gz': '8b6671bb06b807a4e009c504b813801adc0550af3de0e22a8407e8511400ff43',
+    'ps2dev-ubuntu-latest.tar.gz': 'd1fdbc8a48a20492893918b3b2403975ba7eb6be61b277bf47250eac7a8068dd',
     'ps2dev-windows-latest.tar.gz': '0340d272ce5e6f9d41a038bffa63dc4b916278999c98144b62196b80d14087ff',
 }
 PY_PACKAGES = ['numpy', 'imageio-ffmpeg']
