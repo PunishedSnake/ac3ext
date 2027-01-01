@@ -21,13 +21,13 @@ lines, 2× smoothing, 4× distance, shafts, clouds.
 
 | | Before | Now | | Time left, before and now |
 |---|---:|---:|---:|---:|
-| City (mission 8), field 6000 | 24.1 ms | 22.0 ms | -9 % | 9.3, **11.4 ms** |
-| City, field 6600 | 29.8 ms | 25.4 ms | -15 % | 3.6, **8.0 ms** |
-| Canyon (mission 6), field 6180 | 18.9 ms | 17.5 ms | -7 % | 14.5, **15.9 ms** |
-| Canyon, field 6600 | 14.6 ms | 13.4 ms | -8 % | 18.9, **20.0 ms** |
+| City (mission 8), field 6000 | 23.7 ms | 21.6 ms | -9 % | 9.7, **11.8 ms** |
+| City, field 6600 | 29.5 ms | 25.3 ms | -14 % | 3.9, **8.1 ms** |
+| Canyon (mission 6), field 6180 | 18.4 ms | 17.2 ms | -7 % | 15.0, **16.2 ms** |
+| Canyon, field 6600 | 14.3 ms | 13.4 ms | -6 % | 19.1, **20.0 ms** |
 
-Where the code lies in the cache moves a figure by up to half a millisecond. Instructions alone, which do not
-have that noise: -5 %, -10 %, -3 % and -3 %. The model knows nothing of waits for VU1, the GS or the DMA.
+Averages of eight orders in which the program can be linked (`--orders 8`): where code and tables lie in the caches
+moves a single figure by up to 0.7 ms either way. The model knows nothing of waits for VU1, the GS or the DMA.
 
 **On top of that, where the code lies.** The compiler's counts and the order of the functions were of 24 December, and
 both had lost their point. Counted again over eight scripted runs, ordered again. Misses of the EE's instruction
@@ -57,7 +57,9 @@ The GS is not what limits the picture at 2×: its lower bound is a tenth of a fi
 ### The pictures
 
 Seven scenes of the harness, 33 fields each side, in PCSX2: canyon, river, mesa, turn, dive and fire are **the
-same in every pixel, all of VRAM and RAM**. The city differs in 0.07 % of its pixels, all but a handful by one step of
+same in every pixel and all of VRAM**. So is the game's memory but for two places that follow how the disc and the sound
+chip keep up with a build: the frame counter of the radio portrait's film (`800C57E0`, one frame apart) and the sound
+driver's table of voices (`800C5830`). One build run twice is the same to the last byte. The city differs in 0.07 % of its pixels, all but a handful by one step of
 31. GS dumps say why (`gs_cost.py --prims`): both builds draw the same primitives, but opaque tiles that share a
 VU1 call with fading ones go through the blend, whose full weight is 127/128. Giving them calls of their own is exact
 and costs 0.5 to 0.8 ms a tick there, so they share. What is left are single pixels where tiles of two tables meet,

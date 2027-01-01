@@ -28,6 +28,7 @@ data and stay out of the repository. Needs gcc and valgrind on x86-64 Linux
 and the PS2SDK's gs_*.h ($PS2SDK)."""
 import argparse
 import os
+import random
 import re
 import shutil
 import subprocess
@@ -104,9 +105,22 @@ def build(src, out):
 
     with ThreadPoolExecutor(os.cpu_count()) as pool:
         objects = list(pool.map(one, jobs))
-    exe = out / "flight"
+    return link(objects, out / "flight")
+
+
+def link(objects, exe):
     subprocess.run(["gcc", "-no-pie", "-Wl,--gc-sections", *[f for f in FLAGS if f.startswith("-fsanitize")], "-o", str(exe), *objects, "-lm"], check=True)
     return exe
+
+
+def other_orders(out, count):
+    """The same program linked in other orders. Where code and tables lie in the caches
+    moves a figure by up to a millisecond: an average over some says what the code is worth."""
+    objects, made = sorted(str(p) for p in out.glob("*.o")), []
+    for seed in range(1, count):
+        random.Random(seed).shuffle(objects)
+        made.append(link(objects, out / f"flight{seed}"))
+    return made
 
 
 def table(graph, pictures, miss, top):
@@ -130,6 +144,8 @@ def table(graph, pictures, miss, top):
         for i in range(4):
             row[i] += v[i]
     ms = lambda v: (v[0] + miss * sum(v[1:])) / CLOCK
+    if top < 0:
+        return ms(total)
     print(f"a tick: {ms(total):.2f} ms: {total[0] / 1e3:.0f}k instructions {total[0] / CLOCK:.2f} ms, "
           f"misses {miss * sum(total[1:]) / CLOCK:.2f} ms (code {total[1]:.0f}, reads {total[2]:.0f}, writes {total[3]:.0f})")
     if top:
@@ -177,6 +193,7 @@ if __name__ == "__main__":
     p.add_argument("--warm", type=int, default=200, help="pictures flown before the count (the caches and pages of a flight fill; default 200)")
     p.add_argument("--miss", type=float, default=40)
     p.add_argument("--top", type=int, default=45)
+    p.add_argument("--orders", type=int, default=1, help="link the program in this many orders and give the average, without the functions")
     p.add_argument("--lines", action="append", default=[], metavar="FILE", help="also the source lines of this file that cost the most")
     p.add_argument("--flags", default="", help='extra compiler flags, to try them: --flags="-Os"')
     p.add_argument("--set", action="append", default=[], metavar="KEY=VALUE", help="a setting (AC3EXT.CFG)")
@@ -193,6 +210,7 @@ if __name__ == "__main__":
         (tmp / "out").mkdir()
         tree(a.revision, tmp / "src")
         exe = build(tmp / "src", tmp / "out")
+        others = other_orders(tmp / "out", a.orders)
         settings = {**SETTINGS, **dict(s.split("=", 1) for s in a.set)}
         (tmp / "cfg").write_text("".join(f"{k}={v}\n" for k, v in settings.items()))
         for ram, vram in zip(a.dumps[::2], a.dumps[1::2]):
@@ -209,13 +227,22 @@ if __name__ == "__main__":
                 if run.returncode:
                     print(f"  the flight stopped: {run.returncode}")
                 continue
-            run = ["valgrind", "--tool=callgrind", "--cache-sim=yes", "--I1=16384,2,64", "--D1=8192,2,64", "--LL=262144,8,64",
-                   f"--callgrind-out-file={tmp}/graph", str(exe), str(ram.resolve()), str(vram.resolve()), str(a.warm), str(a.pictures)]
-            # (fixed addresses: the program maps the PS2's register areas itself)
-            done = subprocess.run(["setarch", "-R", *run], env=dict(os.environ, CFG=str(tmp / "cfg")), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
-            print(done.stdout, end="")
-            if done.returncode:
-                sys.exit(f"the flight stopped: {done.returncode}")
-            table(tmp / "graph", a.pictures, a.miss, a.top)
+            def fly(program):
+                graph = tmp / f"graph_{program.name}"
+                run = ["valgrind", "--tool=callgrind", "--cache-sim=yes", "--I1=16384,2,64", "--D1=8192,2,64", "--LL=262144,8,64",
+                       f"--callgrind-out-file={graph}", str(program), str(ram.resolve()), str(vram.resolve()), str(a.warm), str(a.pictures)]
+                # (fixed addresses: the program maps the PS2's register areas itself)
+                done = subprocess.run(["setarch", "-R", *run], env=dict(os.environ, CFG=str(tmp / "cfg")), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+                if done.returncode:
+                    sys.exit(f"the flight stopped: {done.returncode}")
+                return graph, done.stdout
+            if a.orders > 1:
+                with ThreadPoolExecutor(os.cpu_count()) as pool:
+                    each = [table(graph, a.pictures, a.miss, -1) for graph, _ in pool.map(fly, [exe, *others])]
+                print(f"a tick: {sum(each) / len(each):.2f} ms on average of {len(each)} orders, {min(each):.2f} to {max(each):.2f}", flush=True)
+                continue
+            graph, said = fly(exe)
+            print(said, end="")
+            table(graph, a.pictures, a.miss, a.top)
             if a.lines:
-                lines(tmp / "graph", a.pictures, a.miss, a.lines, a.top)
+                lines(graph, a.pictures, a.miss, a.lines, a.top)
