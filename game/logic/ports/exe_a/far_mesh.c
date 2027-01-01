@@ -1088,7 +1088,9 @@ static inline u64 fl_bits(const u64 *w, u32 at, u32 n)
 /* the view's four sides, widened as the rows' are: a point is outside past
  * n . p = 0; reach: what half a tile adds to it */
 typedef struct { float n[4][3], reach[4], fwd[3]; } FlSides;
-typedef struct { u32 buf, li; int along_z, in_place; s32 rA, rB, step; float ab, col, ry; s32 cam_x, cam_z; const FlSides *sides; float from; } FlRows;   /* from: tiles nearer than this are the next ring's in */
+/* the tick's other camera: what it is off from this one (added to a place seen from here), and its sides */
+typedef struct { FlSides sides; float off[3]; } FlOther;
+typedef struct { u32 buf, li; int along_z, in_place; s32 rA, rB, step; float ab, col, ry; s32 cam_x, cam_z; const FlSides *sides; const FlOther *other; float from; } FlRows;   /* from: tiles nearer than this are the next ring's in */
 static int fl_strip(const FlRows *w, s32 start, u32 ncol)
 {
     if (s_fl_ns >= FL_MAX_STRIPS) return 0;
@@ -1329,6 +1331,12 @@ static inline int fl_outside(const FlSides *s, const FmModel *m, float ox, float
         if (s->n[i][0] * ox + s->n[i][1] * (ry + mid) + s->n[i][2] * oz > s->reach[i] + fabsf(s->n[i][1]) * half) return 1;
     return 0;
 }
+/* 1: to be drawn, 0: outside, -1: the next ring's in */
+static inline int fl_seen(const FlSides *s, const FmModel *m, float ox, float ry, float oz, float from)
+{
+    if (s->fwd[0] * ox + s->fwd[1] * ry + s->fwd[2] * oz < from) return -1;
+    return !fl_outside(s, m, ox, ry, oz);
+}
 u32 g_land_nodata;    /* (cumulative: cells whose faces could not be baked) */
 u32 g_land_outside;   /* (cumulative: tiles of patched cells left out so) */
 #define FL_PATCH_STRIPS (FL_MAX_STRIPS / 2)
@@ -1372,8 +1380,12 @@ static int fl_tiles(const FlRows *w, s32 b, int dir)
         if (!id || m->state != 1) continue;
         const s32 at[3] = { (x - 128) * FM_TILE + FM_TILE / 2 - w->cam_x, (s32)w->ry, (z - 128) * FM_TILE + FM_TILE / 2 - w->cam_z };
         const float ox = (float)at[0], oz = (float)at[2];
-        if (w->sides->fwd[0] * ox + w->sides->fwd[1] * w->ry + w->sides->fwd[2] * oz < w->from) continue;
-        if (fl_outside(w->sides, m, ox, w->ry, oz)) { ++g_land_outside; continue; }
+        int seen = fl_seen(w->sides, m, ox, w->ry, oz, w->from);
+        if (seen <= 0 && w->other) {
+            const float *const off = w->other->off;
+            seen = AC3_MAX(seen, fl_seen(&w->other->sides, m, ox + off[0], w->ry + off[1], oz + off[2], w->from));
+        }
+        if (seen <= 0) { g_land_outside += seen == 0; continue; }
         if (!m->cliff) {                             /* its four corners are the grid's */
             if (quads >= room) { ++g_land_budget; return 0; }
             FlQuad *q = &to->quad[made];
@@ -1395,7 +1407,9 @@ static int fl_tiles(const FlRows *w, s32 b, int dir)
         FarPatchRun *open = NULL;                    /* the run the face before ended */
         for (u32 q = 0; q < e[1]; ++q, ++f) {
             const float facing = f->n[0] * ox + f->n[1] * w->ry + f->n[2] * oz + f->d;
-            if (facing <= 0.0f) { ++g_land_culled; open = NULL; continue; }
+            if (facing <= 0.0f && (!w->other || facing + f->n[0] * w->other->off[0] + f->n[1] * w->other->off[1] + f->n[2] * w->other->off[2] <= 0.0f)) {
+                ++g_land_culled; open = NULL; continue;
+            }
             if (quads >= room) { ++g_land_budget; return 0; }
             ++quads;
             if (open) { open->n += 4; continue; }
@@ -1802,15 +1816,134 @@ static int land_axis(float dx, float dz)
     return view[g_half].along_z;
 }
 
-/* Builds and hands over this frame's mesh. inner: where it starts (view
- * depth, under the detailed tiles' fade); outer: where it ends. */
-void far_mesh(u32 ot_entry, u32 buf, const float r[3][3], s32 cam_x, s32 cam_y, s32 cam_z, s32 lift,
-              float h, float ofx, float ofy, float squeeze, float dqa, float dqb, float fog_k, const s32 fc[3],
-              float inner, float outer, float tan_x, float tan_y)
+/* ---- what the rows are asked against, of one camera ---- */
+typedef struct { const float (*r)[3]; float ry; s32 cam_x, cam_z; FmPlane front, back, side[4]; FlSides sides; } LandEye;
+static void land_eye(LandEye *e, const FarEyeAt *at, s32 lift, int along_z, float tan_x, float tan_y)
 {
-    const u32 t0 = fm_cycles();
+    const float (*r)[3] = e->r = at->r;
+    e->ry = (float)(lift - at->y); e->cam_x = at->x; e->cam_z = at->z;
+    /* Reuse plane slopes and reciprocals for every row and ring. */
+    const int baxis = along_z ? 0 : 2, aaxis = 2 - baxis;
+    const float kd = r[2][baxis];
+    e->front = fm_plane(kd, 0, 0); e->back = fm_plane(-kd, 0, 0);
+    for (int j = 0; j < 4; ++j) {
+        const int axis = j >> 1;
+        const float sign = (j & 1) ? -1.0f : 1.0f, slope = axis ? tan_y : tan_x;
+        e->side[j] = fm_plane(sign * r[axis][baxis] - slope * kd,
+                              sign * r[axis][aaxis] - slope * r[2][aaxis],
+                              sign * r[axis][1] - slope * r[2][1]);
+        for (int k = 0; k < 3; ++k) e->sides.n[j][k] = sign * r[axis][k] - slope * r[2][k];
+        e->sides.reach[j] = (float)(FM_TILE / 2) * (fabsf(e->sides.n[j][0]) + fabsf(e->sides.n[j][2])) + 16.0f;
+    }
+    for (int k = 0; k < 3; ++k) e->sides.fwd[k] = r[2][k];
+}
+typedef struct { int land, along_z; s32 n; float cell, inv_cell, lo_d, hi_d, tan_x, tan_y; } LandRing;
+/* The columns of the row whose middle is at a (a place in the world, along the
+ * other axis) whose cell centre is in [lo_d, hi_d) and in view: depth and the view's
+ * sides are linear along the row (as far_terrain.c's runs). 0: none. *c_d: the row's depth */
+static int land_row(const LandEye *e, const LandRing *q, const float pad[4], float a, float *depth, s32 *b0, s32 *b1)
+{
+    const float (*const r)[3] = e->r;
+    const float a_mid = a - (float)(q->along_z ? e->cam_z : e->cam_x);
+    const float rax = q->along_z ? 0.0f : a_mid, raz = q->along_z ? a_mid : 0.0f;
+    const float c_d = r[2][0] * rax + r[2][2] * raz + r[2][1] * e->ry;
+    const float c_x = r[0][0] * rax + r[0][2] * raz + r[0][1] * e->ry;
+    *depth = c_d;
+    float blo = -(float)(q->n * (s32)q->cell), bhi = -blo;
+    fm_clip(e->front, q->hi_d - c_d, &blo, &bhi);
+    fm_clip(e->back, c_d - q->lo_d, &blo, &bhi);
+    if (blo > bhi) return 0;
+    /* Keep the original depth overlap. Only trim the extra end
+     * column when a padded side plane actually limits the row. */
+    const float depth_hi = bhi;
+    fm_clip(e->side[0], pad[0] - (c_x - q->tan_x * c_d), &blo, &bhi);
+    fm_clip(e->side[1], pad[1] - (-c_x - q->tan_x * c_d), &blo, &bhi);
+    if (q->land) {
+        const float c_y = r[1][0] * rax + r[1][2] * raz + r[1][1] * e->ry;
+        fm_clip(e->side[2], pad[2] - (c_y - q->tan_y * c_d), &blo, &bhi);
+        fm_clip(e->side[3], pad[3] - (-c_y - q->tan_y * c_d), &blo, &bhi);
+    }
+    if (blo > bhi) return 0;
+    const float cam_b = (float)(q->along_z ? e->cam_x : e->cam_z);
+    *b0 = (s32)floorf((blo + cam_b + 128.0f * FM_TILE) * q->inv_cell - 0.5f);
+    *b1 = (s32)floorf((bhi + cam_b + 128.0f * FM_TILE) * q->inv_cell - 0.5f) + (!q->land || bhi == depth_hi);
+    return 1;
+}
+
+/* the picture's numbers: the EE's, and with VU1 the renderer's (returned) */
+static FarMeshFrame *mesh_frame(const FarMeshView *v, FmFrame *f)
+{
+    for (u32 i = 0; i < 3; ++i) for (u32 j = 0; j < 3; ++j) f->r[i][j] = v->eye.r[i][j];
+    f->h = v->h; f->ofx = v->ofx; f->ofy = v->ofy; f->squeeze = v->squeeze;
+    f->ry = (float)(v->lift - v->eye.y); f->cam_x = v->eye.x; f->cam_z = v->eye.z;
+    f->dqa = v->dqa; f->dqb = v->dqb; f->fog_k = v->fog_k;
+    for (u32 c = 0; c < 3; ++c) f->fc[c] = v->fc[c];
+    f->fog0 = v->outer * 0.7f; f->fog1 = v->outer; f->alpha0 = v->outer * 0.85f;
+    f->fog_inv = 1.0f / (f->fog1 - f->fog0); f->alpha_inv = 1.0f / (f->fog1 - f->alpha0);
+    {
+        s32 bn, bf;
+        fog_band_range(&bn, &bf);
+        if ((float)bf > v->outer) bf = (s32)v->outer;   /* (all haze by the horizon) */
+        if (bf <= bn) bf = bn + 1;
+        f->band0 = (float)bn; f->band_inv = 1.0f / (float)(bf - bn);
+    }
+    for (u32 c = 0; c < 3; ++c) { f->fc8[c] = (float)v->fc[c] / 16.0f; f->fc8i[c] = clampu8(v->fc[c] / 16); }
+    {   /* the haze it goes into: the sky's ground band colour (horizon_colours,
+         * what the game's fog palettes are copied from), not geom.far */
+        const u32 haze = mem_r32(mem_r32(mem_r32(G_WORLD) + 580) + 8);
+        for (u32 c = 0; c < 3; ++c) f->fc8i[c] = (haze >> (8 * c)) & 255u;
+    }
+    sun_frame(f);
+    s_vu = display_far_mesh_vu_ok();
+    if (!s_vu) return NULL;
+    static FarMeshFrame s_mf[2];
+    FarMeshFrame *m = &s_mf[v->buf];
+    m->arena_bit = GROUND_ARENA << v->arena;
+    for (u32 i = 0; i < 3; ++i) for (u32 j = 0; j < 3; ++j) m->r[i][j] = v->eye.r[i][j];
+    m->h = v->h; m->ofx = v->ofx; m->ofy = v->ofy; m->squeeze = v->squeeze;
+    m->band0 = f->band0; m->band_inv = f->band_inv; m->alpha0 = f->alpha0; m->alpha_inv = f->alpha_inv;
+    m->haze = f->fc8i[0] | f->fc8i[1] << 8 | f->fc8i[2] << 16;
+    for (u32 c = 0; c < 3; ++c) m->sun[c] = f->sun[c], m->tint[c] = f->tint[c];
+    return m;
+}
+
+/* the land made last: for which camera, and where it lies */
+static struct { FarEyeAt eye; u32 arena, strips, runs; int whole; } s_land_made;
+
+/* FRAME RATE 60: the tick's own picture of the land that the one before made for
+ * both (FarMeshView.other). Nothing of it lies anywhere else: only the places go
+ * from that camera to this one. The renderer has been through that list (a
+ * picture's table is drawn before the next one's is made), so they change where
+ * they are. 0: there is none. */
+int far_mesh_again(u32 ot_entry, const FarMeshView *v)
+{
+    if (!s_land_made.whole || s_land_made.arena != v->arena) return 0;
+    FmFrame f;
+    const FarMeshFrame *const m = mesh_frame(v, &f);
+    if (!m) return 0;
+    const s32 dx = s_land_made.eye.x - v->eye.x, dy = s_land_made.eye.y - v->eye.y, dz = s_land_made.eye.z - v->eye.z;
+    FarLandStrip *const st = s_fl_strip[v->arena];
+    for (u32 i = 0; i < s_land_made.strips; ++i)
+        if (st[i].cols) { st[i].org[0] += (float)dx; st[i].org[1] += (float)dy; st[i].org[2] += (float)dz; }      /* (whole numbers: exact) */
+    FarPatchRun *const run = fl_arena(v->arena)->run;
+    for (u32 i = 0; i < s_land_made.runs; ++i) { run[i].at[0] += dx; run[i].at[1] += dy; run[i].at[2] += dz; }
+    s_land_made.whole = 0;
+    display_far_land(ot_entry, st, s_land_made.strips);
+    display_far_mesh(ot_entry, NULL, 0, NULL, 0);
+    display_far_mesh_frame(ot_entry, m);
+    return 1;
+}
+
+/* Builds and hands over this picture's mesh. inner: where it starts (view
+ * depth, under the detailed tiles' fade); outer: where it ends. */
+void far_mesh(u32 ot_entry, const FarMeshView *v)
+{
+    const u32 t0 = fm_cycles(), arena = v->arena;
+    const float (*const r)[3] = v->eye.r, inner = v->inner, outer = v->outer, tan_x = v->tan_x, tan_y = v->tan_y;
+    const s32 cam_x = v->eye.x, cam_y = v->eye.y, cam_z = v->eye.z;
     (void)t0;
-    if (!fm_sync() || outer <= inner) { display_far_mesh(ot_entry, s_verts[buf], 0, s_strips[buf], 0); return; }
+    s_land_made.whole = 0;
+    if (!fm_sync() || outer <= inner) { display_far_mesh(ot_entry, s_verts[arena], 0, s_strips[arena], 0); return; }
     /* A second view of a simulation tick shares its cold-work allowance.
      * fm_sync invalidates the stamp even when a map reuses the same address. */
     const u32 world = mem_r32(G_WORLD), tick = mem_r32(world + 12);
@@ -1835,38 +1968,8 @@ void far_mesh(u32 ot_entry, u32 buf, const float r[3][3], s32 cam_x, s32 cam_y, 
     s_pal_ok = 0;
 
     FmFrame f;
-    for (u32 i = 0; i < 3; ++i) for (u32 j = 0; j < 3; ++j) f.r[i][j] = r[i][j];
-    f.h = h; f.ofx = ofx; f.ofy = ofy; f.squeeze = squeeze;
-    f.ry = (float)(lift - cam_y); f.cam_x = cam_x; f.cam_z = cam_z;
-    f.dqa = dqa; f.dqb = dqb; f.fog_k = fog_k;
-    for (u32 c = 0; c < 3; ++c) f.fc[c] = fc[c];
-    f.fog0 = outer * 0.7f; f.fog1 = outer; f.alpha0 = outer * 0.85f;
-    f.fog_inv = 1.0f / (f.fog1 - f.fog0); f.alpha_inv = 1.0f / (f.fog1 - f.alpha0);
-    {
-        s32 bn, bf;
-        fog_band_range(&bn, &bf);
-        if ((float)bf > outer) bf = (s32)outer;   /* (all haze by the horizon) */
-        if (bf <= bn) bf = bn + 1;
-        f.band0 = (float)bn; f.band_inv = 1.0f / (float)(bf - bn);
-    }
-    for (u32 c = 0; c < 3; ++c) { f.fc8[c] = (float)fc[c] / 16.0f; f.fc8i[c] = clampu8(fc[c] / 16); }
-    {   /* the haze it goes into: the sky's ground band colour (horizon_colours,
-         * what the game's fog palettes are copied from), not geom.far */
-        const u32 haze = mem_r32(mem_r32(mem_r32(G_WORLD) + 580) + 8);
-        for (u32 c = 0; c < 3; ++c) f.fc8i[c] = (haze >> (8 * c)) & 255u;
-    }
-    sun_frame(&f);
-    s_vu = display_far_mesh_vu_ok();
-    static FarMeshFrame s_mf[2];
-    if (s_vu) {
-        FarMeshFrame *m = &s_mf[buf];
-        m->arena_bit = 1u << buf;
-        for (u32 i = 0; i < 3; ++i) for (u32 j = 0; j < 3; ++j) m->r[i][j] = r[i][j];
-        m->h = h; m->ofx = ofx; m->ofy = ofy; m->squeeze = squeeze;
-        m->band0 = f.band0; m->band_inv = f.band_inv; m->alpha0 = f.alpha0; m->alpha_inv = f.alpha_inv;
-        m->haze = f.fc8i[0] | f.fc8i[1] << 8 | f.fc8i[2] << 16;
-        for (u32 c = 0; c < 3; ++c) m->sun[c] = f.sun[c], m->tint[c] = f.tint[c];
-    } else lut_build(&f, inner, outer);
+    const FarMeshFrame *const frame = mesh_frame(v, &f);
+    if (!s_vu) lut_build(&f, inner, outer);
     /* the land from the baked grids, once they are (until then, as before) */
     const u32 pending = s_fl_stage < FL_DONE, ph0 = fm_cycles(), ps0 = s_ph_sum, pc0 = s_ph_corner;
     s_ph_sum = s_ph_corner = s_ph_nsum = s_ph_ncorner = 0; (void)ps0; (void)pc0;
@@ -1893,32 +1996,20 @@ restart_land:
     const s32 cgx = floor_div(cam_x, FM_TILE) + 128, cgz = floor_div(cam_z, FM_TILE) + 128;
 
     u32 nv = 0, ns = 0;
-    FarMeshVert *vo = s_verts[buf];
-    u16 *so = s_strips[buf];
+    FarMeshVert *vo = s_verts[arena];
+    u16 *so = s_strips[arena];
     static FmPoint edge[2][FM_W];
     s32 edge_row[2], edge_lo[2] = {0, 0}, edge_hi[2] = {-1, -1};
 
-    /* Reuse plane slopes and reciprocals for every row and ring. */
-    const int baxis = along_z ? 0 : 2, aaxis = 2 - baxis;
-    const float kd = r[2][baxis];
-    const FmPlane front = fm_plane(kd, 0, 0), back = fm_plane(-kd, 0, 0);
-    FmPlane side[4];
-    for (int j = 0; j < 4; ++j) {
-        const int axis = j >> 1;
-        const float sign = (j & 1) ? -1.0f : 1.0f, slope = axis ? tan_y : tan_x;
-        side[j] = fm_plane(sign * r[axis][baxis] - slope * kd,
-                           sign * r[axis][aaxis] - slope * r[2][aaxis],
-                           sign * r[axis][1] - slope * r[2][1]);
+    LandEye eye, second;
+    land_eye(&eye, &v->eye, v->lift, along_z, tan_x, tan_y);
+    FlOther other;
+    const int two = land && v->other;
+    if (two) {
+        land_eye(&second, v->other, v->lift, along_z, tan_x, tan_y);
+        other.sides = second.sides;
+        other.off[0] = (float)(cam_x - v->other->x); other.off[1] = (float)(cam_y - v->other->y); other.off[2] = (float)(cam_z - v->other->z);
     }
-
-    FlSides sides;
-    for (int j = 0; j < 4; ++j) {
-        const float sign = (j & 1) ? -1.0f : 1.0f, slope = (j >> 1) ? tan_y : tan_x;
-        for (int k = 0; k < 3; ++k) sides.n[j][k] = sign * r[j >> 1][k] - slope * r[2][k];
-        sides.reach[j] = (float)(FM_TILE / 2) * (fabsf(sides.n[j][0]) + fabsf(sides.n[j][2])) + 16.0f;
-    }
-
-    for (int k = 0; k < 3; ++k) sides.fwd[k] = r[2][k];
 
     /* rings, farthest first: (inner edge, step in tiles) */
     const float ring_in[4] = { inner, (float)FM_CUT * 2.0f, (float)FM_CUT * 6.0f, (float)FM_CUT * 12.0f };
@@ -1946,53 +2037,46 @@ restart_land:
         }
         const float cell = (float)(step * FM_TILE);
         const float inv_cell = 1.0f / cell;
-        float pad[4];
-        for (int j = 0; j < 4; ++j)
-            pad[j] = land ? fm_pad(side[j], cell, s_height_bound) : cell * 1.5f;
+        float pad[4], pad2[4];
+        for (int j = 0; j < 4; ++j) {
+            pad[j] = land ? fm_pad(eye.side[j], cell, s_height_bound) : cell * 1.5f;
+            if (two) pad2[j] = fm_pad(second.side[j], cell, s_height_bound);
+        }
         const s32 reach = (s32)(hi_d / FM_TILE) + 2 * step;
         /* cells in units of step tiles, on a grid aligned to step */
         const s32 ca = (along_z ? cgz : cgx) / step, cb = (along_z ? cgx : cgz) / step;
         const s32 n = reach / step + 1;
         edge_row[0] = edge_row[1] = 0x7FFFFFFF;
+        const LandRing q = { land, along_z, n, cell, inv_cell, lo_d, hi_d, tan_x, tan_y };
         for (s32 i = 0; i <= 2 * n; ++i) {
             const s32 ra = ca + (dir < 0 ? n - i : i - n);          /* this row's cell index along the row axis */
-            /* the columns whose cell centre is in [lo_d, hi_d) and in view: depth and the
-             * view's sides are linear along the row (as far_terrain.c's runs) */
-            const float a_mid = ((float)ra + 0.5f) * step * FM_TILE - 128.0f * FM_TILE - (float)(along_z ? cam_z : cam_x);
-            const float rax = along_z ? 0.0f : a_mid, raz = along_z ? a_mid : 0.0f;
-            const float c_d = r[2][0] * rax + r[2][2] * raz + r[2][1] * f.ry;
-            const float c_x = r[0][0] * rax + r[0][2] * raz + r[0][1] * f.ry;
-            float blo = -(float)(n * step * FM_TILE), bhi = -blo;
-            fm_clip(front, hi_d - c_d, &blo, &bhi);
-            fm_clip(back, c_d - lo_d, &blo, &bhi);
-            if (blo > bhi) continue;
-            /* Keep the original depth overlap. Only trim the extra end
-             * column when a padded side plane actually limits the row. */
-            const float depth_hi = bhi;
-            fm_clip(side[0], pad[0] - (c_x - tan_x * c_d), &blo, &bhi);
-            fm_clip(side[1], pad[1] - (-c_x - tan_x * c_d), &blo, &bhi);
-            if (land) {
-                const float c_y = r[1][0] * rax + r[1][2] * raz + r[1][1] * f.ry;
-                fm_clip(side[2], pad[2] - (c_y - tan_y * c_d), &blo, &bhi);
-                fm_clip(side[3], pad[3] - (-c_y - tan_y * c_d), &blo, &bhi);
+            /* its columns in view: of a land for two, what either camera sees */
+            const float a = ((float)ra + 0.5f) * step * FM_TILE - 128.0f * FM_TILE;
+            float c_d;
+            s32 b0 = 0, b1 = -1;
+            int in = land_row(&eye, &q, pad, a, &c_d, &b0, &b1);
+            if (two) {
+                float depth;
+                s32 o0, o1;
+                if (land_row(&second, &q, pad2, a, &depth, &o0, &o1)) {
+                    b0 = in ? AC3_MIN(b0, o0) : o0; b1 = in ? AC3_MAX(b1, o1) : o1;
+                    in = 1;
+                }
             }
-            if (blo > bhi) continue;
+            if (!in) continue;
             const s32 cam_b = along_z ? cam_x : cam_z;
             const FlPatchWhere pw = { c_d, along_z ? r[2][0] : r[2][2], (float)(step * FM_TILE), 128.0f * FM_TILE + (float)cam_b };
-            s32 b0 = (s32)floorf((blo + (float)cam_b + 128.0f * FM_TILE) * inv_cell - 0.5f);
-            s32 b1 = (s32)floorf((bhi + (float)cam_b + 128.0f * FM_TILE) * inv_cell - 0.5f)
-                     + (!land || bhi == depth_hi);
             if (b0 < cb - n) b0 = cb - n;
             if (b1 > cb + n) b1 = cb + n;
             if (b1 - b0 + 1 > FM_SPAN) b1 = b0 + FM_SPAN - 1;
             if (b1 < b0) continue;
             if (land) {   /* (VU1 does the vertices: here only the runs of cells with land at all four corners) */
                 FlRows w;
-                w.buf = buf; w.li = (u32)ring; w.along_z = along_z; w.step = step;
+                w.buf = arena; w.li = (u32)ring; w.along_z = along_z; w.step = step;
                 w.rA = ra; w.rB = ra + 1;
                 const s32 gA = w.rA * step, gB = w.rB * step;
                 w.in_place = (along_z || ring > 0) && (u32)gA < (u32)FM_CG && (u32)gB < (u32)FM_CG;
-                w.ab = (float)((gB - gA) * FM_TILE); w.col = (float)(step * FM_TILE); w.ry = f.ry; w.cam_x = cam_x; w.cam_z = cam_z; w.sides = &sides;
+                w.ab = (float)((gB - gA) * FM_TILE); w.col = (float)(step * FM_TILE); w.ry = f.ry; w.cam_x = cam_x; w.cam_z = cam_z; w.sides = &eye.sides; w.other = two ? &other : NULL;
                 w.from = ring > 0 ? ring_in[ring] - 1.0f : -1e30f;   /* (the ring in takes centres nearer than its edge) */
                 const int inside = (u32)gA < (u32)FM_CG && (u32)gB < (u32)FM_CG && b0 >= 0 && (b1 + 1) * step < FM_CG;
                 const FlRowResult got = fl_cells(&w, &pw, ra, b0, b1, cb, dir, patches && ring <= 1, inside, bank->limit);
@@ -2074,15 +2158,16 @@ finished:
     if (land) {
         if (s_fl_copied)
             for (int plane = 0; plane < 3; ++plane)
-                display_far_range(s_fl_scr[buf][plane], s_fl_scr_used * sizeof(uint32_t));
+                display_far_range(s_fl_scr[arena][plane], s_fl_scr_used * sizeof(uint32_t));
         if (s_fl_made) {
-            display_far_range(fl_arena(buf)->quad, s_fl_made * sizeof(FlQuad));
-            display_far_range(fl_arena(buf)->rgb, s_fl_made * sizeof(FlQuadRgb));
+            display_far_range(fl_arena(arena)->quad, s_fl_made * sizeof(FlQuad));
+            display_far_range(fl_arena(arena)->rgb, s_fl_made * sizeof(FlQuadRgb));
         }
-        display_far_land(ot_entry, s_fl_strip[buf], s_fl_ns);
+        display_far_land(ot_entry, s_fl_strip[arena], s_fl_ns);
+        if (two) { s_land_made.eye = v->eye; s_land_made.arena = arena; s_land_made.strips = s_fl_ns; s_land_made.runs = s_fl_runs; s_land_made.whole = 1; }
     }
     display_far_mesh(ot_entry, vo, nv, so, ns);
-    display_far_mesh_frame(ot_entry, s_vu ? &s_mf[buf] : NULL);
+    display_far_mesh_frame(ot_entry, frame);
 #ifdef AC3_TEST_SCRIPT
     {
         extern void rt_log(const char *fmt, ...);

@@ -328,6 +328,12 @@ both sets of places; the tick's own takes the lists as they are. So:
   picture buffer). `display_begin_ground` waits until nothing reads the older one;
 - a tile's place for the other camera is exact, to the word, with what that camera would
   have worked out alone (`render_dense.c`, `two_cameras`).
+- the far land and its cliffs go the same way (`far_mesh`, `far_mesh_again`): the rows take
+  what either camera sees, a cliff's face stays if either sees it from in front, and for the
+  second picture only the places move by the way between the cameras. They move where they
+  lie, since a picture's table has been drawn before the next one's is made: whoever defers
+  the walk over the table copies them first;
+- a picture that cannot take the lists and makes its own begins a new arena first.
 
 **What the GS can be given.** A vertex register holds 4096 texels with the
 window's offset (2048) in the middle, and what goes past its end comes in at

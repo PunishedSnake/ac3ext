@@ -1,6 +1,18 @@
 # Handoff: taking over AC3ext development
 
-## Start here, the evening of 1 January 2027: nobody waits for the GS
+## Start here, the night of 1 January 2027: both pictures of a tick take one ground
+
+On top of the evening's work below. With FRAME RATE 60 the picture between picks the ground for both cameras:
+near tiles, far tiles, far land, cliffs (`g_ground`, `ground_pair`, `far_mesh_again`). A batch's materials are kept whole
+(`VufHead`). Rules: [contract, "One ground"](RENDER_CONTRACT.md). EE 19.4 to 17.2 ms a tick in the dense city, about 1 ms less
+elsewhere: [figures](RENDER_STUDY.md#the-night-after-one-ground-for-both-pictures-p3).
+
+* To compare with every picture on its own: `GROUND_ALONE=1`, and without kept materials `NO_HEADS=1`, for the host's flight
+  (`host_gs/flight.c`).
+* The host's flight prepares the map's levels now: EE figures from before are up to a millisecond off.
+* Every second far tile model read its wide corners instead of the packed ones (`FarVuTile.packed`): fixed.
+
+## The evening of 1 January 2027: nobody waits for the GS
 
 Same branch, [PR #12](https://github.com/PunishedSnake/ac3ext/pull/12). The owner asked for the stages of the plan's
 phases 2 to 4 that were still unused, a log counter, and the newest toolchain. Row by row:

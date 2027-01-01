@@ -37,7 +37,7 @@ typedef struct {
      * brighter colour by tint x (cos of the angle to the sun)^2 x the haze
      * amount; sun: unit direction, world axes; tint 0 when off */
     float sun[3], tint[3];
-    uint32_t arena_bit;            /* EE source arena, bit 0 or bit 1 */
+    uint32_t arena_bit;            /* what the EE made for it lies there (GROUND_ARENA) */
 } FarMeshFrame;
 
 /* The land from baked grids (runtime/src/vu/vu1_land.vsm): each strip is
@@ -67,5 +67,17 @@ typedef struct {
     float ba[4];                           /* from a B vertex to the next A vertex, - */
     float morph[4];                        /* (-, -, view depth where the morph starts, 1 / its length): 0..1 toward the coarser level */
 } FarLandStrip;
+
+/* What the mesh is asked for (far_terrain.c, far_mesh.c) */
+typedef struct { float r[3][3]; int32_t x, y, z; } FarEyeAt;
+typedef struct {
+    FarEyeAt eye;
+    const FarEyeAt *other;                 /* the tick's other picture takes the same land: its camera, or none */
+    uint32_t arena, buf;                   /* where its own corners go (0, 1); the picture's buffer */
+    int32_t lift;
+    float h, ofx, ofy, squeeze, dqa, dqb, fog_k;
+    const int *fc;
+    float inner, outer, tan_x, tan_y;      /* view depths it goes from and to; the view's sides */
+} FarMeshView;
 
 #endif

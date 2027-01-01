@@ -47,9 +47,8 @@ extern int g_tv_tile;   /* (terrain_tiles.c) */
 void display_far_mesh(u32 ot_entry, const FarMeshVert *v, u32 nv, const u16 *strips, u32 nstrips);
 void display_near_vu(u32 ot_entry, const FarVuFrame *frame, const FarVuTile *tiles, const u16 *slots, u32 n);
 extern int g_terrain_fade;
-void far_mesh(u32 ot_entry, u32 buf, const float r[3][3], s32 cam_x, s32 cam_y, s32 cam_z, s32 lift,
-              float h, float ofx, float ofy, float squeeze, float dqa, float dqb, float fog_k, const s32 fc[3],
-              float inner, float outer, float tan_x, float tan_y);
+void far_mesh(u32 ot_entry, const FarMeshView *v);
+int far_mesh_again(u32 ot_entry, const FarMeshView *v);
 
 /* Test builds rework a share of the kept quads. Not in timing builds. */
 #if defined(AC3_TEST_SCRIPT) && !defined(AC3_NO_GS_CHECK)
@@ -1338,7 +1337,9 @@ void far_terrain(u32 position, bool on, s32 near_cut)
     const float tan_x = TERRAIN_GUARD_SCALE * half_w / h, tan_y = TERRAIN_GUARD_SCALE * half_h / h;
     const float sec_x = sqrtf(1.0f + tan_x * tan_x), sec_y = sqrtf(1.0f + tan_y * tan_y);
     const float dqa = (float)(s16)geom.dqa, dqb = (float)geom.dqb;
-    const s32 *const far_colour = geom.far;
+    FarMeshView mesh = { .eye = { .x = camX, .y = camY, .z = camZ }, .arena = s_nbuf, .buf = buf, .lift = lift, .h = h, .ofx = ofx, .ofy = ofy,
+                         .squeeze = squeeze, .dqa = dqa, .dqb = dqb, .fc = geom.far, .outer = (float)FT_CUT * FT_REACH, .tan_x = tan_x, .tan_y = tan_y };
+    memcpy(mesh.eye.r, r, sizeof r);
 
     /* The land past the game's cut is the far mesh (far_mesh.c): a coarse
      * height field fading into the haze, out to FT_REACH times the cut, the
@@ -1348,8 +1349,8 @@ void far_terrain(u32 position, bool on, s32 near_cut)
      * first with FAR DETAIL (on VU1, mipmapped), the mesh past their fade. */
     if (!g_setting[SET_FAR_DETAIL]) {
         display_far_list(ot_entry, &s_owner[buf]);
-        far_mesh(ot_entry, buf, r, camX, camY, camZ, lift, h, ofx, ofy, squeeze, dqa, dqb, (float)(1 << g_haze_shift),
-                 far_colour, (float)near_cut - 8192.0f, (float)FT_CUT * FT_REACH, tan_x, tan_y);
+        mesh.fog_k = (float)(1 << g_haze_shift); mesh.inner = (float)near_cut - 8192.0f;
+        far_mesh(ot_entry, &mesh);
         return;
     }
     /* With the terrain fade the game's last tiles blend out over these: the
@@ -1561,7 +1562,7 @@ void far_terrain(u32 position, bool on, s32 near_cut)
         for (u32 i = 0; i < 3; ++i) for (u32 j = 0; j < 3; ++j) fr->r[i][j] = r[i][j];
         fr->h = h; fr->squeeze = squeeze; fr->ofx = ofx; fr->ofy = ofy;
         fr->A = h * 65536.0f; fr->qmax = 131071.0f; fr->K1 = dqa * fog_k / 4096.0f; fr->K0 = dqb / 4096.0f;
-        for (u32 c = 0; c < 3; ++c) fr->fc[c] = far_colour[c];
+        for (u32 c = 0; c < 3; ++c) fr->fc[c] = geom.far[c];
         fr->fog = 0;
         if (g_setting[SET_FAR_DETAIL]) {
             /* One fog with the mesh and the tiles in front: the game's fog
@@ -1654,10 +1655,18 @@ void far_terrain(u32 position, bool on, s32 near_cut)
      * corners. Keep the coarse mesh underneath that boundary at any roll. */
     const float safe_depth = (reach - FT_TILE_REACH) /
         sqrtf(1.0f + tan_x * tan_x + tan_y * tan_y);
-    const float cover = AC3_MIN(safe_depth, AC3_MIN(fade_from, eye[0].gap - FT_TILE_REACH));
+    const int for_two = g_ground == GROUND_TWO && s_pair.far;
+    const float gap = for_two ? AC3_MIN(eye[0].gap, eye[1].gap) : eye[0].gap;
+    const float cover = AC3_MIN(safe_depth, AC3_MIN(fade_from, gap - FT_TILE_REACH));
     const u32 t_mesh = ft_cycles();   /* (the mesh is not the tiles' budget) */
-    far_mesh(ot_entry, buf, r, camX, camY, camZ, lift, h, ofx, ofy, squeeze, dqa, dqb, fog_k, far_colour,
-             cover - 2048.0f, (float)FT_CUT * FT_REACH, tan_x, tan_y);
+    mesh.fog_k = fog_k; mesh.inner = cover - 2048.0f;
+    FarEyeAt second;
+    if (for_two) { memcpy(second.r, eye[1].r, sizeof second.r); second.x = eye[1].x; second.y = eye[1].y; second.z = eye[1].z; mesh.other = &second; }
+    if (g_ground != GROUND_AGAIN || !far_mesh_again(ot_entry, &mesh)) {
+        /* (its own after all: not where the list is that it still draws from) */
+        if (g_ground == GROUND_AGAIN) { ground_arena_next(); mesh.arena = s_nbuf; }
+        far_mesh(ot_entry, &mesh);
+    }
 /* Test-script builds keep the full reach: the reach follows the EE time a
  * frame took, so a faster build would draw a different picture and A/B
  * comparisons could not tell a real change from a speed change (and the
@@ -1705,7 +1714,7 @@ void far_terrain(u32 position, bool on, s32 near_cut)
             rt_log("far: tiles %u verts %u quads %u, out %u us\n", n_out, st_verts, st_quads, (ft_cycles() - t_out) / 295),
             rt_log("far: interval %u us; %u us, near %d far %d (x%d%%), fc %d %d %d, dq %d %d, h %d ofs %d %d\n",
                    s_last_interval / 295, (ft_cycles() - t_start) / 295,
-                   (s32)nearest, (s32)farthest, (s32)(s_scale * 100), far_colour[0], far_colour[1], far_colour[2], (s32)dqa, (s32)dqb,
+                   (s32)nearest, (s32)farthest, (s32)(s_scale * 100), geom.far[0], geom.far[1], geom.far[2], (s32)dqa, (s32)dqb,
                    (s32)h, (s32)ofx, (s32)ofy);
     }
 #endif

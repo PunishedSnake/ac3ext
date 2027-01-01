@@ -1079,6 +1079,20 @@ static void cells(void) {
     w.sides=&open; w.from=1e9f; assert(fl_patch(&w,36,1)==2 && s_patch_used==used);
     w.from=-1e30f;
     seen_faces=0; fl_faces_reset(); assert(fl_patch(&w,36,1)==2 && s_patch_used==used && g_land_unseen); seen_faces=1; fl_faces_reset();
+    /* for two cameras: whatever either sees, and a face that only the other sees from in front */
+    { FlOther o={.sides=open,.off={0,0,0}};
+      const u32 culled=g_land_culled;
+      w.sides=&shut; w.other=&o; assert(fl_patch(&w,36,1)==1 && s_patch_used==used+4);
+      o.sides=shut; w.sides=&open; assert(fl_patch(&w,36,1)==1 && s_patch_used==used+8);
+      w.sides=&shut; assert(fl_patch(&w,36,1)==2 && s_patch_used==used+8);
+      w.sides=&open; o.sides=open; w.from=1e9f; o.off[2]=2e9f; assert(fl_patch(&w,36,1)==1 && s_patch_used==used+12); w.from=-1e30f;
+      assert(g_land_culled==culled);
+      const FlPlane *f=&s_fl_plane[s_fl_model[1][0]]; const int x=f->n[0]*f->n[0]>f->n[2]*f->n[2];
+      const s32 back=(x?f->n[0]:f->n[2])>0?1000000:-1000000;       /* (the camera far behind the face) */
+      *(x?&w.cam_x:&w.cam_z)=back; o.off[0]=o.off[1]=o.off[2]=0; assert(fl_patch(&w,36,1)==2 && g_land_culled==culled+1);
+      o.off[x?0:2]=2.0f*back; assert(fl_patch(&w,36,1)==1 && g_land_culled==culled+1);
+      w.cam_x=w.cam_z=0;
+      w.other=NULL; s_patch_used=used; }
     /* no room: nothing written, counted */
     s_patch_used=FL_BANK_VERTS-5; const u32 b=g_land_budget;
     assert(!fl_patch(&w,36,1) && g_land_budget==b+1 && s_patch_used==FL_BANK_VERTS-5);
@@ -3245,7 +3259,7 @@ static struct { int who, came, given, special, gone, store, flares, shown, burnt
 """ + region(seat,"void seat_reset(void)", "/* Ahab, beside Nemo")
     + region(seat,"static bool seat_ready(", "void seat_pad(void)")
     + region(mesh_src,"typedef struct { float limit; u32 beat;", "static int fm_sync(")
-    + region(mesh_src,"static int land_axis(", "/* Builds and hands over") + r"""
+    + region(mesh_src,"static int land_axis(", "/* ---- what the rows are asked against") + r"""
 int main(void){
     s_two.who=2; s_two.held=8; g_pad_two[1]=100;
     assert(!seat_ready(14) && !s_two.who && !s_two.held && !g_pad_two[1]);

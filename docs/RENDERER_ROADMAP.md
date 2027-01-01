@@ -123,7 +123,7 @@ now, or closed with the number that closed it. Times are a tick (33.4 ms) in the
 | Emotion Clock: use idle time | **built now.** The longest idle time was the wait for the GS before each flip: 9.7 ms in the dense city. It is gone, the flip stands in the DMA queue. What waits remain are counted, and the Clock's jobs run in them |
 | Predictive mip generation | built (U, AJ): the ground round the start, then what draws went without |
 | Texture prefetch by camera | closed (U): in flight 0 draws go without, 0 evictions |
-| Geometry shared by the two pictures | built for the varied tiles (AE). One walk: 0.06 ms. One packet for both: possible (97 to 99 % of the tiles are in both, in order), about 5 ms of EE in the city by estimate, a large change to who owns the camera. **The first to take when something needs the EE** |
+| Geometry shared by the two pictures | **built now**: near and far tiles, far land and cliffs are picked once for both cameras, and a batch's materials are kept. EE -2.2 ms a tick in the dense city, about -1 elsewhere ([figures](RENDER_STUDY.md#the-night-after-one-ground-for-both-pictures-p3)). One *packet* for both would give 1.8 ms more in the city, 0.4 in a canyon, and is left: origins on VU1, and textures that two pictures own |
 | Material clustering | tables of 16, aligned, trimmed (AD). Closed now: each tile's quads sorted by material make 22 % fewer changes in the city and save 0.03 to 0.27 ms of VU1, which waits for the EE anyway. Of two quads equally deep another one wins then (up to 38 pixels a picture there): on a map with markings on its ground that could be the wrong one |
 | Replay compression | built (AG): one chain, only the offsets change. Nothing else to leave out |
 | Borrowed memory | built (AB, AI) |

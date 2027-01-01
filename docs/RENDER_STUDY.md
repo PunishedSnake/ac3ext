@@ -31,12 +31,44 @@ right here and below.
 - **P3 was mostly in the plan already**: stage AE, paired views, of the [roadmap](RENDERER_ROADMAP.md),
   whose single walk for both cameras was measured there at 0.06 ms a tick. What is left of P3 is one
   *packet* for both. Counted since: 97 to 99 % of the tiles are in both pictures of a tick, in the same order.
-  It stays possible, and stays an estimate (5 ms in the city). Nothing waits for the EE today.
+  [Built the night after, in part: see below.]
 - With 4X the chain is 30.5 ms in the city at 6600 (was 42.4), 22.8 at 6000 (was 30.5). That runs everywhere we
   measured but low in the dense city, where a third of the pictures would still miss their blank. P2 is what
   would close that.
 
 **The EE is now the longest link in every scene**, by a third in the dense city and by twice elsewhere.
+
+### The night after: one ground for both pictures (P3)
+
+Built, in the EE's half. The picture between picks the near tiles, the far tiles, the far land and its cliffs for
+both cameras, and works out both sets of places; the tick's own picture takes the lists. And a batch's materials are
+kept whole instead of put together 51 times a tick.
+
+| EE, ms a tick | Before | Now | |
+|---|---:|---:|---:|
+| City, 6600 | 19.4 | **17.2** | -11 % |
+| City in a fight, 6000 | 20.7 | **19.3** | -7 % |
+| Canyon, 6180 | 17.0 | **15.9** | -6 % |
+| Gorge, 6600 | 12.5 | **11.5** | -8 % |
+| Mesa, 6500 | 11.8 | **10.9** | -8 % |
+| River, 6700 | 12.3 | **11.3** | -8 % |
+| Dive, 6700 | 14.5 | **13.6** | -6 % |
+| A hard turn, 6800 | 9.3 | **9.0** | -3 % |
+| Explosions, 7300 | 10.4 | **10.0** | -4 % |
+
+VU1 pays 0.0 to 0.2 ms for tiles at the edge that only the other camera sees.
+
+- **The figures before this are a little wrong.** The host's flight never prepared the map's mip levels, as a mission's
+  load does, and so took the slow way for pages that have none. The "before" above is measured anew; the
+  EE columns further down are not, and the city in a fight loses its 3.6 ms of "first mip levels" for that reason.
+- **The estimate of 5 ms in the city was too high**, by what it counted twice: a tile's packet is cheap (1.5 ms a tick
+  for all tiles of both pictures). Dear was what stood around it: picking, and materials.
+- **What one *packet* for both would still give**: at most 1.8 ms in the dense city, 0.4 in the canyon. It needs the origins
+  on VU1, a CALL into the other picture's packets, and materials and palettes that stay where they are for both. Not built:
+  the EE has 14 ms to spare in the city now, and the price is a second owner for every texture slot.
+- **Two quads equally deep**, one in either fog band, change places when the band's edge goes between them. The
+  tick's own picture now has the edge where the one before had it, so such a flicker stays for two pictures
+  instead of one, and comes half as often (seen once: a strip 2 x 14 pixels in the gorge).
 
 What follows is the study as it was written in the morning, at a954107, but for the notes in brackets.
 
@@ -145,7 +177,7 @@ Each row was tried in the model, or measured as far as the last column says.
 |---|---|---|---|---|---|
 | **P1, built** | **Two kept worlds.** [As a flip that waits in the queue: see above.] The EE begins a world while the last one is still being replayed | triple buffering, frames in flight | city: EE waits 9 to 1.5 ms; 11 pictures behind become 1 | small: a second `s_world`, its buffers are there | modelled |
 | **P2** | **Smoothing by kicks, in bands.** The screen in N bands; each band draws only the tiles that reach it, and VU1 gives every finished packet to the GS N times, each with its own offset and buffer | Xbox 360 predicated tiling [1, 2]; multipass kicks [3, 4] | city 2X: chain 21.3 to 16.3. **4X: 42.4 to 27.3.** Canyon 4X 16.8 to 11.7. At 2X also 40 pages of GS memory (320 KB) back | large | modelled with the real packets |
-| **P3** | **One ground for both pictures of a tick.** The list is built once for both cameras; only the camera's constants differ | VR's single-pass stereo [5] | EE: city about 5, canyon 1.7 | large: a tile's origin moves from the EE to VU1 | 89 % of what one picture reads in place the other reads too; the gain is an estimate |
+| **P3, built** (the EE's half) | **One ground for both pictures of a tick.** [See above for what it gave.] The list is built once for both cameras; only the camera's constants differ | VR's single-pass stereo [5] | EE: city about 5, canyon 1.7 | large: a tile's origin moves from the EE to VU1 | 89 % of what one picture reads in place the other reads too; the gain is an estimate |
 | **P4, built** | **`vu1_far` again**: depth, fog and fade once a corner instead of once a quad's corner; its loops overlapped by `vu_loop.py` | meshlets [6]; modulo scheduling | city: VU1 16.6 to 11.5; with P2 chain 12.9 (4X: 22.5) | medium | a program at 0.6 of today's cycles assumed; its operations allow about 0.5 |
 | **P5, closed** | **The 16 nearest big walls hide the city.** [They do not: see above.] A 40 x 30 depth buffer on the EE, tiles asked before their packets are made | Rainbow Six Siege's best occluders [7]; masked occlusion culling [8] | city 6600: 30 % of the triangles gone, 6000: 10 %. EE and VU1 both | medium, some 0.3 ms of EE | tried on the real triangles in groups of eight; canyon 1 %: a thing for cities |
 | **P6** | **Dither that alternates.** Every second picture with the complementary matrix: the eye sees the average | spatiotemporal blue noise [9] | no time. Error of a pixel over two pictures 3.4 to 1.9 of 255 | tiny (one register) | computed; needs eyes on a television, and only worth it at 60 pictures |
@@ -154,8 +186,7 @@ Each row was tried in the model, or measured as far as the last column says.
 `chain_cost.py --fence` and `--plan N` show the old wait and P2 again; P3's share and
 P5's walls were measured in changed copies that were not kept.
 
-What is left, in order: P2, if 4X is to hold in the dense city too. P3, when something
-wants the EE's time.
+What is left: P2, if 4X is to hold in the dense city too.
 
 **P2 in detail.** EDGE SMOOTHING sends the whole world through VU1 again for every
 sample, and the second run computes the same corners: only `XYOFFSET` differs. A
