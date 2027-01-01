@@ -29,7 +29,7 @@ struct hardware_stats {
     uint32_t deferred_flips, overlapped_flips;
     uint32_t mats_kept, mats_found;      /* VU materials whose page and levels were known, or looked up */
     uint32_t table_calls, table_tiles;   /* (far_vu.h: the map's material tables) */
-    uint32_t far_vertices, far_quads, ref_ticks, packed_saved;
+    uint32_t far_vertices, far_quads, ref_ticks;
     uint32_t vuf_ticks, vif_ticks, send_ticks, packet_waits;
     uint32_t arena_conflicts, arena_drains, arena_ticks, arena_max;
     uint32_t detail_setups, detail_reuse, detail_neutral;

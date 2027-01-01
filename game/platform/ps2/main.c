@@ -250,9 +250,9 @@ static void on_field(void)
             rt_log("terrain cumulative tail ranges reused %u quads saved %u\n",g_tail_reused,g_tail_saved);
             extern u32 g_compact_saved;
             rt_log("terrain cumulative four-quad cells avoided %u\n", g_compact_saved);
-            extern u32 g_near_extra, g_detail_alt, g_tail_single, g_tail_multi, g_tail_large, g_tail_quads;
-            rt_log("terrain cumulative secondary near hits %u alternate single slots %u tail single/multi/large %u/%u/%u quads copied %u\n",
-                   g_near_extra, g_detail_alt, g_tail_single, g_tail_multi, g_tail_large, g_tail_quads);
+            extern u32 g_near_extra, g_tail_single, g_tail_multi, g_tail_large, g_tail_quads;
+            rt_log("terrain cumulative secondary near hits %u tail single/multi/large %u/%u/%u quads copied %u\n",
+                   g_near_extra, g_tail_single, g_tail_multi, g_tail_large, g_tail_quads);
             extern u32 g_land_special, g_land_full, g_land_fallback;
             rt_log("land cumulative patches %u coarse fallbacks %u capacity exits %u\n",
                    g_land_special,g_land_fallback,g_land_full);
@@ -311,8 +311,8 @@ static void on_field(void)
             rt_log("build peak us view %u effects+setup %u models %u world %u HUD %u close %u\n",
                    p[0]/295, p[1]/295, p[2]/295, p[3]/295, p[4]/295, p[5]/295);
         }
-        rt_log("terrain input vertices/quads %u/%u packed qwords saved %u REF writeback ticks %u\n",
-               hw_stats.far_vertices, hw_stats.far_quads, hw_stats.packed_saved, hw_stats.ref_ticks);
+        rt_log("terrain input vertices/quads %u/%u REF writeback ticks %u\n",
+               hw_stats.far_vertices, hw_stats.far_quads, hw_stats.ref_ticks);
         rt_log("native VU1/EE polygons %u/%u strip quads %u payload words saved %u palette moves %u page memo hit/miss %u/%u\n",
                hw_stats.model_vu, hw_stats.model_ee, hw_stats.strip_quads, hw_stats.strip_quads*10,
                hw_stats.palette_moves, hw_stats.page_hits, hw_stats.page_misses);

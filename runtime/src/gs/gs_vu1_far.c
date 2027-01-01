@@ -40,12 +40,6 @@ _Static_assert(VUF_VTX + 256 <= VUF_QUADS, "vertex overlap");
 _Static_assert(VUF_QUADS + ((VUF_CHUNK * FAR_VU_QUAD_WORDS + 3) & ~3) <= 613, "quad overlap");
 _Static_assert(VUF_QUADS + ((VUF_CHUNK_D * FAR_VU_QUAD_WORDS + 3) & ~3) <= 600, "detail overlap");
 _Static_assert(613 + VUF_CHUNK * 14 <= 1024 && 613 + VUF_CHUNK_D * 27 <= 1024, "strip overflow");
-int g_vu_small_groups = 1;
-int g_vu_near_grid = 1;
-int g_vu_far_first_chunk = 1;
-int g_vu_far_banks = 1;
-int g_far_mmi_tags = 1;
-int g_far_tight_bounds = 1;
 /* Keep VU IDs stable while skipping unused page, palette and mip work. */
 static inline unsigned vuf_used(const FarVuTile *tiles, int n, unsigned nm)
 {
@@ -91,7 +85,7 @@ static int s_vuf_blend;                  /* the batch being built is such a one 
 _Static_assert(613 + 2 * VUF_BANK <= 1022, "VU output banks overlap clip constants");
 static inline unsigned vuf_bank(int *pending, uint32_t first, uint32_t total, int detail)
 {
-    const int small = g_vu_far_banks && first && first == total && first <= VUF_BANK / (detail ? 27u : 14u);
+    const int small = first && first == total && first <= VUF_BANK / (detail ? 27u : 14u);
     const int second = small && *pending;
     *pending = small && !second;
     return second ? VUF_BANK : 0;
@@ -102,9 +96,9 @@ static inline uint32_t vuf_first(const FarVuTile *tl, uint32_t chunk)
     /* A split run can start between qwords. Inline the first chunk
      * with mode 2, ending on a REF boundary for the rest (9 words/quad). */
     const uint32_t skew = ((uintptr_t)tl->quads & 15) >> 2;
-    if (skew) return !g_vu_far_first_chunk ? 0 : tl->nq <= chunk ? tl->nq : chunk - skew;
+    if (skew) return tl->nq <= chunk ? tl->nq : chunk - skew;
     if (tl->nq <= chunk) return tl->nq;
-    return g_vu_far_first_chunk ? chunk : 0;
+    return chunk;
 }
 
 /* Small tiles share one launch: a cluster. Behind the extra tiles' origins
@@ -144,7 +138,7 @@ static int vuf_group(const FarVuTile *t, int n, uint32_t chunk, uint32_t *count)
     uint32_t total = t->nq, vertices = t->nv;
     int k = 1;
     /* Each tile keeps its own origin, fade and vertex format. */
-    if (g_vu_small_groups && !t->clip && t->nv && total && total < chunk) {
+    if (!t->clip && t->nv && total && total < chunk) {
         while (k < n && t[k].nv && !t[k].clip && t[k].packed == t->packed &&
                (s_vuf_blend || (!t[k].fade == !t->fade)) &&
                t[k].nq && t[k].nq <= chunk - total &&
@@ -161,36 +155,14 @@ void gsb_vu_far(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, in
 
 int gsb_vu_far_ready(void) { return s_world_z; }
 
-/* Compare final GS words after page pinning, mip selection and CLUT
- * resolution. Identical addresses still execute TEX0 and reload the CLUT.
- * Never retain pointers into the DMA packet ring. */
+/* What VU1 holds: the final GS words, after page pinning, mip selection and
+ * CLUT resolution. Identical addresses still execute TEX0 and reload the
+ * CLUT. Never retain pointers into the DMA packet ring. */
 static unsigned char s_vuf_last[VUF_MATS * VUF_MATQ * 16] __attribute__((aligned(64)));
-static int vuf_material_upload(const void *src, int count)
-{
-    unsigned char *last = s_vuf_last;
-    /* Constants and materials share a contiguous UNPACK. Leave an
-     * identical tail resident, including when a shorter table follows. */
-    int sent = count;
-    if (s_far_material_qw >= count) {
-        while (sent > 0) {
-            unsigned off = (sent - VUF_MATQ) * 16;
-            if (memcmp(last + off, (const unsigned char *)src + off, VUF_MATQ * 16)) break;
-            sent -= VUF_MATQ;
-        }
-    } else {
-        s_far_material_qw = count;
-    }
-    if (sent) memcpy(last, src, sent * 16);
-    return sent;
-}
-
 /* Track physical slots, including holes and a changing opaque/fade
- * boundary. 0 invalidates on other VU programs, positive counts denote
- * the legacy prefix path. Its shadow cannot be reused after sparse writes. */
-int g_vu_sparse_materials = 1;
+ * boundary. 0 invalidates on other VU programs, */
 /* Trim only the outer edges of existing UNPACK runs. The packet bound,
  * number of commands and the contents of every live VU slot are unchanged. */
-static int s_vuf_trim;
 static unsigned char s_vuf_lo[VUF_MATS], s_vuf_hi[VUF_MATS];
 static unsigned vuf_material_delta(const void *src, unsigned live)
 {
@@ -203,7 +175,7 @@ static unsigned vuf_material_delta(const void *src, unsigned live)
         const unsigned bit = 1u << slot, off = slot * VUF_MATQ * 16;
         const unsigned char *now = (const unsigned char *)src + off;
         if ((resident & bit) && !memcmp(s_vuf_last + off, now, VUF_MATQ * 16)) continue;
-        if (s_vuf_trim) {
+        {
             unsigned lo=0, hi=VUF_MATQ;
             if (resident & bit) {
                 /* A changed slot has at least one differing qword. */
@@ -234,7 +206,7 @@ static int vuf_pack(qword *b, const qword *head, int prefix, unsigned live)
     int first = 0;
     while (first < slots && (live & (1u << first))) ++first;
     int out = 1 + VUF_CONSTS + first * VUF_MATQ;
-    if (s_vuf_trim && first) out-=VUF_MATQ-s_vuf_hi[first-1];
+    if (first) out-=VUF_MATQ-s_vuf_hi[first-1];
     vif_qword(b, VIF_FLUSH, VIF_STCYCL11, VIF_NOP, VIF_UNPACK_V4_32(out - 1, 0));
     memcpy(b + 1, head + 1, (out - 1) * sizeof *b);
     while (first < slots) {
@@ -242,8 +214,8 @@ static int vuf_pack(qword *b, const qword *head, int prefix, unsigned live)
         if (first == slots) break;
         int end = first + 1;
         while (end < slots && (live & (1u << end))) ++end;
-        const int skip=s_vuf_trim ? s_vuf_lo[first] : 0;
-        const int tail=s_vuf_trim ? VUF_MATQ-s_vuf_hi[end-1] : 0;
+        const int skip=s_vuf_lo[first];
+        const int tail=VUF_MATQ-s_vuf_hi[end-1];
         const int addr = VUF_MAT0 + first * VUF_MATQ + skip;
         const int n = (end - first) * VUF_MATQ - skip - tail;
         vif_qword(b + out++, VIF_NOP, VIF_NOP, VIF_NOP, VIF_UNPACK_V4_32(n, addr));
@@ -283,7 +255,6 @@ static int vuf_neutral(const FarVuFrame *f, const FarVuTile *tiles, int n,
  * picture (the bands differ in the palette's address alone: gs_fogpal.c).
  * Found once a picture and kept until a page or level goes or changes
  * (s_page_epoch); one without its levels goes without them for the picture. */
-int g_vuf_keep = 1;
 static struct {
     uint32_t stamp, key;                /* (key: page, raw and blended bits, palette) */
     uint64_t tex0, mip, tex1, pins;     /* TEX0 without the palette's buffer; the slots they lie in */
@@ -360,7 +331,7 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
         k_base = (int)(-log2f(32.0f * f->h * ((float)s_sfy / 65536.0f)) * 16.0f);
     }
     s_rep_batch = s_rep_clock + 1;   /* (gs_texrep.c: 2x pages used from here on stay) */
-    const int keeps = g_vuf_keep && !s_rep_slots;
+    const int keeps = !s_rep_slots;
     unsigned known = 0;
     uint8_t at[VUF_MATS] = { 0 };
     if (keeps) {
@@ -574,7 +545,7 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
      * before the GS path applies the draw offset and output scale.
      * Use the same grid at the subdivision boundary. Rotation only
      * consumes XYZ, leaving the W lanes free for the final conversion. */
-    const int near_grid = s_vuf_near && g_vu_near_grid;
+    const int near_grid = s_vuf_near;
     if (near_grid) {
         c[5][0] = f->h * f->squeeze * 16.0f;
         c[5][1] = f->h * 16.0f;
@@ -600,11 +571,9 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
     if (near_grid) c[10][2] = 16384.0f + ((float)rs->off_y - 2048.0f) * 16.0f * sy;
     c[11][0] = 128.0f; c[11][1] = 1.0f / 256.0f; c[11][2] = (s_vuf_near ? Z_C : Z_C / Z_FAR_F) * zk; c[11][3] = Z_GROUND * zk;
     b[1 + 12].lo = GIF_TAG(0, 1, 0, 0, 0, 0); b[1 + 12].hi = 0;   /* EOP */
-    const int delta = g_vu_sparse_materials;
     for (int m = 0; m < nm; m++) {
         qword *e = &b[1 + VUF_MAT0 + VUF_MATQ * m];
         if (!(live & (1u << m))) {
-            if (!delta) memset(e, 0, VUF_MATQ * sizeof *e);
             continue;
         }
         const int v = tables == 2;
@@ -624,24 +593,21 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
         e[7].lo = GIF_TAG(4, 0, 1, pr & 0x7FF, 0, 3); e[7].hi = f->fog ? 0x412 : 0x512;   /* ST, RGBAQ, XYZ2 (fog: XYZF2) */
     }
     const int materials = head_qw - VUF_CONSTS;
-    const int prefix = delta ? materials : vuf_material_upload(&b[1 + VUF_MAT0], materials);
-    s_vuf_trim = delta;
-    const unsigned changed = delta ? vuf_material_delta(&b[1 + VUF_MAT0], live)
-                                   : g_vu_sparse_materials ? live : ~0u;
-    if (delta) {
+    const unsigned changed = vuf_material_delta(&b[1 + VUF_MAT0], live);
+    {
         ++ep_stats.material_runs;
         ep_stats.material_slots+=__builtin_popcount(live);
         ep_stats.material_dirty+=__builtin_popcount(live & changed);
     }
-    const int packet = vuf_pack(&s_pkt[s_cur][s_n], b, prefix, changed);
+    const int packet = vuf_pack(&s_pkt[s_cur][s_n], b, materials, changed);
 #ifdef AC3_NATIVE_PS2
-    if (s_vuf_trim) {
+    {
         const unsigned starts=changed & ~(changed<<1) & ~1u;
         ep_stats.trimmed_qw+=1+VUF_CONSTS+VUF_MATQ*__builtin_popcount(changed)+__builtin_popcount(starts)-packet;
     }
     /* Include additional UNPACK headers in the cost. */
     const int sent = packet - 1 - VUF_CONSTS;
-    hw_stats.material_unchanged += delta && !changed;
+    hw_stats.material_unchanged += !changed;
     hw_stats.material_sent += sent;
     hw_stats.material_saved += materials - sent;
 #endif
@@ -656,7 +622,7 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
     const HiresTarget *target = &s_hr[s_hr_draw];
     const int bx = txx((1024 + target->x) << 4), by = txy((1024 + target->y) << 4);
     float limits[8] __attribute__((aligned(16)));
-    const int pad = g_far_tight_bounds && !s_vuf_near && s_scissor2 != ~0ull ? 1 : 16;
+    const int pad = !s_vuf_near && s_scissor2 != ~0ull ? 1 : 16;
     limits[0] = bx + 16 * (int)(s_scissor2 & 2047) - pad;
     limits[1] = by + 16 * (int)((s_scissor2 >> 32) & 2047) - pad;
     limits[4] = bx + 16 * (int)((s_scissor2 >> 16) & 2047) + 16 + pad;
@@ -735,60 +701,65 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
             step[0] = step[1] = step[2] = step[3] = 0;
             s_n += group;
         }
-        uint32_t dest = VUF_VTX;
-        if (tl->packed) {
-            /* room() reserved the entire group, including CNT and REF tags.
-             * Close the origin block once, then emit adjacent REF templates. */
-            cnt_close();
-            for (int i = 0; i < group; dest += tl[i++].nv) {
-                qword *tag = &s_pkt[s_cur][s_n++];
-#ifdef _EE
-                if (g_far_mmi_tags) {
-                    /* PCPYLD puts the destination in bits 96..105. Both
-                     * operands of the 128-bit copy are qword aligned. */
-                    __asm__ volatile(
-                        "lq $8, 0(%0)\n"
-                        "pcpyld $9, %2, $0\n"
-                        "por $8, $8, $9\n"
-                        "sq $8, 0(%1)\n"
-                        : : "r"(tl[i].verts), "r"(tag), "r"((uint64_t)dest << 32)
-                        : "$8", "$9", "memory");
-                    continue;
-                }
-#endif
-                FarVertexRef ref = *(const FarVertexRef *)tl[i].verts;
-                ref.unpack |= dest;
-                memcpy(tag, &ref, sizeof ref);
-            }
-            s_cnt = s_n++;
-            s_ref_pending |= f->arena_bit;
-            s_ref_qw += ((dest - VUF_VTX) / 2);
-#ifdef AC3_NATIVE_PS2
-            hw_stats.packed_saved += ((dest - VUF_VTX) / 2);
-#endif
-        } else {
-            for (int i = 0; i < group; dest += tl[i++].nv)
-                dma_ref(f->arena_bit, tl[i].verts, (int)tl[i].nv, VIF_NOP, VIF_UNPACK_V4_32(tl[i].nv, dest));
-        }
         if (group > 1) {
-            /* a REF unpacks whole qwords: up to three words past the quads,
-             * under the next tile's; past the last one's only if they fit */
+            /* Nothing but REF tags, two a tile, one after another behind the
+             * open CNT: room() above has made place for all of them. */
+            cnt_close();
+            qword *tag = &s_pkt[s_cur][s_n];
+            uint32_t at = VUF_VTX, sum = 0;
+            for (int i = 0; i < group; ++i, ++tag) {
+                if (tl[i].packed) {
+                    FarVertexRef ref = *(const FarVertexRef *)tl[i].verts;
+                    ref.unpack |= at;
+                    memcpy(tag, &ref, sizeof ref);
+                    sum += tl[i].nv / 2u;
+                } else {
+                    tag->lo = DMA_TAG(DMA_REF, tl[i].nv, (uint32_t)(uintptr_t)tl[i].verts & 0x7FFFFFF0u);
+                    tag->hi = (uint64_t)VIF_UNPACK_V4_32(tl[i].nv, at) << 32;
+                    sum += tl[i].nv;
+                }
+                at += tl[i].nv;
+            }
+            /* A REF unpacks whole qwords: up to three words past the quads,
+             * under the next tile's; past the last one's only if they fit.
+             * (A near tile with a part of its quads can begin anywhere.) */
             const uint32_t limit = s_vuf_dblk >= 0 ? 600u : 613u;
             uint32_t to = VUF_QUADS;
-            for (int i = 0; i < group; ++i) {
+            int i = 0;
+            for (; i < group; ++i, ++tag) {
                 const uint32_t w = FAR_VU_QUAD_WORDS * tl[i].nq, qwc = (w + 3) / 4;
-                if (!((uintptr_t)tl[i].quads & 15) && to + 4 * qwc <= limit)
-                    dma_ref(f->arena_bit, tl[i].quads, (int)qwc, VIF_NOP, VIF_UNPACK(0x6E, 4 * qwc, 1, to));
-                else {
-                    uint32_t *x = (uint32_t *)&s_pkt[s_cur][s_n];
-                    *x++ = VIF_UNPACK(0x6E, w, 1, to);
-                    memcpy(x, tl[i].quads, w * 4); x += w;
-                    while ((uintptr_t)x & 15) *x++ = VIF_NOP;
-                    s_n = (int)((qword *)x - s_pkt[s_cur]);
-                }
+                if (((uintptr_t)tl[i].quads & 15) || to + 4 * qwc > limit) break;
+                tag->lo = DMA_TAG(DMA_REF, qwc, (uint32_t)(uintptr_t)tl[i].quads & 0x7FFFFFF0u);
+                tag->hi = (uint64_t)VIF_UNPACK(0x6E, 4 * qwc, 1, to) << 32;
+                sum += qwc; to += w;
+            }
+            s_n = (int)(tag - s_pkt[s_cur]);
+            s_cnt = s_n++;
+            s_ref_pending |= f->arena_bit;
+            s_ref_qw += sum;
+            for (; i < group; ++i) {
+                const uint32_t w = FAR_VU_QUAD_WORDS * tl[i].nq;
+                uint32_t *x = (uint32_t *)&s_pkt[s_cur][s_n];
+                *x++ = VIF_UNPACK(0x6E, w, 1, to);
+                memcpy(x, tl[i].quads, w * 4); x += w;
+                while ((uintptr_t)x & 15) *x++ = VIF_NOP;
+                s_n = (int)((qword *)x - s_pkt[s_cur]);
                 to += w;
             }
-        } else if (inline_first) {
+            vif_qword(&s_pkt[s_cur][s_n++], VIF_NOP, VIF_NOP, VIF_NOP, prog);
+            t += group - 1;
+            continue;
+        }
+        if (tl->packed) {
+            cnt_close();
+            FarVertexRef ref = *(const FarVertexRef *)tl->verts;
+            ref.unpack |= VUF_VTX;
+            memcpy(&s_pkt[s_cur][s_n++], &ref, sizeof ref);
+            s_cnt = s_n++;
+            s_ref_pending |= f->arena_bit;
+            s_ref_qw += tl->nv / 2u;
+        } else dma_ref(f->arena_bit, tl->verts, (int)tl->nv, VIF_NOP, VIF_UNPACK_V4_32(tl->nv, VUF_VTX));
+        if (inline_first) {
             uint32_t *x = (uint32_t *)&s_pkt[s_cur][s_n];
             *x++ = VIF_UNPACK(0x6E, words, 1, VUF_QUADS);
             memcpy(x, tl->quads, words * 4); x += words;
@@ -799,7 +770,6 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
             dma_ref(f->arena_bit, tl->quads, (int)qwc, VIF_NOP, VIF_UNPACK(0x6E, 4 * qwc, 1, VUF_QUADS));
         }
         vif_qword(&s_pkt[s_cur][s_n++], VIF_NOP, VIF_NOP, VIF_NOP, prog);
-        if (group > 1) { t += group - 1; continue; }
         /* the quads, in chunks, by reference where a chunk starts on 16
          * bytes (far_terrain.c aligns each tile's): read in whole qwords,
          * the up to three words past its last quad unpacked too, after it

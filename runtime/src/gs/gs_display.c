@@ -124,7 +124,6 @@ static void display_set(uint64_t pmode, uint64_t dispfb, uint64_t display)
 
 #ifdef AC3_NATIVE_PS2
 static int s_flight_window;
-int g_flight_overlap = 1;
 static uint64_t s_pending_fb;
 
 /* the picture that waits is shown, and the packets after it may go (in the
@@ -168,7 +167,7 @@ void gsb_flight_window(int open)
 {
     if (s_flip_pending && open) flight_flip_commit(1);
     if (open) ep_victim_flight();
-    s_flight_window = open && g_flight_overlap;
+    s_flight_window = open;
 }
 /* ... and its last packet goes at once, not with the next picture's first */
 void gsb_flight_send(void) { gsb_flush(); }

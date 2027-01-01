@@ -158,8 +158,6 @@ static uint32_t s_ref_qw;                 /* qwords the open chain reads by refe
 static int s_ref_dirty;                   /* referenced data was written since the last cache write-back */
 /* Short writes into persistent tile arrays. Large writes, fragmented
  * updates and producers without bounds still take the full write-back. */
-int g_ref_ranges = 1;
-int g_ref_bridge = 1;
 uint32_t g_ref_full_flushes, g_ref_range_syncs, g_ref_fragmented, g_ref_large;
 static struct { uintptr_t lo, hi; } s_ranges[8];
 static unsigned s_nranges;
@@ -174,7 +172,7 @@ void gsb_ref_written(void) { s_ref_dirty = 1; s_nranges = 0; s_dirty_bytes = 0; 
 void gsb_ref_range(const void *p, uint32_t bytes)
 {
     if (!bytes || s_ref_dirty) return;
-    if (!g_ref_ranges || bytes >= 8192) {
+    if (bytes >= 8192) {
         if (bytes >= 8192) ++g_ref_large;
         gsb_ref_written(); return;
     }
@@ -193,7 +191,7 @@ void gsb_ref_range(const void *p, uint32_t bytes)
     }
     /* At capacity bridge at most one clean cache line instead of forcing
      * a full writeback for a ninth small region. Charge the gap too. */
-    if (first == end && s_nranges == 8 && g_ref_bridge) {
+    if (first == end && s_nranges == 8) {
         if (first && lo - s_ranges[first - 1].hi <= 64) {
             --first;
             s_dirty_bytes -= s_ranges[first].hi - s_ranges[first].lo;

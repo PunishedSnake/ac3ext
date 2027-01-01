@@ -2079,11 +2079,10 @@ finished:
  * to 64 tiles. Corners not baked yet, and the sea, hide nothing. eye: the
  * world position >> 12; dir: the sun's direction in world axes (y down). sun_flare (effects_draw.c) leaves the flare out when it
  * is hidden: it no longer shines through mountains. */
-int g_sun_occlusion = 1;   /* (setting-free; 0: the flare whenever the sun is on screen, as before) */
 
 int far_land_hides_sun(s32 eye_x, s32 eye_y, s32 eye_z, s32 dir_x, s32 dir_y, s32 dir_z)
 {
-    if (!g_sun_occlusion || !fm_sync()) return 0;
+    if (!fm_sync()) return 0;
     /* (corners the march meets baked as it goes, as the far mesh does; with
      * VIEW DISTANCE off nothing else bakes them) */
     if (s_new_left < 16) s_new_left = 16;

@@ -148,7 +148,6 @@ typedef struct { u16 page, clut; u8 cu, cv, natural, valid; } TvCell;
 static TvCell s_cell[TV_CELLS];
 static u32 s_cell_next;
 
-int g_tv_scan = 1;
 u32 g_tv_scans, g_tv_bad;
 static int cell_rgb(const u16 *raw, const u16 *pal, u32 depth)
 {
@@ -238,7 +237,7 @@ static int cell_natural(u32 page, u32 clut, u32 cu, u32 cv)
         static uint16_t raw[16 * 64];
         if (texels && pal) {
             for (u32 y = 0; y < 64; ++y) memcpy(raw + 16 * y, texels + 128 * (64 * cv + y) + 32 * cu, 32);
-            natural = g_tv_scan ? cell_scan(raw, pal, 0) : cell_rgb(raw, pal, 0);
+            natural = cell_scan(raw, pal, 0);
         }
     } else if (vram_read && depth < 2) {
         const int tx = (int)(page & 15) * 64, ty = (int)((page >> 4) & 1) * 256;
@@ -247,9 +246,9 @@ static int cell_natural(u32 page, u32 clut, u32 cu, u32 cv)
         vram_read(tx + (int)cu * w, ty + (int)cv * 64, w, 64, raw, w);
         vram_read((int)(clut & 63) * 16, (int)(clut >> 6), depth == 0 ? 16 : 256, 1, pal, 256);
         ++g_tv_scans;
-        natural = g_tv_scan ? cell_scan(raw, pal, depth) : cell_rgb(raw, pal, depth);
+        natural = cell_scan(raw, pal, depth);
 #ifdef AC3_TEST_SCRIPT
-        if (g_tv_scan && natural != cell_rgb(raw, pal, depth)) ++g_tv_bad;
+        if (natural != cell_rgb(raw, pal, depth)) ++g_tv_bad;
 #endif
     }
     TvCell *c = &s_cell[s_cell_next++ % TV_CELLS];

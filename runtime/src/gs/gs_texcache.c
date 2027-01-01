@@ -216,7 +216,6 @@ static int texture_slot(int tpx, int tpy, int depth)
     return blk;
 }
 
-int g_page_directory = 1;
 
 static inline void adaptive_evict(const TexSlot *s);  /* gs_adaptive.h */
 
@@ -274,7 +273,7 @@ static int texture_slot_lookup(int tpx, int tpy, int depth)
     static unsigned char page_slot[128];
     const unsigned key = page_key(tpx, tpy, depth);
     const int indexed = page_indexable(tpx,tpy,depth);
-    const int limit = indexed && g_page_directory ? 0 : TEXC_SLOTS;
+    const int limit = indexed ? 0 : TEXC_SLOTS;
     for (int probe = -1; probe < limit; ++probe) {
         const int i = probe < 0 ? page_slot[key] : probe;
         if (i >= TEXC_SLOTS || (probe >= 0 && i == page_slot[key])) continue;

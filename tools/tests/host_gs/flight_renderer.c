@@ -1,11 +1,12 @@
 /* host_gs/flight_renderer.c - the GS backend for flight.c */
 #define display_present display_present_waiting      /* (ours is below) */
+extern int g_far_mmi_tags __attribute__((weak));
 #include "runtime/src/gs_backend.c"
 #undef display_present
 
 int host_gs_start(void)
 {
-    g_far_mmi_tags = 0;                      /* (its C) */
+    if (&g_far_mmi_tags) g_far_mmi_tags = 0;            /* (until 1 January 2027: its C) */
     return gsb_init();
 }
 void display_present(uint32_t start, uint32_t mode, int off)

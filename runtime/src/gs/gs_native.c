@@ -37,10 +37,6 @@ static inline uint32_t native_key(const NativePoly *np)
  * and depth come with the polygon. */
 static void native_draw_list(RasterState *rs, const NativePoly *pool, const NativePoly **list, int count, uint8_t *done);
 
-int g_native_palette_pairs = 1;
-int g_native_vu_models = 1;
-int g_native_strips = 1;
-int g_vu_images = 1;   /* cached images through the VU1 model path too (0: on the EE, as before) */
 
 /* Within one OT slot, turn alternating opaque palettes ABAB into AABB.
  * Only swap the middle primitives when they have disjoint screen bounds.
@@ -66,7 +62,6 @@ static inline int native_separate(const NativePoly *a, const NativePoly *b, unsi
 
 static void native_pair_palettes(const NativePoly **list, int count)
 {
-    if (!g_native_palette_pairs) return;
     for (int i = 0; i + 3 < count; ++i) {
         const NativePoly *a = list[i];
         const unsigned op = a->w[0] >> 24, page = (op & 16) ? 5 : 4;
@@ -155,7 +150,6 @@ static inline int nlast_env_same(const RasterState *rs)
  * tiles, bright threads along the canyon's walls). With half a texel added
  * the corners stand on the centres, as the terrain's programs have it. Not
  * without the filter: there the PS1's own rounding is wanted. */
-int g_half_texel = 1;
 /* one of them with a corner the GS does not count to, as a polygon of its own */
 static void native_far_corner(const RasterState *env, const NativePoly *np, int g, int tex, int n)
 {
@@ -179,7 +173,7 @@ static void native_far_corner(const RasterState *env, const NativePoly *np, int 
 }
 static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const NativePoly **list, int count, uint8_t *done)
 {
-    const float half = g_half_texel && (s_tex1_base >> 5 & 1) && s_tex1_base != ~0ull ? 0.5f : 0.0f;
+    const float half = (s_tex1_base >> 5 & 1) && s_tex1_base != ~0ull ? 0.5f : 0.0f;
     uint32_t key0 = 0, key1 = 0, key2 = 0;
     int have_state = 0;
     PrimState p;
@@ -229,11 +223,11 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
             layer_has_depth(op, np->vz)) {
 #ifdef AC3_NATIVE_PS2
             ++hw_stats.model_vu;
-            hw_stats.strip_quads += quad && g_native_strips;
+            hw_stats.strip_quads += quad;
 #endif
             /* The stream skips tex_bind and hence has no measured UV envelope. */
             adaptive_keep_full(p.tpx, p.tpy, p.depth);
-            gsb_vu_polygon(n, g_native_strips, cmd, stride, p.raw, g, 1, vx, vy, np, 1, 1, NULL);
+            gsb_vu_polygon(n, 1, cmd, stride, p.raw, g, 1, vx, vy, np, 1, 1, NULL);
             continue;
         }
         follows = 0;
@@ -317,22 +311,22 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
          * do framebuffers and decals. g_vu_images 0: images on the EE. */
         uint32_t vu_uv[4];
         int vu_image = 0;
-        if (rep && s_tex_src == 2 && ru.scale == 1 && g_vu_images) {
+        if (rep && s_tex_src == 2 && ru.scale == 1) {
             vu_image = 1;
             for (int v = 0; v < n; v++) {
                 if ((unsigned)ru_u[v] > 255u || (unsigned)ru_v[v] > 255u) { vu_image = 0; break; }
                 vu_uv[v] = (uint32_t)ru_u[v] | (uint32_t)ru_v[v] << 8;
             }
         }
-        const int stream = g_native_vu_models && tex && persp && !p.semi && zmode == 1;
+        const int stream = tex && persp && !p.semi && zmode == 1;
         if ((g_gs_vu1 || stream) && (!rep || vu_image) && s_fb_t < 0 && !g_gs_drawpath) {
 #ifdef AC3_NATIVE_PS2
             ++hw_stats.model_vu;
-            hw_stats.strip_quads += quad && g_native_strips;
+            hw_stats.strip_quads += quad;
 #endif
             /* ADC on the first two vertices isolates each strip even
              * when a triangle and a quad share the same GIF tag. */
-            const int strip = g_native_strips;
+            const int strip = 1;
             const uint64_t prim = prim_bits(strip ? 4 : 3, &p) & ~(1ull << 8);
             /* S and T per texel: the EE path's inv_w and inv_h below */
             const float su = vu_image ? 1.0f / (float)(1 << ru.tw_log) : 1.0f / 256.0f;

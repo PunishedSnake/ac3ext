@@ -80,12 +80,11 @@ static FtVertex s_vpool[FT_VPOOL];
  * Index zero means fallback. Both pools retire under models_sync. */
 static FarVertexRef s_packed[4096] __attribute__((aligned(64)));
 static u32 s_pused = 1;
-int g_far_packed = 1;
 static void pack_model(FtModel *m)
 {
     const u32 n = m->nv;
     m->packed = 0;
-    if (!g_far_packed || (n & 1) || !n || s_pused + 1 + n/2 > 4096) return;
+    if ((n & 1) || !n || s_pused + 1 + n/2 > 4096) return;
     m->packed = (u16)s_pused;
     FarVertexRef *ref = &s_packed[s_pused];
     *ref = far_vertex_ref((uintptr_t)(ref + 1), n);
@@ -395,7 +394,6 @@ typedef struct { s32 tx, tz; u32 addr, gen; } NvCache;
 static NvCache s_nvc[NVC];
 static u32 s_near_data[NVC * NVC_Q][FAR_VU_QUAD_WORDS] __attribute__((aligned(64)));
 /* Avoid rejecting dense city models solely on map material count. */
-int g_near_dense = 1;
 u32 g_near_hit, g_near_miss, g_near_busy, g_near_local_tiles, g_near_retry, g_near_bad;
 /* A cached model can be referenced by either or both picture lists.
  * Clear just the reclaimed arena's pins after the GPU releases its REFs. */
@@ -426,7 +424,7 @@ static int near_cache_slot(NvCache key, u32 span, int *hit)
 {
     const u32 bits = ((u32)key.tx * 0x9E3779B1u ^ (u32)key.tz * 0x85EBCA77u ^
                       key.addr * 0x2C1B3C6Du) >> (32 - NVC_LOG2);
-    const u32 probes = !g_near_dense ? 1u : 8u;
+    const u32 probes = 8u;
     int free_slot = -1;
     *hit = 0;
     for (u32 probe = 0; probe < probes; ++probe) {
@@ -609,7 +607,7 @@ int near_vu_tile(u32 index, u32 addr, s32 ox, s32 oy, s32 oz, int clip)
     const u32 (*quads)[FAR_VU_QUAD_WORDS] = &s_vq[m->q0];
     int tv = g_tv_tile;
     s32 tx, tz;
-    if (tv && m->nq <= (g_near_dense ? 64 : 8) && tv_tile_pos(&tx, &tz)) {
+    if (tv && m->nq <= 64 && tv_tile_pos(&tx, &tz)) {
         static int s_level = -1;
         if (s_level != tv_level()) { s_level = tv_level(); ++s_nvc_gen; }
         const u32 span = cache_span(m->nq);
@@ -759,8 +757,6 @@ void near_vu_end(int main)
 /* Only vary retained tiles. The near list is complete by now, so use
  * the spare tail of its frame buffer, nearest first. Keep DMA sources
  * immutable and fall back to the original model for a whole tile on overflow. */
-int g_far_variety = 1;
-int g_far_detail_cache = 1;
 /* Only transient CPU lists live here. The guest owns the first KiB.
  * No pointer to this workspace may survive the terrain walk.
  * A tile picked: its place in the grid, its model (the model's table is
@@ -772,11 +768,11 @@ typedef struct {
     u16 sizes[FT_VBANDS], heads[FT_VBANDS], next[FT_VTILES];
 } FtWork;
 _Static_assert(sizeof(FtWork) <= SPR_TERRAIN_BYTES && FT_VTILES < FT_NONE && FAR_VU_TABLES < 128, "terrain scratch overflow");
+#ifndef _EE
 static FtWork s_regular;
+#endif
 #ifdef _EE
-int g_far_scratch = 1;
-int g_far_row_vu0 = 1;
-#define FT_WORK (g_far_scratch ? (FtWork *)SPR_TERRAIN : &s_regular)
+#define FT_WORK ((FtWork *)SPR_TERRAIN)
 #else
 #define FT_WORK (&s_regular)
 #endif
@@ -785,83 +781,74 @@ int g_far_row_vu0 = 1;
 #define s_vband (FT_WORK->heads)
 #define s_vnext (FT_WORK->next)
 
-/* A one-quad cell would otherwise occupy four quad slots for alignment.
- * Retain its complete DMA line until the same scene buffer comes back.
- * Probe alternate lines before spilling into the normal tail. */
-typedef struct {
-    u32 q[FAR_VU_QUAD_WORDS];
-    u32 addr, gen, frame;
-    s16 x, z;
-    u32 level, index, pad;
-} DetailCell;
-_Static_assert(sizeof(DetailCell) == 64, "detail cache line");
-static DetailCell s_detail_cells[2][512] __attribute__((aligned(64)));
-static u32 s_detail_frame, s_detail_dirty[16];
-
-/* One tag per four quads. A large tile owns a contiguous span so the
- * VIF REF remains a single transfer. Smaller fills may have replaced any
- * part of an old span, so validate every tag before using the payload. */
-/* Coordinates and index have the same widths as FtWork.cells. */
-typedef struct { u32 gen, frame, addr; u16 index; u8 level, count; s16 x, z; } DetailTag;
-_Static_assert(sizeof(DetailTag) == 20, "detail tag budget");
-int g_dense_cache = 1;
+/* ---- the varied tiles ----
+ * TERRAIN VARIETY turns and tints a tile by its place, so its quads are a copy
+ * of the model's, the same in every picture of a map. They are kept here, once
+ * for both pictures' lists: VU1 reads them by reference while the EE makes the
+ * next list, so what the last two pictures used stays as it is. (Each list had
+ * a store of its own: everything was made and looked for twice.)
+ *
+ * A tile is found by its place in a directory of sets of four; its quads lie
+ * in a run of blocks, and each block knows its tile. New runs are taken in
+ * turn round the store, from tiles two pictures old or more. */
+enum { VT_TILES = 1024, VT_BLOCKS = 2048, VT_LOOK = 96 };
+typedef struct { u32 gen, addr; s16 x, z; u16 index, start; u32 seen; u8 level, count; } VariedTile;
+static VariedTile s_vt[VT_TILES];
+static u16 s_vt_of[VT_BLOCKS];           /* 1 + the tile a block belongs to */
+static u32 s_vt_quads[VT_BLOCKS * NVC_Q][FAR_VU_QUAD_WORDS] __attribute__((aligned(64)));
+static u32 s_detail_frame, s_vt_next;    /* (the picture's number; the next run is looked for from there) */
 u32 g_detail_hits, g_detail_fills, g_detail_tail, g_detail_checks, g_detail_bad;
-
-u32 g_detail_alt, g_tail_single, g_tail_multi, g_tail_large, g_tail_quads;
-
-/* The primary index repeats every 32 x 16 cells. Mix the high coordinate
- * bits into the odd stride so repeated blocks spread out. The current
- * picture owns every line it has touched until arena retirement. */
-static DetailCell *detail_single(u32 buf, s32 x, s32 z, u32 addr, u32 index, u32 level)
+u32 g_tail_single, g_tail_multi, g_tail_large, g_tail_quads;
+static inline int vt_busy(const VariedTile *t) { return s_detail_frame - t->seen < 2; }
+static void vt_drop(VariedTile *t)
 {
-    const u32 base = ((u32)x & 31u) | (((u32)z & 15u) << 5);
-    const u32 step = (((u32)x >> 5) * 173u + ((u32)z >> 4) * 67u + 97u) | 1u;
-    DetailCell *victim = NULL;
-    u32 oldest = 0;
-    for (u32 p = 0; p < 4u; ++p) {
-        DetailCell *e = &s_detail_cells[buf][(base + p * step) & 511u];
-        const u32 age = s_detail_frame - e->frame;
-        if (!age) continue;
-        if (e->gen == s_nvc_gen && e->addr == addr && e->index == index &&
-            e->x == x && e->z == z && e->level == level) {
-            victim = e;
-            break;
-        }
-        if (age > oldest) { oldest = age; victim = e; }
-    }
-    if (victim && victim != &s_detail_cells[buf][base]) ++g_detail_alt;
-    return victim;
+    for (u32 i = 0; t->count && i < cache_span(t->count); ++i) s_vt_of[t->start + i] = 0;
+    t->count = 0;
 }
-
-static int detail_slot(DetailTag *tags, DetailTag key, u32 span, int *hit)
+/* span free blocks in a row; VT_BLOCKS: none within reach */
+static u32 vt_run(u32 span)
 {
-    const u32 bits = (u32)key.x * 17u + (u32)key.z * 61u;
-    int victim = -1;
-    u32 oldest = 0;
-    *hit = 0;
-    const u32 probes = !g_dense_cache ? 1u : 8u;
-    for (u32 probe = 0; probe < probes; ++probe) {
-        const u32 id = cache_probe(bits, probe, span, span);
-        u32 age = ~0u;
-        int same = 1;
-        for (u32 q = 0; q < span; ++q) {
-            const DetailTag *t = &tags[id + q];
-            if (t->frame == key.frame) { age = 0; same = 0; break; }
-            if (key.frame - t->frame < age) age = key.frame - t->frame;
-            if (same && (t->gen != key.gen || t->addr != key.addr || t->index != key.index ||
-                t->count != key.count || t->level != key.level || t->x != key.x || t->z != key.z))
-                same = 0;
-            if (!same && age <= oldest) break;
-        }
-        if (same) { *hit = 1; return (int)id; }
-        if (age > oldest) { oldest = age; victim = (int)id; }
+    u32 at = s_vt_next, run = 0;
+    for (u32 looked = 0; looked < VT_LOOK + span; ++looked, ++at) {
+        if (at + span - run > VT_BLOCKS) { at = 0; run = 0; }
+        const u32 of = s_vt_of[at];
+        if (of && vt_busy(&s_vt[of - 1])) { run = 0; continue; }
+        if (++run < span) continue;
+        at -= span - 1;
+        for (u32 i = 0; i < span; ++i) if (s_vt_of[at + i]) vt_drop(&s_vt[s_vt_of[at + i] - 1]);
+        s_vt_next = at + span;
+        return at;
     }
-    return victim;
+    return VT_BLOCKS;
+}
+/* The tile's own quads: 1 they are in t, 0 t is a place to make them in (its
+ * run taken), -1 no room. */
+static int vt_find(s32 x, s32 z, u32 addr, u32 index, u32 level, u32 n, VariedTile **at)
+{
+    VariedTile *const set = &s_vt[(((u32)x * 17u + (u32)z * 61u) & (VT_TILES / 4 - 1)) * 4], *old = NULL;
+    for (u32 i = 0; i < 4; ++i) {
+        VariedTile *t = &set[i];
+        if (t->x == x && t->z == z && t->count == n && t->gen == s_nvc_gen && t->addr == addr && t->index == index && t->level == level) {
+            t->seen = s_detail_frame; *at = t;
+            return 1;
+        }
+        if (!t->count) { if (!old || old->count) old = t; }
+        else if (!vt_busy(t) && (!old || (old->count && s_detail_frame - t->seen > s_detail_frame - old->seen))) old = t;
+    }
+    if (!old) return -1;
+    vt_drop(old);
+    const u32 span = cache_span(n), start = vt_run(span);
+    if (start == VT_BLOCKS) return -1;
+    *old = (VariedTile){ s_nvc_gen, addr, (s16)x, (s16)z, (u16)index, (u16)start, s_detail_frame, (u8)level, (u8)n };
+    for (u32 i = 0; i < span; ++i) s_vt_of[start + i] = (u16)(old - s_vt + 1);
+    *at = old;
+    return 0;
 }
 
 /* The tail is filled downwards. Identical ranges from the last pass
  * in THIS arena can remain read-only. Track near writes even on frames
  * that never reach the far pass. No older allocation may be reused. */
+typedef struct { u32 gen, frame, addr; u16 index; u8 level, count; s16 x, z; } DetailTag;
 typedef struct { DetailTag key; u32 start; } TailRange;
 static TailRange s_tail[2][256];
 static u32 s_tail_pass[2], s_tail_dirty;
@@ -891,47 +878,13 @@ static int tail_match(u32 buf, u32 start, DetailTag key)
 static void vary_detail(FarVuTile *tile, const FtModel *m, s32 x, s32 z, u32 buf, u32 *end)
 {
     const u32 n = tile->nq, index = (u32)(m - s_model);
-    if (n == 1 && s_detail_frame) {
-        const u32 level = tv_level();
-        DetailCell *e = detail_single(buf, x, z, m->addr, index, level);
-        if (e) {
-            if (e->gen != s_nvc_gen || e->addr != m->addr || e->index != index ||
-                e->x != x || e->z != z || e->level != level) {
-                if (!tv_tile(x, z, index, m->addr)) return;
-                memcpy(e->q, tile->quads, sizeof e->q);
-                vary_quad(m, e->q);
-                e->x = x; e->z = z; e->addr = m->addr; e->index = index; e->gen = s_nvc_gen; e->level = level;
-                const u32 id = (u32)(e - s_detail_cells[buf]);
-                s_detail_dirty[id >> 5] |= 1u << (id & 31);
-#ifdef FT_CHECK
-            } else if ((((u32)(x + z) + s_detail_frame) & 63) == 1 && tv_tile(x, z, index, m->addr)) {
-                u32 ref[FAR_VU_QUAD_WORDS];
-                ++g_detail_checks;
-                memcpy(ref, tile->quads, sizeof ref);
-                vary_quad(m, ref);
-                if (memcmp(ref, e->q, sizeof ref)) ++g_detail_bad;
-#endif
-            }
-            e->frame = s_detail_frame;
-            tile->quads = (const uint32_t *)e->q;
-            return;
-        }
-    }
-    /* Each list owns its cache until terrain_begin_picture retires that
-     * arena's DMA. Never evict a line already referenced in this picture.
-     * Keep CPU tags separate from the DMA payload so a hit dirties no REF. */
-    if (g_far_detail_cache && n >= 2 && n <= (g_dense_cache ? 64 : 8) && s_detail_frame) {
-        static DetailTag tags[2][NVC];
-        static u32 payload[2][NVC * NVC_Q][FAR_VU_QUAD_WORDS] __attribute__((aligned(64)));
-        const DetailTag key = {s_nvc_gen, s_detail_frame, m->addr, index, tv_level(), n, x, z};
-        const u32 span = cache_span(n);
-        int hit;
-        const int id = detail_slot(tags[buf], key, span, &hit);
-        if (id >= 0) {
-            if (span & (span-1)) g_compact_saved += (span < 4 ? 4 : span < 8 ? 8 : 16) - span;
-            u32 (*data)[FAR_VU_QUAD_WORDS] = payload[buf] + id * NVC_Q;
-            if (!hit) {
-                if (!tv_tile(x, z, index, m->addr)) return;
+    VariedTile *t;
+    if (n <= 64) {
+        const int known = vt_find(x, z, m->addr, index, tv_level(), n, &t);
+        if (known >= 0) {
+            u32 (*const data)[FAR_VU_QUAD_WORDS] = &s_vt_quads[t->start * NVC_Q];
+            if (!known) {
+                if (!tv_tile(x, z, index, m->addr)) { vt_drop(t); return; }
                 memcpy(data, tile->quads, n * sizeof *data);
                 for (u32 q = 0; q < n; ++q) vary_quad(m, data[q]);
                 display_far_range(data, n * sizeof *data);
@@ -949,10 +902,6 @@ static void vary_detail(FarVuTile *tile, const FtModel *m, s32 x, s32 z, u32 buf
                     }
                 }
 #endif
-            }
-            for (u32 q = 0; q < span; ++q) {
-                if (!hit) tags[buf][id + q] = key;
-                else tags[buf][id + q].frame = s_detail_frame;
             }
             tile->quads = (const uint32_t *)data;
             return;
@@ -1317,7 +1266,7 @@ void far_terrain(u32 position, bool on, s32 near_cut)
             /* depth: nearest - margin <= r20 rx + (r21 ry + r22 rz) < farthest */
             FtVertex row;
 #ifdef _EE
-            if (g_far_row_vu0) {
+            {
                 union { float f; u32 u; } z = {rz};
                 __asm__ volatile(
                     "lqc2 $vf1, 0(%1)\n"
@@ -1327,10 +1276,11 @@ void far_terrain(u32 position, bool on, s32 near_cut)
                     "vadd.xyzw $vf4, $vf4, $vf1\n"
                     "sqc2 $vf4, 0(%0)\n"
                     : : "r"(&row), "r"(&bias), "r"(&slope), "r"(z.u) : "memory");
-            } else
-#endif
+            }
+#else
             row = (FtVertex){bias.x + slope.x*rz, bias.y + slope.y*rz,
                              bias.z + slope.z*rz, bias.w + slope.w*rz};
+#endif
             const float d0 = row.w;
             clip_run(&lo, &hi, r[2][0], d0, pick_to);
             clip_run(&lo, &hi, -r[2][0], -d0, -pick_from);
@@ -1473,7 +1423,7 @@ void far_terrain(u32 position, bool on, s32 near_cut)
         }
         /* Every tile is written once, at its place, the nearest band first:
          * variation has room for so many, and the nearest get it. */
-        const int varied = g_far_variety && tv_level();
+        const int varied = tv_level();
         if (varied) { ++s_detail_frame; tail_begin(buf); }
         u32 end = NQ_MAX;
         static u16 at[FAR_VU_ORDERS];
@@ -1493,7 +1443,7 @@ void far_terrain(u32 position, bool on, s32 near_cut)
                 dst->o[2] = r[2][0] * rx + r[2][1] * ry + r[2][2] * rz;
                 dst->local_mats = m->mat_over;
                 dst->material_mask = m->mat_over ? 0 : m->material_mask;
-                dst->packed = g_far_packed && m->packed;
+                dst->packed = m->packed;
                 dst->fade = (u8)fade;
                 dst->verts = dst->packed ? (const void *)&s_packed[m->packed] : (const void *)&s_vpool[m->v0];
                 dst->nv = m->nv; dst->radius = (u16)m->radius256 << 8; dst->table = m->table; dst->clip = 0;
@@ -1502,19 +1452,6 @@ void far_terrain(u32 position, bool on, s32 near_cut)
                 if (varied) vary_detail(dst, m, x, z, buf, &end);
             }
         if (varied) {
-            /* Submit adjacent cache lines in order before testing the range limit. */
-            for (u32 w = 0; w < 16; ++w) {
-                u32 bits = s_detail_dirty[w];
-                s_detail_dirty[w] = 0;
-                while (bits) {
-                    const unsigned first = ac3_low_bit(bits);
-                    const u32 rest = ~(bits >> first);
-                    const unsigned run = rest ? (unsigned)ac3_low_bit(rest) : 32u;
-                    DetailCell *e = &s_detail_cells[buf][32 * w + first];
-                    display_far_range(e, run * sizeof *e);
-                    bits = first + run == 32 ? 0 : bits & (~0u << (first + run));
-                }
-            }
             if (buf == s_nbuf) s_nq_end = end & ~3u;
             const u32 detail = NQ_MAX - end, total = detail + (buf == s_nbuf ? s_nq : 0);
             if (detail > g_detail_quad_peak) g_detail_quad_peak = detail;
