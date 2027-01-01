@@ -62,9 +62,17 @@ u32 palette_animate(u32 orderTable, u32 packet, u32 list, s32 count)
     
     GUEST_FRAME(frame, 0x28);
     for (s32 index = 0; index < count; ++index, list += 12) {
-        const u8 to[3] = { (u8)mem_r8(list + 8), (u8)mem_r8(list + 9), (u8)mem_r8(list + 10) };
-        u16 shades[16];
-        palette_light(mem_r16(list + 6), to, mem_r16s(list + 2), mem_r16s(list + 4), shades);
+        /* (both pictures of a tick show a light alike: its 16 shades once) */
+        static struct { u32 entry[3], phase, haze; u16 shades[16]; } kept[32] __attribute__((aligned(64)));
+        __typeof__(kept[0]) mine, *const k = index < 32 ? &kept[index] : &mine;
+        const u32 entry[3] = { mem_r32(list), mem_r32(list + 4), mem_r32(list + 8) };
+        const u32 phase = mem_r32(mem_r32(G_SCENE) + 40), haze = mem_r32(mem_r32(mem_r32(G_WORLD) + K_PALETTE_INFO) + 8);
+        if (index >= 32 || !k->entry[0] || memcmp(k->entry, entry, sizeof entry) || k->phase != phase || k->haze != haze) {
+            const u8 to[3] = { (u8)mem_r8(list + 8), (u8)mem_r8(list + 9), (u8)mem_r8(list + 10) };
+            palette_light(mem_r16(list + 6), to, mem_r16s(list + 2), mem_r16s(list + 4), k->shades);
+            memcpy(k->entry, entry, sizeof entry); k->phase = phase; k->haze = haze;
+        }
+        const u16 *const shades = k->shades;
         u32 depths = mem_r32(mem_r32(G_WORLD) + K_PALETTE_DEPTHS);
         const u32 paletteIndex = mem_r16(list);
         const u32 destination = (((u32)((((s16)(paletteIndex)) >> 4) + 256)) << 16)
@@ -79,6 +87,10 @@ u32 palette_animate(u32 orderTable, u32 packet, u32 list, s32 count)
             if (texel) *texel = px;
             packet = dr_link(orderTable + 4u * ((u32)(mem_r16s(depths))), run, packet);
         }
+    }
+    if (count > 0) {   /* (as palette_light leaves it) */
+        const u32 haze = mem_r32(mem_r32(mem_r32(G_WORLD) + K_PALETTE_INFO) + 8);
+        geom_far((s32)((haze & 255) << 4), (s32)((haze >> 8 & 255) << 4), (s32)((haze >> 16 & 255) << 4));
     }
     return packet;
 }
