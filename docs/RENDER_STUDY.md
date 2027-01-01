@@ -98,8 +98,8 @@ wait it is 1 in 142.
   dump of the same flight (other buttons, another HUD width). `vu_model_test.py` checks its
   stalls, its kicks and its watch over memory on a program made for that.
 - Left out: EE and DMA in each other's way on the bus, GS page breaks, CLUT loads.
-  All of them make a PS2 slower. The order of the links would stay; the GS's share
-  could grow by half and still be the smallest.
+  All of them make a PS2 slower. The GS could take half as long again
+  and still be nowhere near the limit.
 - No figure for split screen: a dump does not hold the second player's models.
 
 ## What to do, in order
