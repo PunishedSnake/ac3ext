@@ -180,6 +180,7 @@ three settings each), and two checks for what PCSX2 cannot show.
 | A3 | `vu1_far` tints near ground and far tiles by the same path; for the far ones, which the GS fogs, the tint is a multiplication by zero: some 30 cycles of a quad's 208 | open, goes with P4 |
 | A4 | SPEED_IDEAS.md N7 called VU1 no limit, from a figure for one pass | corrected |
 | A5 | The sampler of `pcprof.c` still reads the wrong program counter | known, open |
+| A6 | The PS2 toolchain is pinned by checksum, but its download address rolls. Upstream put a new archive there on 1 January, 17:26 UTC, and since then a first build from source stops at "checksum mismatch", CI's too. An installed toolchain and the finished builds are not affected | open: new checksums after a test, or a copy of the pinned archives in our own release |
 
 Came out clean:
 
