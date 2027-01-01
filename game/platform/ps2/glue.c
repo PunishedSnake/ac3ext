@@ -256,7 +256,6 @@ uint32_t ep_heap_available(uint32_t *capacity)
     *capacity = whole;
     return available;
 }
-#if defined(AC3_SCRIPTED) || defined(AC3_DEBUG)
 void memory_note(const char *when)
 {
     u32 whole;
@@ -269,7 +268,13 @@ void memory_note(const char *when)
         free(p);
     }
     rt_log("memory: %s: %u KB of %u free, %u in one piece\n", when, (unsigned)(left >> 10), (unsigned)(whole >> 10), (unsigned)(low >> 10));
+    uint32_t old[EP_OWNERS];
+    ep_from_before(old);
+    rt_log("memory: %s: pool KB work/mip/land/disc %u/%u/%u/%u, of earlier missions %u/%u/%u/%u\n", when,
+           (unsigned)(ep_stats.live[EP_WORK] >> 10), (unsigned)(ep_stats.live[EP_MIP] >> 10), (unsigned)(ep_stats.live[EP_LAND] >> 10), (unsigned)(ep_stats.live[EP_SHELF] >> 10),
+           (unsigned)(old[EP_WORK] >> 10), (unsigned)(old[EP_MIP] >> 10), (unsigned)(old[EP_LAND] >> 10), (unsigned)(old[EP_SHELF] >> 10));
 }
+#if defined(AC3_SCRIPTED) || defined(AC3_DEBUG)
 /* How long the player waits for the disc: from the moment the game's loader is
  * at work (a record, a piece of its program, a mission's) to when it is not. */
 extern u32 psx_field_count(void);
@@ -284,18 +289,37 @@ static void loads_watch(u32 phase)
     rt_log("loads: %u fields from field %u, phase %08X; %u in all\n", (unsigned)(now - since), (unsigned)since, (unsigned)from, (unsigned)all);
     since = 0;
 }
-/* once a frame: at every change of what the game is about, and the least there was */
+#endif
+/* Once a step of the game: at every change of what it is about, a second in,
+ * and the least there was. A mission that ends leaves one line of what it
+ * took (tools/mission_memory.py makes a table of them). The largest block is
+ * found by asking for it, which the renderer never does; at a change of phase
+ * nobody notices, and without a log nobody asks. */
 void memory_watch(u32 phase, s32 mission)
 {
-    loads_watch(phase);
-    static u32 s_phase, s_clock, s_least = ~0u;
-    static s32 s_mission;
+    static u32 s_phase, s_clock, s_least = ~0u, s_mission_least = ~0u, s_mission_pool, s_mission_pressure, s_mission_trims;
+    static s32 s_mission = -1;
     u32 whole;
+#if defined(AC3_SCRIPTED) || defined(AC3_DEBUG)
+    loads_watch(phase);
+#else
+    if (!rt_logging()) return;
+#endif
     const bool changed = phase != s_phase || mission != s_mission;
     if (changed) s_clock = 0;
+    if (mission != s_mission) {
+        if (s_mission_least != ~0u)
+            rt_log("memory: mission %d took: least free %u KB, pool peak %u KB, pressure %u, trims %u\n", (int)s_mission, (unsigned)(s_mission_least >> 10),
+                   (unsigned)(s_mission_pool >> 10), (unsigned)s_mission_pressure, (unsigned)(ep_stats.trimmed - s_mission_trims));
+        s_mission_least = ~0u; s_mission_pool = s_mission_pressure = 0; s_mission_trims = ep_stats.trimmed;
+        ep_next_era();
+    }
     s_phase = phase; s_mission = mission;
     if (++s_clock % 60) return;
     const u32 left = heap_free(&whole);
+    if (left < s_mission_least) s_mission_least = left;
+    if (ep_stats.bytes > s_mission_pool) s_mission_pool = ep_stats.bytes;
+    if (ep_stats.pressure > s_mission_pressure) s_mission_pressure = ep_stats.pressure;
     if (s_clock == 60 || left + 0x20000u < s_least) {
         char text[48];
         if (left < s_least) s_least = left;
@@ -303,7 +327,6 @@ void memory_watch(u32 phase, s32 mission)
         memory_note(text);
     }
 }
-#endif
 
 /* Block reads for the GPU's bulk image transfers. */
 void ram_read_block(uint32_t addr, uint32_t *dst, uint32_t words)

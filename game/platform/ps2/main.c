@@ -484,11 +484,9 @@ int main(int argc, char **argv)
             ep_stats.service_total += elapsed;
             if (elapsed > ep_stats.service_peak) ep_stats.service_peak = elapsed;
         }
-#if defined(AC3_SCRIPTED) || defined(AC3_DEBUG)
         void memory_watch(u32 phase, s32 mission);
         const u32 scene = mem_r32(0x800BCE60u);                         /* (G_SCENE; + 908 the mission) */
         memory_watch(phase, scene ? mem_r16s(scene + 908) : -1);
-#endif
     }
     return 0;
 }

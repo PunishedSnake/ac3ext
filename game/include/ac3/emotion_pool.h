@@ -46,6 +46,8 @@ int ep_release(EpHandle *owner);
  * On a fragmented heap retry with one region per piece. */
 int ep_group(EpHandle *handles, void **parts, const uint32_t *sizes, unsigned count, unsigned tag);
 void ep_group_release(EpHandle *handles, unsigned count);
+void ep_next_era(void);                               /* another mission begins */
+void ep_from_before(uint32_t bytes[EP_OWNERS]);       /* still open from an earlier one */
 
 /* Cache policy. Sample between phases, never probe the largest free
  * block by making allocations inside the renderer. */

@@ -766,21 +766,34 @@ def test_render_hosts():
             check(f'{name}.c', made.returncode == 0 and subprocess.run([exe], stdout=subprocess.DEVNULL).returncode == 0)
 
 
+def test_mission_memory():
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import mission_memory
+    log = ('memory: phase 800CDF40, mission 6: 9000 KB of 12924 free, 8000 in one piece\n'
+           'memory: phase 800CDF40, mission 6: pool KB work/mip/land/disc 256/10/30/1000, of earlier missions 0/0/5/900\n'
+           'memory: phase 800CDF40, mission 6: 7000 KB of 12924 free, 5000 in one piece\n'
+           'memory: phase 800CDF40, mission 6: pool KB work/mip/land/disc 0/20/30/1000, of earlier missions 0/0/0/900\n'
+           'memory: mission 6 took: least free 6900 KB, pool peak 1300 KB, pressure 1, trims 2\n')
+    check('mission_memory.py', mission_memory.table([log]) == {6: dict(
+        free=6900, piece=5000, whole=12924, pool=1300, owners=[256, 20, 30, 1000], old=[0, 0, 0, 900], pressure=1, trims=2)})
+
+
 def main():
     for script in ('vu_strip.py', 'vu_depth.py', 'vu_model_test.py', 'tileset_test.py'):
         proc = subprocess.run([sys.executable, os.path.join(HERE, script)])
         check(script, proc.returncode == 0)
     proc = subprocess.run([sys.executable, '-m', 'unittest', 'discover', '-s', os.path.join(HERE,'harness')])
     check('capture and heartbeat harness', proc.returncode == 0)
-    for name in ('mesh', 'land'):
+    for name in ('mesh', 'land', 'far'):
         proc = subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'vu_loop.py'), '--check',
                                os.path.join(ROOT, 'runtime', 'src', 'vu', f'vu1_{name}.vsm')], stdout=subprocess.DEVNULL)
-        check(f'vu1_{name}.vsm: the loop its comments give', proc.returncode == 0)
+        check(f'vu1_{name}.vsm: the loops its comments give', proc.returncode == 0)
     if sys.platform != 'win32':
         proc = subprocess.run([sys.executable, os.path.join(HERE, 'ps2_runtime_regression.py')])
         check('PS2 runtime regressions (host)', proc.returncode == 0)
     if sys.platform.startswith('linux'):
         test_render_hosts()
+    test_mission_memory()
     with tempfile.TemporaryDirectory() as tmp:
         for t in (test_vcdiff, test_aces, test_patch_language, test_iso, test_xa, test_xa_spu, test_delta, test_aircraft, test_ac2, test_music_beside_film, test_card_icon, test_movie_pictures, test_launcher):
             d = os.path.join(tmp, t.__name__)

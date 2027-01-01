@@ -9,7 +9,7 @@
 
 typedef struct {
     void *base;
-    uint32_t bytes, used, generation;
+    uint32_t bytes, used, generation, era;
     uint16_t pins;
     uint8_t owner, retired;
 } Region;
@@ -22,6 +22,17 @@ static void owner_census(void)
     unsigned set = 0;
     for (unsigned j = 0; j < EP_OWNERS; ++j) if (ep_stats.live[j]) set |= 1u << j;
     ep_stats.owner_sets |= 1u << set;
+}
+
+/* A mission is an era. What an older one opened and nobody let go shows here:
+ * the disc's shelves may, a map's own storage (EP_LAND, EP_MIP) should not. */
+static uint32_t era;
+void ep_next_era(void) { ++era; }
+void ep_from_before(uint32_t bytes[EP_OWNERS])
+{
+    for (unsigned j = 0; j < EP_OWNERS; ++j) bytes[j] = 0;
+    for (unsigned i = 0; i < EP_SLOTS; ++i)
+        if (regions[i].base && regions[i].era != era) bytes[regions[i].owner] += regions[i].bytes;
 }
 
 static Region *resolve(EpHandle h)
@@ -47,6 +58,7 @@ void *ep_open(EpHandle *owner, unsigned tag, uint32_t bytes)
     r->base = p;
     r->bytes = bytes;
     r->used = 0;
+    r->era = era;
     r->owner = (uint8_t)tag;
     r->retired = 0;
     r->pins = 0;

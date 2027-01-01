@@ -1888,6 +1888,15 @@ int main(void) {
     for (unsigned i=0;i<EP_SLOTS;i++) assert(ep_open(&ids[i],EP_WORK,10));
     assert(!ep_open(&h,EP_MIP,64) && ep_stats.exhausted==1);
     ep_group_release(ids,EP_SLOTS);
+    { /* what an earlier mission opened and kept */
+        EpHandle land=0, shelf=0; uint32_t kept[EP_OWNERS];
+        assert(ep_open(&land,EP_LAND,64) && ep_open(&shelf,EP_SHELF,128));
+        ep_from_before(kept); assert(!kept[EP_LAND] && !kept[EP_SHELF]);
+        ep_next_era(); assert(ep_release(&land) && ep_open(&land,EP_LAND,256));
+        ep_from_before(kept); assert(!kept[EP_LAND] && kept[EP_SHELF]==128);
+        assert(ep_release(&land) && ep_release(&shelf));
+        ep_from_before(kept); assert(!kept[EP_SHELF]);
+    }
     void *parts[4]; const uint32_t sizes[]={7,64,5,129};
     max_block=128;
     assert(!ep_group(ids,parts,sizes,4,EP_LAND));
@@ -1969,7 +1978,7 @@ int main(void) {
         run(cc, tmp, "mip_layers", include + demand + r"""
 #include <stdio.h>
 #define AC3_CLOCK_H
-static int s_flip_pending;
+static int s_flip_pending; static volatile uint32_t s_started;
 static uint32_t prof_now(void) { return 7; }
 static uint32_t s_heat[128]; /* cost history reset at map entry */
 static uint32_t s_img_frame = 1, s_tile_ver[128];
@@ -2211,7 +2220,7 @@ int main(void)
 #define rt_log printf
 """ + source("runtime/src/gs/gs_trace.h") + r"""
 #define AC3_CLOCK_H
-static int s_flip_pending;
+static int s_flip_pending; static volatile uint32_t s_started;
 static uint32_t prof_now(void) { return 7; }
 #define TMEMO_N 8
 #define GS_PSM_4 20
@@ -2787,8 +2796,18 @@ static uint32_t s_vsyncs;
 static uint32_t clock_stamp(void){return 1;}
 static volatile struct { uint32_t last,valid,reserved,origin; } s_present;
 #define AC3_NATIVE_PS2
+#define AC3_DEBUG                                       /* (gsb_flight_send only flushes) */
 static int blank, waits, writes, running, kicks, dis;
-static volatile int s_flip_pending;
+static volatile int s_flip_pending, s_flips;
+static int flips_open(void){return s_flip_pending|s_flips;}
+enum { QUEUE=32 };
+static uint32_t s_sent, s_started;
+static struct { const void *at; int n, pass; uint64_t fb; } s_queue[QUEUE];
+static void vif1_wait(uint32_t n){(void)n;}
+static uint32_t vif1_completed(void){return 0;}
+static int s_flight_window, s_fenced; static uint64_t s_queued_fb;
+static void flight_flip_commit(int block);
+static void finish_frame(void){}
 static struct { int overlapped_flips, flips_in_blank, deferred_flips; uint32_t vsync_ticks; } hw_stats;
 static uint64_t s_dispfb;
 static int in_vblank(void){return blank;}
@@ -2802,7 +2821,7 @@ static void wait_vsync(void){waits++;blank=1;++s_vsyncs;}
 static void to_vblank(void){if(!blank) wait_vsync();}
 static void display_write_fb(uint64_t f){assert(blank);writes++;s_dispfb=f;s_present.valid=1;s_present.last=s_vsyncs;}
 static struct { uint32_t now, last; } s_idle;
-""" + region(display,"static inline void waited(", "\n") + "\n" + region(display,"#ifdef AC3_NATIVE_PS2\nstatic int s_flight_window;", "/* Blank the picture") + r"""
+""" + region(display,"static inline void waited(", "\n") + "\n" + region(display,"#ifdef AC3_NATIVE_PS2\nstatic uint64_t s_pending_fb;", "/* Blank the picture") + r"""
 """ + region(display, "uint32_t display_spare(", "static inline int flight_reserve(") + r"""
 /* time passes; the blank after a while, with its handler (vsync_handler) */
 static uint32_t prof_now(void){
@@ -2866,6 +2885,92 @@ int main(void){
         assert(s_dispfb==(uint64_t)i+12 && s_present.last!=prev && writes==base+i+1);
     }
     assert(ep_stats.queued_same==ep_stats.presented_next && !ep_stats.queued_late);
+}
+""")
+        core = source("runtime/src/gs/gs_core.c")
+        run(cc, tmp, "flip_queue", include + pool_host() + r"""
+/* Flips in the queue, with a DMA channel, a GS and blanks that take their time.
+ * A picture is shown once it is finished, in a blank of its own, in order; and
+ * nothing of the next one starts before that (it would draw on what is seen). */
+#define AC3_CLOCK_H
+#define AC3_NATIVE_PS2
+#define AC3_DEBUG
+#define HOST_GS
+typedef struct { uint64_t lo, hi; } qword;
+static volatile uint32_t s_sent, s_started;
+enum { PKTS=4, WORLD_OFFSETS=4, DMA_CHANNEL_VIF1=1, DMA_FLAG_TRANSFERTAG=1 };
+static uint64_t world_place(int n,int p){(void)n;return (uint64_t)p;}
+static uint32_t D1_CHCR_, t, dma_end, gs_end; static uint64_t csr; static int gs_busy, blank, dis;
+static uint64_t shown; static uint32_t shown_at=UINT32_MAX, s_vsyncs, started_of; static int finish_of;
+static struct { uint32_t flips,release; } s_clock;
+static uint32_t clock_stamp(void){return t;}
+static volatile struct { uint32_t last,valid,reserved,origin; } s_present;
+static struct { int overlapped_flips, flips_in_blank, deferred_flips; uint32_t vsync_ticks; } hw_stats;
+static uint64_t s_dispfb;
+static struct { uint32_t now, last; } s_idle;
+static void step(void);
+#define GS_REG_CSR csr_reg()
+/* (written with 2: the FINISH seen is cleared; read: as it is) */
+static uint64_t csr_seen, csr_slot; 
+static void csr_settle(void){ if (csr_slot!=csr_seen && csr_slot==2) csr=0; csr_seen=csr_slot; }
+static uint64_t *csr_reg(void){ csr_settle(); csr_seen=csr_slot=csr|0x100; return &csr_slot; }
+#undef D1_CHCR
+#define rt_fatal(...) assert(0)
+static uint32_t prof_now(void){step();return t;}
+static int in_vblank(void){return blank;}
+static void gsb_flush(void){}
+static void DIntr(void){dis++;}
+static void EIntr(void){dis--;}
+static void dma_channel_send_chain(int c, void *at, int n, int f, int q);
+static void finish_frame(void){}
+static int s_flight_window, s_fenced; static uint64_t s_queued_fb;
+static void flight_flip_commit(int block);
+static inline uint32_t vif1_completed(void);
+static void vif1_wait(uint32_t n);
+static void to_vblank(void){while(!blank) step();}
+static void display_write_fb(uint64_t f){assert(blank && s_vsyncs!=shown_at); assert(f==shown+1); shown=f; shown_at=s_vsyncs; s_dispfb=f; s_present.valid=1; s_present.last=s_vsyncs;}
+""" + region(core,"static volatile int s_flip_pending; ","#include \"gs_clock.h\"").replace("#define D1_","#undef D1_").replace("(D1_CHCR & 0x100)","(D1_CHCR_ & 0x100)").replace("D1_QWC = 0;","").replace("D1_TADR = (uint32_t)(uintptr_t)s_queue[k].at & 0x1FFFFFFF;","")
+    + region(display,"static inline void waited(", "\n") + "\n" + region(display,"#ifdef AC3_NATIVE_PS2\nstatic uint64_t s_pending_fb;", "/* Blank the picture") + r"""
+static inline uint32_t vif1_completed(void){ const uint32_t s=s_started; step(); if (D1_CHCR_&0x100) return s-1; DIntr(); vif1_kick(); const uint32_t n=s_started-((D1_CHCR_&0x100)!=0); EIntr(); return n; }
+static void vif1_wait(uint32_t n){ while((int32_t)(vif1_completed()-n)<0) ; }
+static uint32_t seed=1; static uint32_t rnd(uint32_t n){ seed=seed*1664525u+1013904223u; return (seed>>8)%n; }
+/* a packet: lo the picture it draws, hi whether it ends it */
+static void dma_channel_send_chain(int c, void *at, int n, int f, int q)
+{
+    (void)c;(void)n;(void)f;(void)q;
+    const qword *p=at;
+    assert(!(D1_CHCR_&0x100));
+    assert(shown>=p->lo-1 && "drawn on the picture that is seen");
+    D1_CHCR_=0x100; dma_end=t+1+rnd(30); started_of=(uint32_t)p->lo; finish_of=(int)p->hi;
+}
+static void step(void)
+{
+    ++t; csr_settle();
+    if (gs_busy && t>=gs_end) { gs_busy=0; csr=2; }
+    if (!dis && (D1_CHCR_&0x100) && t>=dma_end) { D1_CHCR_=0; if (finish_of) { gs_busy=1; gs_end=t+1+rnd(20); } vif1_kick(); }
+    if (!dis) { if (t%100==0) { blank=1; ++s_vsyncs; if (s_flips) vif1_kick(); if (s_flip_pending) flip_now(); } else if (t%100==8) blank=0; }
+}
+int main(void)
+{
+    static qword packets[64];
+    unsigned at=0; uint32_t last[4]={0}; int ahead=0;
+    for (uint64_t picture=1; picture<4000; ++picture) {
+        for (uint32_t k=rnd(4)?rnd(40):rnd(400); k; --k) step();            /* the lists */
+        gsb_flight_window(1);                                               /* (the flip before this one is done) */
+        assert(!flips_open());
+        if (picture>1) { display_fb_queued(picture-1); ahead+=flips_open()!=0; }
+        const unsigned n=1+rnd(3);
+        for (unsigned k=0; k<n; ++k) {
+            vif1_wait(last[at%4]);                                          /* (its place in memory) */
+            packets[at%64]=(qword){picture,k==n-1};
+            const uint32_t q=s_sent%QUEUE; s_queue[q].at=&packets[at%64]; s_queue[q].n=1; s_queue[q].pass=0;
+            DIntr(); s_sent++; vif1_kick(); EIntr(); last[at++%4]=s_sent;
+            for (uint32_t w=rnd(20); w; --w) step();
+        }
+        gsb_flight_window(0);
+    }
+    flight_flip_commit(1);
+    assert(shown==3998 && ahead>2000 && !dis && ep_stats.flips_queued==3998);
 }
 """)
         run(cc, tmp, "radar_replay", include + r"""
