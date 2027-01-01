@@ -34,14 +34,12 @@
 #include "ac3/scratchpad.h"
 #include "ac3/tile_model.h"
 #include "logic/port.h"
-#if defined(_EE) && defined(AC3_NATIVE_PS2)
 #include "ac3/emotion_pool.h"
 #include "logic/split.h"
 #include <stdlib.h>
 #include <string.h>
 #include "terrain_pair.h"
 extern int g_smooth_now, g_smooth_same;
-#endif
 #include "logic/terrain_variety.h"
 extern int g_tv_tile;   /* (terrain_tiles.c) */
 
@@ -117,10 +115,8 @@ static u8 s_mat_op[FAR_VU_MATS];
  * materials make 22, the canyon's 39 make 8; a view's opaque tiles, drawn by
  * table (the Z buffer sorts them), need one call for each table in it.
  * A model with more than FAR_VU_MATS materials or a translucent one keeps
- * its own numbers and its place in the order. g_material_tables 0
- * (native_batch +4096): all of them do. */
+ * its own numbers and its place in the order. */
 #define FT_TABLES FAR_VU_TABLES
-int g_material_tables = 1;
 u32 g_tables, g_table_materials, g_table_models, g_table_alone;   /* (of the map; the last: models without one) */
 static FarVuTable s_table[FT_TABLES];
 static u8 s_table_n[FT_TABLES], s_table_of[MAP_TILES];
@@ -142,7 +138,6 @@ static void plan_tables(u32 models)
     memset(s_table_of, 0, sizeof s_table_of);
     memset(s_table_n, 0, sizeof s_table_n);
     g_tables = g_table_materials = g_table_models = g_table_alone = 0;
-    if (!g_material_tables) return;
     typedef struct { u32 key[FAR_VU_MATS]; u8 op[FAR_VU_MATS], n; } Set;   /* a model's materials */
     const u32 tiles = g_tile_mask + 1u;
     Set *sets = calloc(tiles, sizeof *sets);
@@ -201,11 +196,8 @@ static void plan_tables(u32 models)
                 s_table_of[i] = (u8)(best + 1);
                 ++g_table_models;
             }
-#ifdef AC3_EMOTION_POOL_H
-    if ((ep_stats.stages & EP_PAIR) && (ep_stats.policy & EP_MATERIAL))
-        for (u32 t=1; t<g_tables; ++t)
+    for (u32 t=1; t<g_tables; ++t)
             ep_stats.material_moves+=far_align_table(&s_table[t-1],s_table_n[t-1],&s_table[t],s_table_n[t]);
-#endif
     free(sets);
 }
 
@@ -242,8 +234,7 @@ static const FtModel *model_of(u32 index, u32 addr)
      * A signed 16-bit XYZ vector fits in 222 units of 256. The byte
      * occupies model padding and travels with every copy of the tile. */
     m->radius256 = 0;
-#ifdef AC3_EMOTION_POOL_H
-    if (ep_stats.stages & (EP_NEAR | EP_BOUNDS)) {
+    {
         float r2 = 0;
         for (u32 j = 0; j < nverts; ++j) {
             const FtVertex *v = &s_vpool[s_vused + j];
@@ -252,7 +243,6 @@ static const FtModel *model_of(u32 index, u32 addr)
         }
         m->radius256 = (u8)(1 + ((u32)(sqrtf(r2) + 4.f) >> 8));
     }
-#endif
     pack_model(m);
     s_vused += nverts;
     for (u32 gouraud = 0; gouraud < 2; ++gouraud) {
@@ -386,9 +376,6 @@ static u32 s_nbands;
 #define NVC (1 << NVC_LOG2)
 #define NVC_Q 4
 _Static_assert((NVC_Q * FAR_VU_QUAD_WORDS) % 4 == 0, "unaligned terrain REF");
-int g_cache_rescue;
-u32 g_rescue_near, g_rescue_detail, g_rescue_busy;
-int g_compact_spans = 1;
 u32 g_compact_saved;
 /* Exact spans use fixed non-overlapping lanes within each pin word.
  * Never match a suffix of a previous allocation as if it were its head. */
@@ -402,10 +389,7 @@ static inline u32 cache_probe(u32 hash, u32 probe, u32 stride, u32 span)
 }
 static inline u32 cache_span(u32 count)
 {
-    u32 span = 1;
-    if (g_compact_spans) return (count + NVC_Q - 1) / NVC_Q;
-    while (span * NVC_Q < count) span *= 2;
-    return span;
+    return (count + NVC_Q - 1) / NVC_Q;
 }
 typedef struct { s32 tx, tz; u32 addr, gen; } NvCache;
 static NvCache s_nvc[NVC];
@@ -435,7 +419,6 @@ static inline u32 near_pin_mask(u32 id, u32 span)
     return ((1u << span) - 1u) << (id & 31);
 }
 
-int g_near_wide = 1;
 u32 g_near_extra;
 /* An immutable model can share a live REF on a full tag match. Keep
  * looking past free victims for a hit including the secondary probes. */
@@ -443,13 +426,11 @@ static int near_cache_slot(NvCache key, u32 span, int *hit)
 {
     const u32 bits = ((u32)key.tx * 0x9E3779B1u ^ (u32)key.tz * 0x85EBCA77u ^
                       key.addr * 0x2C1B3C6Du) >> (32 - NVC_LOG2);
-    const u32 hash = g_near_wide ? bits : bits & ~1u;
-    const u32 stride = !g_near_wide && span == 1 ? 2 : span;
-    u32 probes = !g_near_dense ? 1u : g_near_wide ? 8u : 4u;
+    const u32 probes = !g_near_dense ? 1u : 8u;
     int free_slot = -1;
     *hit = 0;
     for (u32 probe = 0; probe < probes; ++probe) {
-        const u32 id = cache_probe(hash, probe, stride, span);
+        const u32 id = cache_probe(bits, probe, span, span);
         u32 i = id;
         do {
             const NvCache *t = &s_nvc[i];
@@ -458,18 +439,12 @@ static int near_cache_slot(NvCache key, u32 span, int *hit)
         } while (++i < id + span);
         if (i == id + span) {
             g_near_extra += probe >= 4;
-            g_rescue_near += probe >= 8;
             *hit = 1;
             return id;
         }
         if (free_slot >= 0) continue;
         const u32 pins = s_nvc_pins[0][id >> 5] | s_nvc_pins[1][id >> 5];
         if (!(pins & near_pin_mask(id, span))) free_slot = id;
-        else if (probe == 7 && g_cache_rescue) probes = 16;
-    }
-    if (probes == 16) {
-        if (free_slot < 0) ++g_rescue_busy;
-        else ++g_rescue_near;
     }
     return free_slot;
 }
@@ -832,7 +807,6 @@ _Static_assert(sizeof(DetailTag) == 20, "detail tag budget");
 int g_dense_cache = 1;
 u32 g_detail_hits, g_detail_fills, g_detail_tail, g_detail_checks, g_detail_bad;
 
-int g_detail_wide = 1;
 u32 g_detail_alt, g_tail_single, g_tail_multi, g_tail_large, g_tail_quads;
 
 /* The primary index repeats every 32 x 16 cells. Mix the high coordinate
@@ -844,24 +818,16 @@ static DetailCell *detail_single(u32 buf, s32 x, s32 z, u32 addr, u32 index, u32
     const u32 step = (((u32)x >> 5) * 173u + ((u32)z >> 4) * 67u + 97u) | 1u;
     DetailCell *victim = NULL;
     u32 oldest = 0;
-    u32 probes = g_detail_wide ? 4u : 1u;
-    for (u32 p = 0; p < probes; ++p) {
+    for (u32 p = 0; p < 4u; ++p) {
         DetailCell *e = &s_detail_cells[buf][(base + p * step) & 511u];
         const u32 age = s_detail_frame - e->frame;
-        if (!age) {
-            if (p == 3 && !victim && g_cache_rescue) probes = 8;
-            continue;
-        }
+        if (!age) continue;
         if (e->gen == s_nvc_gen && e->addr == addr && e->index == index &&
             e->x == x && e->z == z && e->level == level) {
             victim = e;
             break;
         }
         if (age > oldest) { oldest = age; victim = e; }
-    }
-    if (probes == 8) {
-        if (!victim) ++g_rescue_busy;
-        else ++g_rescue_detail;
     }
     if (victim && victim != &s_detail_cells[buf][base]) ++g_detail_alt;
     return victim;
@@ -870,14 +836,12 @@ static DetailCell *detail_single(u32 buf, s32 x, s32 z, u32 addr, u32 index, u32
 static int detail_slot(DetailTag *tags, DetailTag key, u32 span, int *hit)
 {
     const u32 bits = (u32)key.x * 17u + (u32)key.z * 61u;
-    const u32 hash = g_detail_wide ? bits : bits << 1;
-    const u32 stride = !g_detail_wide && span == 1 ? 2 : span;
     int victim = -1;
     u32 oldest = 0;
     *hit = 0;
-    u32 probes = !g_dense_cache ? 1u : g_detail_wide ? 8u : 4u;
+    const u32 probes = !g_dense_cache ? 1u : 8u;
     for (u32 probe = 0; probe < probes; ++probe) {
-        const u32 id = cache_probe(hash, probe, stride, span);
+        const u32 id = cache_probe(bits, probe, span, span);
         u32 age = ~0u;
         int same = 1;
         for (u32 q = 0; q < span; ++q) {
@@ -889,13 +853,8 @@ static int detail_slot(DetailTag *tags, DetailTag key, u32 span, int *hit)
                 same = 0;
             if (!same && age <= oldest) break;
         }
-        if (same) { if (probe >= 8) ++g_rescue_detail; *hit = 1; return (int)id; }
+        if (same) { *hit = 1; return (int)id; }
         if (age > oldest) { oldest = age; victim = (int)id; }
-        if (probe == 7 && victim < 0 && g_cache_rescue) probes = 16;
-    }
-    if (probes == 16) {
-        if (victim < 0) ++g_rescue_busy;
-        else ++g_rescue_detail;
     }
     return victim;
 }
@@ -1008,7 +967,7 @@ static void vary_detail(FarVuTile *tile, const FtModel *m, s32 x, s32 z, u32 buf
     if (buf == s_nbuf && start < s_nq) { ++g_quad_spills; return; }
     u32 (*out)[FAR_VU_QUAD_WORDS] = &s_nquad[buf][start];
     if (!tv_tile(x, z, index, m->addr)) return;
-    if (g_compact_spans && n <= 255) {
+    if (n <= 255) {
         const DetailTag key = {s_nvc_gen,s_tail_pass[buf],m->addr,index,tv_level(),n,x,z};
         if (tail_match(buf,start,key)) {
 #ifdef FT_CHECK
@@ -1213,7 +1172,7 @@ void terrain_prepare_grid(void)
     extern const u16 *far_grid_index(void);
     const u32 t = ft_cycles();
     const u16 *grid = far_grid_index();
-    if (g_setting[SET_NATIVE_BATCH] & 2) prepare_bounds(grid, mem_r32(mem_r32(G_WORLD)+588));
+    prepare_bounds(grid, mem_r32(mem_r32(G_WORLD)+588));
     g_pre_ticks += ft_cycles() - t;
 }
 
@@ -1232,11 +1191,10 @@ void far_terrain(u32 position, bool on, s32 near_cut)
     extern const u16 *far_grid_index(void);
     const u16 *gidx = far_grid_index();
     const u32 t_grid = ft_cycles();
-    const int bounded = (g_setting[SET_NATIVE_BATCH] & 2) != 0;
-    if (bounded) prepare_bounds(gidx, models);
+    prepare_bounds(gidx, models);
     const u32 t_bounds = ft_cycles();
     (void)t_models; (void)t_grid; (void)t_bounds;
-    const float row_bound = bounded ? s_side_max : FT_TILE_REACH;
+    const float row_bound = s_side_max;
     /* what the walk needs of a model, looked up once a frame: its sides'
      * reach, whether VU1 can draw it, its table */
     static struct { u32 frame; float ex, ey; u8 known, shared; } s_use[MAP_TILES];
@@ -1325,12 +1283,10 @@ void far_terrain(u32 position, bool on, s32 near_cut)
     const s32 cx = floor_div(camX, FT_TILE) + 128, cz = floor_div(camZ, FT_TILE) + 128;
 #ifdef AC3_TERRAIN_PAIR_H
     const PairView pv={s_frame, tick, world, grid, g_map_generation, g_grid_revision,
-                       cx, cz, {r[2][0],r[2][1],r[2][2]}, sec_x, sec_y, s_nvc_gen, (u32)bounded};
-    if (ep_stats.stages & EP_PAIR)
-        pair_begin(pv, g_smooth_now, g_smooth_same || g_half != HALF_NONE || g_setting[SET_SPLIT_SCREEN]);
+                       cx, cz, {r[2][0],r[2][1],r[2][2]}, sec_x, sec_y, s_nvc_gen};
+    pair_begin(pv, g_smooth_now, g_smooth_same || g_half != HALF_NONE || g_setting[SET_SPLIT_SCREEN]);
     const int reuse_bounds = pair_share(pv);
-    const int clusters=gidx && (ep_stats.stages & EP_BOUNDS) &&
-        (ep_stats.stages & EP_PAIR) && (ep_stats.policy & EP_SHARED);
+    const int clusters=gidx!=NULL;
     extern u32 g_land_grid_epoch;
     if (clusters) cluster_begin(gidx,pv,g_land_grid_epoch);
 #endif
@@ -1413,7 +1369,7 @@ void far_terrain(u32 position, bool on, s32 near_cut)
                     } else
 #endif
                     {
-                        const float extent = bounded && s_bounds[index].side > FT_TILE_REACH ? s_bounds[index].side : FT_TILE_REACH;
+                        const float extent = s_bounds[index].side > FT_TILE_REACH ? s_bounds[index].side : FT_TILE_REACH;
                         s_use[index].ex = extent * sec_x; s_use[index].ey = extent * sec_y;
                         s_use[index].shared = 0;
                     }

@@ -43,7 +43,7 @@ static int vsync_handler(int cause)
     s_vblank_tick = c;
     s_vsyncs++;
 #ifdef AC3_NATIVE_PS2
-    if (s_flip_pending && g_packet_queue) flip_now();
+    if (s_flip_pending) flip_now();
 #endif
     ExitHandler();
     return 0;
@@ -59,15 +59,13 @@ static int in_vblank(void)
     return field == s_vsyncs && prof_now() - began < VBLANK_WINDOW;
 }
 
-#ifdef AC3_CLOCK_H
 /* Launch only in the first 15 ms of a physical field, outside the
  * display window. Recheck the interrupt-owned gate inside the job. */
 static inline int flight_reserve(uint32_t start)
 {
     const uint32_t age = start - s_vblank_tick;
-    return g_packet_queue && age >= VBLANK_WINDOW && age < 4423680u;
+    return age >= VBLANK_WINDOW && age < 4423680u;
 }
-#endif
 
 /* Called before a visible display change: returns inside a vertical blank. */
 static void to_vblank(void)
@@ -86,19 +84,15 @@ static volatile struct { uint32_t last, valid, reserved, origin; } s_present;
 #endif
 static void display_write_fb(uint64_t dispfb)
 {
-#ifdef AC3_CLOCK_H
     const int repeat = s_dispfb == dispfb;
-#endif
     *GS_REG_DISPFB1 = s_dispfb = dispfb;
 #ifdef AC3_NATIVE_PS2
     const uint32_t last = s_present.last, valid = s_present.valid, now = s_vsyncs;
-#ifdef AC3_CLOCK_H
-    if (valid && (ep_stats.stages & EP_CLOCK)) {
+    if (valid) {
         const uint32_t delta = now - last;
         ++ep_stats.fb_delta[delta < 3 ? delta : 3];
         if (!delta && repeat) ++ep_stats.fb_repeat;
     }
-#endif
     ++hw_stats.fb_changes;
     if (valid && now == last) ++hw_stats.fb_same_blank;
     s_present.last = now;
@@ -137,7 +131,6 @@ static uint64_t s_pending_fb;
  * vertical blank's handler, or with interrupts off) */
 static void flip_now(void)
 {
-#ifdef AC3_CLOCK_H
     if (s_present.reserved) {
         if (s_vsyncs == s_present.origin) return;
         if (s_vsyncs - s_present.origin == 1) ++ep_stats.presented_next;
@@ -145,35 +138,17 @@ static void flip_now(void)
         s_present.reserved = 0;
         ep_stats.queued_pending = 0;
     }
-#endif
     display_write_fb(s_pending_fb);
-#ifdef AC3_CLOCK_H
-    if (ep_stats.stages & EP_CLOCK) {
-        s_clock.release = clock_stamp();
-        ++s_clock.flips;
-    }
-#endif
+    s_clock.release = clock_stamp();
+    ++s_clock.flips;
     s_flip_pending = 0;
     vif1_kick();
 }
 static void flight_flip_commit(int block)
 {
-    if (!g_packet_queue) {
-        if (!in_vblank()) {
-            if (!block) return;
-            wait_vsync();
-        } else {
-            ++hw_stats.overlapped_flips;
-            ++hw_stats.flips_in_blank;
-        }
-        flip_now();
-        return;
-    }
     DIntr();
     if (s_flip_pending && in_vblank()
-#ifdef AC3_CLOCK_H
         && (!s_present.reserved || s_vsyncs != s_present.origin)
-#endif
     ) {
         ++hw_stats.overlapped_flips;
         ++hw_stats.flips_in_blank;
@@ -191,14 +166,12 @@ static void flight_flip_commit(int block)
  * queue does (vif1_kick). */
 void gsb_flight_window(int open)
 {
-    if (s_flip_pending && (open || !g_packet_queue)) flight_flip_commit(1);
-#ifdef AC3_EMOTION_POOL_H
-    if (open && (ep_stats.stages & EP_GHOST) && (ep_stats.policy & EP_VICTIM)) ep_victim_flight();
-#endif
+    if (s_flip_pending && open) flight_flip_commit(1);
+    if (open) ep_victim_flight();
     s_flight_window = open && g_flight_overlap;
 }
 /* ... and its last packet goes at once, not with the next picture's first */
-void gsb_flight_send(void) { if (g_packet_queue) gsb_flush(); }
+void gsb_flight_send(void) { gsb_flush(); }
 #endif
 
 static void display_fb(uint64_t dispfb)
@@ -210,12 +183,10 @@ static void display_fb(uint64_t dispfb)
 #ifdef AC3_NATIVE_PS2
     /* Only the completed, double-buffered flight swap can overlap EE
      * packet preparation. The first send or end of the walk commits it. */
-#ifdef AC3_CLOCK_H
     /* Only the queued flight path has a VBlank consumer. Reserve a
      * second swap for the next physical blank. Publish the target and
      * the VIF1 gate atomically, so a racing ISR cannot lose a field. */
-    if (s_flight_window && g_packet_queue && (ep_stats.stages & EP_CLOCK) &&
-        (ep_stats.policy & EP_CADENCE)) {
+    if (s_flight_window) {
         DIntr();
         const int blank = in_vblank();
         const int taken = s_present.valid && s_present.last == s_vsyncs;
@@ -236,7 +207,6 @@ static void display_fb(uint64_t dispfb)
         EIntr();
         return;
     }
-#endif
     if (s_flight_window && !in_vblank()) {
         s_pending_fb = dispfb;
         s_flip_pending = 1;
@@ -293,7 +263,7 @@ static void pace_field(void)
         s_due = s_vsyncs;
     }
     const uint32_t start = prof_now();
-#if defined(AC3_CLOCK_H) && !defined(AC3_TEST_SCRIPT)
+#ifndef AC3_TEST_SCRIPT
     /* Work only while the existing field deadline is still ahead.
      * Outside the first 15 ms leave the entire tail to presentation. */
     if (s_mpj.ready && ahead>0 && flight_reserve(start)) {
@@ -820,7 +790,7 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
         else fx = fy = 1 << 16;
         /* (EDGE SMOOTHING has a third buffer) */
         const GsMap *map = gs_layout(hd, fy, g_gs_samples,
-                                     g_mip_room && g_gs_mipmaps && g_mip_lanes, g_gs_bloom, g_gs_shafts);
+                                     g_gs_mipmaps, g_gs_bloom, g_gs_shafts);
         if (fx != s_sfx || fy != s_sfy || beside != s_beside || memcmp(map, &s_map, sizeof s_map)) {
             targets_drop();
             s_beside = beside;

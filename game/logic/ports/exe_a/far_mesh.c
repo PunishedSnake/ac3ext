@@ -36,9 +36,7 @@
 #include "logic/port.h"
 #include "logic/split.h"
 #include "ac3/far_mesh.h"
-#if defined(_EE) && defined(AC3_NATIVE_PS2)
 #include "ac3/emotion_pool.h"
-#endif
 #include "logic/terrain_variety.h"
 #include "logic/tile_sets.h"
 
@@ -65,8 +63,6 @@ u32 display_index4(u32 tpage, u32 u, u32 v);
  * vertex alone; top, foot: the model's height extremes (y down) */
 typedef struct { u32 addr; s16 corner[4], edge[4]; u32 rgb; s16 top, foot; u8 state, cliff; } FmModel;
 static FmModel s_fm[MAP_TILES];
-int g_land_topology = 1;
-int g_land_recovery;
 u32 g_land_lower, g_land_hidden;
 s32 g_land_view[6];
 u32 g_land_tick;
@@ -85,8 +81,7 @@ static u32 s_fm_key[3];
 #define FM_UNDER 32
 #define FM_STEEP 1024    /* a vertex this far off its tile's corner quad: faces instead */
 u32 g_land_skirt, g_land_steep;
-extern int g_land_rules;
-/* The banks (g_land_banks; native_batch +256: as at 214310b), the walls of
+/* The banks, the walls of
  * Ghosts of the Past deeper in. Every patched cell that has nothing to show
  * from here is settled, not handed to a coarse quad that slopes from the rim
  * to the water and came and went as the last face turned away; tiles out of
@@ -94,7 +89,6 @@ extern int g_land_rules;
  * the nearest cells (fl_plan); a bank's skirt is cut at the waterline, not
  * folded up to it; and the coarse land meets a patched tile where that
  * tile's own edge is. */
-int g_land_banks = 1;
 
 static inline u32 clampu8(s32 v) { return (u32)(v < 0 ? 0 : v > 255 ? 255 : v); }
 
@@ -170,8 +164,7 @@ static int summarize(FmModel *m, u32 addr)
     /* colour: texels sampled over each quad, times its colour, by area */
     float sum[3] = { 0, 0, 0 }, weight = 0;
     static u8 seen[258];
-    const int banks = g_land_banks && g_land_rules;
-    memset(seen, !banks, sizeof seen);
+    memset(seen, 0, sizeof seen);
     for (u32 gouraud = 0; gouraud < 2; ++gouraud) {
         const u32 list = mem_r32(addr + (gouraud ? 16 : 12)), stride = gouraud ? 48u : 36u;
         s32 n = mem_r32s(list);
@@ -194,15 +187,15 @@ static int summarize(FmModel *m, u32 addr)
             weight += area;
         }
     }
-    /* (g_land_banks) the heights from what shows, not from the solid but
+    /* the heights from what shows, not from the solid but
      * invisible faces: only the vertices a visible face uses count */
-    if (banks) {
+    {
         s32 kept = 0;
         for (s32 i = 0; i < nv; ++i) if (seen[i]) { vx[kept] = vx[i]; vy[kept] = vy[i]; vz[kept++] = vz[i]; }
         nv = kept;
         if (!nv) return 0;
     }
-    /* (g_land_rules) Nothing of the far land below the ground level. Some
+    /* Nothing of the far land below the ground level. Some
      * maps' banks carry skirts far under the waterline (Ghosts of the Past:
      * canyon walls from y -2944 down to +4096, the water at +16). Drawn
      * without depth after the sky, the far land's corners there (halfway
@@ -210,28 +203,25 @@ static int summarize(FmModel *m, u32 addr)
      * horizon over the water as grey wedges, and its patches as walls
      * standing in it. The sea's surface hides them: clamp to it. */
     s32 deep = 0, shown = 0;
-    if (g_land_rules)
-        for (s32 i = 0; i < nv; ++i) {
+    for (s32 i = 0; i < nv; ++i) {
             if (vy[i] <= FM_UNDER) { ++shown; continue; }
             if (vy[i] > FM_UNDER + 256) ++deep;
             vy[i] = FM_UNDER; ++g_land_skirt;
         }
-    /* (g_land_banks) All of it under the water (the level tiles at +4096
+    /* All of it under the water (the level tiles at +4096
      * between the canyon's walls): nothing to show. Raised to the waterline
      * they drew pale squares of land on the river. */
-    if (g_land_banks && g_land_rules && !shown) return 0;
+    if (!shown) return 0;
     m->cliff = 0;
     /* A tall face with two depths at one planar point cannot be
      * expressed by the shared height field. Look only at real vertices. */
-    if (g_land_topology) {
-        for (s32 i = 0; i < nv && !m->cliff; ++i)
-            for (s32 j = 0; j < i; ++j)
-                if (vx[i] == vx[j] && vz[i] == vz[j] &&
-                    (vy[i] - vy[j] > 512 || vy[j] - vy[i] > 512)) {
-                    m->cliff = 1;
-                    break;
-                }
-    }
+    for (s32 i = 0; i < nv && !m->cliff; ++i)
+        for (s32 j = 0; j < i; ++j)
+            if (vx[i] == vx[j] && vz[i] == vz[j] &&
+                (vy[i] - vy[j] > 512 || vy[j] - vy[i] > 512)) {
+                m->cliff = 1;
+                break;
+            }
     /* corners: halfway between the nearest vertex's height and the highest
      * in the tile's quarter at that corner (y is down: the least y), so a
      * ridge or peak inside the tile still lifts the coarse mesh (from the
@@ -251,11 +241,11 @@ static int summarize(FmModel *m, u32 addr)
         const float height = fabsf((float)m->corner[c]);
         if (height > s_height_bound) s_height_bound = height;
     }
-    /* (g_land_rules, with topology) A bank too steep for the corners: no
+    /* A bank too steep for the corners: no
      * vertical pair, but its vertices stand far off the quad the corners
      * make (the canyon walls of Ghosts of the Past: a face from the rim to
      * the waterline inside one tile). Its faces, not a slope across it. */
-    if (g_land_topology && g_land_rules && !m->cliff) {
+    if (!m->cliff) {
         s32 worst = 0;
         for (s32 i = 0; i < nv; ++i) {
             const float fx = ((float)vx[i] + FM_TILE / 2) / FM_TILE, fz = ((float)vz[i] + FM_TILE / 2) / FM_TILE;
@@ -265,7 +255,7 @@ static int summarize(FmModel *m, u32 addr)
         }
         /* (and one standing on a deep skirt, however low: a quay, a sill at
          * a canyon's end. Four corners at the skirt's edge say nothing of it.) */
-        if (worst > FM_STEEP || (g_land_banks && deep)) { m->cliff = 1; ++g_land_steep; }
+        if (worst > FM_STEEP || deep) { m->cliff = 1; ++g_land_steep; }
     }
     if (m->cliff) for (s32 i = 0; i < nv; ++i) {
         const float h = fabsf((float)vy[i]);
@@ -386,18 +376,11 @@ static FmCorner corner_bake_(u32 at, s32 kx, s32 kz)
     const FmModel *around[4];
     for (u32 k = 0; k < 4; ++k) {
         around[k] = tile(kx - 1 + (s32)(k & 1), kz - 1 + (s32)(k >> 1), &ready);
-        if (around[k] && around[k]->cliff && g_land_banks && g_land_rules) bank = 1;
+        if (around[k] && around[k]->cliff) bank = 1;
     }
     for (u32 k = 0; k < 4; ++k) {
         const FmModel *m = around[k];
         if (!m) continue;
-        if (g_land_recovery & 1) {
-            const s32 y = m->corner[3-k];
-            if (y < high) high = y;
-            if (y > low) { low = y; flats = 0; }
-            if (y == low && !m->cliff && m->corner[0] == y && m->corner[1] == y &&
-                m->corner[2] == y && m->corner[3] == y) flats |= 1u << k;
-        }
         /* this corner of that tile: the one facing (gx, gz). Beside a tile
          * drawn from its own faces, the vertex itself: lifted halfway to the
          * quarter's highest the land stood off the wall's rim. */
@@ -568,7 +551,7 @@ static void morph(s32 gx, s32 gz, float vz, const FmCorner *cr, float *y, u32 *r
     if (t > 1.0f) t = 1.0f;
     const s32 x0 = gx & -s2, z0 = gz & -s2;   /* (the coarser cell's corner; indices can be < 0) */
     if (x0 == gx && z0 == gz) return;   /* (a vertex of the coarser grid too) */
-    if (g_land_topology && fl_fixed(gx, gz, s2)) return;
+    if (fl_fixed(gx, gz, s2)) return;
     if (x0 != s_cc_x || z0 != s_cc_z || s2 != s_cc_s2) {
         const FmCorner c[4] = { corner(x0, z0), corner(x0 + s2, z0), corner(x0, z0 + s2), corner(x0 + s2, z0 + s2) };
         if (c[0].state != 1 || c[1].state != 1 || c[2].state != 1 || c[3].state != 1) return;   /* (not kept: may be ready later) */
@@ -737,7 +720,6 @@ static int fl_fixed(s32 gx, s32 gz, s32 s2)
 {
     const s32 x0 = gx & -s2, z0 = gz & -s2;
     if (fl_mixed(x0, z0, s2)) return 1;
-    if (!g_land_banks || !g_land_rules) return 0;
     if (gx == x0 && fl_mixed(x0 - s2, z0, s2)) return 1;
     return gz == z0 && fl_mixed(x0, z0 - s2, s2);
 }
@@ -758,7 +740,7 @@ static int fl_vertex(s32 gx, s32 gz, s32 L, int fixed, uint32_t *h, uint32_t *c,
     u32 crgb = cr->rgb & 0xFFFFFFu;
     if (L < 8) {   /* (the outermost ring does not morph) */
         const s32 s2 = 2 * L, x0 = gx & -s2, z0 = gz & -s2;
-        if ((x0 != gx || z0 != gz) && (!g_land_topology || !(fixed < 0 ? fl_fixed(gx, gz, s2) : fixed))) {
+        if ((x0 != gx || z0 != gz) && (!(fixed < 0 ? fl_fixed(gx, gz, s2) : fixed))) {
             const FmCorner k[4] = { corner(x0, z0), corner(x0 + s2, z0), corner(x0, z0 + s2), corner(x0 + s2, z0 + s2) };
             if (k[0].state == 1 && k[1].state == 1 && k[2].state == 1 && k[3].state == 1) {
                 const float fx = (float)(gx - x0) / (float)s2, fz = (float)(gz - z0) / (float)s2;
@@ -823,21 +805,8 @@ static void class_row(s32 step, s32 zc, s32 x0, s32 x1, u8 *out)   /* cells x0..
  * maps and shores. Such a cell is mixed: no quad; with LAND TOPOLOGY
  * fl_patch draws its tiles instead, and without it the sky's ground band
  * (the sea's colour) shows through. */
-int g_land_rules = 1;   /* (0: the land as at cd731a4, native_batch +32: this cell rule and fl_patch's) */
 static inline int cell_covered(s32 x, s32 z, s32 step)
 {
-    if (!g_land_rules && step > 1) {
-        u32 columns = 0;
-        for (s32 j = 0; j < step; ++j) {
-            const u16 *row = s_index[border(z + j)];
-            u32 bits = 0;
-            for (s32 i = 0; i < step; ++i)
-                if (row[border(x + i)]) bits |= 1u << i;
-            if (!bits) return 0;
-            columns |= bits;
-        }
-        return columns == (1u << step) - 1u;
-    }
     for (s32 j = 0; j < step; ++j) {
         const u16 *row = s_index[border(z + j)];
         for (s32 i = 0; i < step; ++i) {
@@ -855,25 +824,22 @@ static void fl_fill(u32 li, u32 row, u32 begin, u32 end, int repair)
      * vertices lie in (cx0: the coarser column of cu[0]) */
     static u8 cells[FM_CG + 2], coarse[2][FM_CG / 2 + 4], *cu[2] = { coarse[0], coarse[1] };
     u32 *const kept = s_fill_kept;   /* (what cu[0] holds: rows come in order, the coarser one serves two and is the next pair's upper) */
-    const int rows = g_land_banks && g_land_rules && g_land_topology;
     const s32 cx0 = (s32)(begin >> 1) - 1;
-    if (rows) {
-        if (!repair && (!row || kept[3] != row || kept[0] != li)) class_models();   /* (a repair: fl_repair did) */
-        if (row) class_row((s32)L, (s32)row - 1, (s32)begin - 1, (s32)end - 1, cells);
-        if (li < 3) {
-            const int next = !repair && kept[0] == li && kept[1] == begin && kept[2] == end && kept[3] == row && row;
-            if (next && !(row & 1)) { u8 *const t = cu[0]; cu[0] = cu[1]; cu[1] = t; }
-            if (!next || !(row & 1)) class_row((s32)(2 * L), (s32)(row >> 1), cx0, (s32)(end >> 1) + 1, cu[0]);
-            if (!next && !(row & 1)) class_row((s32)(2 * L), (s32)(row >> 1) - 1, cx0, (s32)(end >> 1) + 1, cu[1]);
-        }
-        kept[0] = li; kept[1] = begin; kept[2] = end; kept[3] = repair ? ~0u : row + 1;
+    if (!repair && (!row || kept[3] != row || kept[0] != li)) class_models();   /* (a repair: fl_repair did) */
+    if (row) class_row((s32)L, (s32)row - 1, (s32)begin - 1, (s32)end - 1, cells);
+    if (li < 3) {
+        const int next = !repair && kept[0] == li && kept[1] == begin && kept[2] == end && kept[3] == row && row;
+        if (next && !(row & 1)) { u8 *const t = cu[0]; cu[0] = cu[1]; cu[1] = t; }
+        if (!next || !(row & 1)) class_row((s32)(2 * L), (s32)(row >> 1), cx0, (s32)(end >> 1) + 1, cu[0]);
+        if (!next && !(row & 1)) class_row((s32)(2 * L), (s32)(row >> 1) - 1, cx0, (s32)(end >> 1) + 1, cu[1]);
     }
+    kept[0] = li; kept[1] = begin; kept[2] = end; kept[3] = repair ? ~0u : row + 1;
     for (u32 ix = begin; ix < end; ++ix) {
         const s32 gx = (s32)(ix * L), gz = (s32)(row * L);
         uint32_t h, c, cc;
         if (gx >= FM_CG || gz >= FM_CG) { s_fl_h[at + ix] = s_fl_cc[at + ix] = 0; s_fl_c[at + ix] = 2u << 24; continue; }
         int fixed = -1;
-        if (rows && li < 3) {   /* (fl_fixed, from the rows) */
+        if (li < 3) {   /* (fl_fixed, from the rows) */
             const s32 k = (s32)(ix >> 1) - cx0;
             fixed = class_mixed(cu[0][k]) || (!(ix & 1) && class_mixed(cu[0][k - 1])) || (!(row & 1) && class_mixed(cu[1][k]));
         }
@@ -886,17 +852,17 @@ static void fl_fill(u32 li, u32 row, u32 begin, u32 end, int repair)
             s_fl_bx[k_fl_row0[li] + z][x >> 6] &= ~(1ull << (x & 63));
             s_fl_bz[k_fl_row0[li] + x][z >> 6] &= ~(1ull << (z & 63));
         }
-        const u32 cell = rows ? cells[ix - begin] : 0;
-        if (g_land_topology && row && ix) {
+        const u32 cell = cells[ix - begin];
+        if (row && ix) {
             const u32 x = ix-1, z = row-1;
             u64 *a = &s_mix_x[k_fl_row0[li]+z][x>>6], *b = &s_mix_z[k_fl_row0[li]+x][z>>6];
             const u64 mx = 1ull<<(x&63), mz = 1ull<<(z&63);
-            if (rows ? class_mixed(cell) : fl_mixed(gx-(s32)L, gz-(s32)L, (s32)L)) { *a |= mx; *b |= mz; }
+            if (class_mixed(cell)) { *a |= mx; *b |= mz; }
             else { *a &= ~mx; *b &= ~mz; }
         }
         if (ok && row && ix && (s_fl_c[at + ix - 1] >> 24) == 1 &&
             (s_fl_c[at + ix - D] >> 24) == 1 && (s_fl_c[at + ix - D - 1] >> 24) == 1 &&
-            (rows ? !(cell & TILE_GAP) : cell_covered(gx - (s32)L, gz - (s32)L, (s32)L))) {
+            !(cell & TILE_GAP)) {
             const u32 x = ix - 1, z = row - 1;
             s_fl_bx[k_fl_row0[li] + z][x >> 6] |= 1ull << (x & 63);
             s_fl_bz[k_fl_row0[li] + x][z >> 6] |= 1ull << (z & 63);
@@ -913,11 +879,11 @@ static void fl_fill(u32 li, u32 row, u32 begin, u32 end, int repair)
  * 278 models summed up at ~240 us, 69,696 corners, 500 grid rows), most of
  * it before the flight's first CLUT is in place, so it cannot move to the
  * load. Forty rows a tick made the first flight frame 32 ms (85 models in
- * the first rows) and the next twenty 6-27 ms more. Now (g_land_rules) it
+ * the first rows) and the next twenty 6-27 ms more. Now it
  * stops after FL_STEP_US, checked every 16 corners; the old path draws the
- * far land until it is done (~3 s). native_batch +32: forty rows again.
+ * far land until it is done (~3 s).
  *
- * g_land_banks: what this view can reach comes first, a square round the
+ * What this view can reach comes first, a square round the
  * camera (a third of the corners at 4x), and the land draws from it as soon
  * as it is there; the rest follows at FL_REST_US a tick behind the flight.
  * Until then the coarse old path drew the canyon without its walls, and
@@ -940,7 +906,7 @@ u32 g_land_bake_ticks, g_land_bake_peak, g_land_warmed, g_land_window_ticks;
 static int fl_bake_faces(void)
 {
     const u32 id = s_fl_faces_next++;
-    if (!s_map_used[id] || s_fm[id].state != 1 || !s_fm[id].cliff || !g_land_topology) return 0;
+    if (!s_map_used[id] || s_fm[id].state != 1 || !s_fm[id].cliff) return 0;
     (void)fl_faces(&s_fm[id], id);
     return 1;
 }
@@ -976,12 +942,11 @@ static int fl_window_step(u32 t0, u32 budget)
 /* cx, cz: the camera's tile; reach: tiles any side the view can take land from */
 static void fl_build_step(s32 cx, s32 cz, s32 reach)
 {
-    const int banks = g_land_banks && g_land_rules;
     const u32 keep_new = s_new_left, keep_corner = s_corner_new, t0 = fm_cycles();
-    const u32 budget = (banks && s_fl_win.ready ? FL_REST_US : banks && s_fl_ticks < FL_DARK_TICKS ? FL_DARK_US : FL_STEP_US) * 295;
+    const u32 budget = (s_fl_win.ready ? FL_REST_US : s_fl_ticks < FL_DARK_TICKS ? FL_DARK_US : FL_STEP_US) * 295;
     ++s_fl_ticks;
     s_new_left = MAP_TILES; s_corner_new = 0x7FFFFFFF;   /* (every tile summed up on the way) */
-    if (banks && !s_fl_win.ready) {
+    if (!s_fl_win.ready) {
         if (!s_fl_win.x1) {
             const s32 r = reach + FL_WIN_SLACK;
             /* (outside the map the border's eight columns repeat, kept at
@@ -993,16 +958,16 @@ static void fl_build_step(s32 cx, s32 cz, s32 reach)
         if (fl_window_step(t0, budget)) goto out;
     }
     for (u32 n = 0; s_fl_stage < FL_DONE; ++n) {
-        if (g_land_rules ? (n || banks) && fm_cycles() - t0 > budget : n >= 40) break;
+        if (fm_cycles() - t0 > budget) break;
         if (s_fl_stage < FM_CG) {
             while (s_fl_col < FM_CG) {
                 (void)corner((s32)s_fl_col++, (s32)s_fl_stage);
-                if (g_land_rules && !(s_fl_col & 15) && fm_cycles() - t0 > budget) goto out;
+                if (!(s_fl_col & 15) && fm_cycles() - t0 > budget) goto out;
             }
             s_fl_col = 0; ++s_fl_stage;
             continue;
         }
-        if (banks && s_fl_faces_next < MAP_TILES) { (void)fl_bake_faces(); continue; }
+        if (s_fl_faces_next < MAP_TILES) { (void)fl_bake_faces(); continue; }
         u32 row = s_fl_stage - FM_CG, li = 0;
         while (row >= k_fl_dim[li]) row -= k_fl_dim[li++];
         fl_fill(li, row, 0, k_fl_dim[li], 0);
@@ -1113,7 +1078,7 @@ static int fl_strip(const FlRows *w, s32 start, u32 ncol)
  * for exceptional strips, in place in the row order. Degenerate pairs
  * separate quads so no triangle ever crosses an empty source tile.
  *
- * The patch rules (g_land_rules; native_batch +32 restores the old ones):
+ * The patch rules:
  * - patches are a budget, not a right: at most half the strips and half the
  *   arena (ring 1, built first, three quarters of that, so ring 0 has
  *   room), so the ordinary runs always fit; a cell over budget stays coarse,
@@ -1141,29 +1106,7 @@ typedef struct { float n[3], d; u16 k[4]; u32 rgb; } FlFace;
 typedef struct { float x, y, z, w; } __attribute__((aligned(16))) FlVert;   /* (whole numbers; a VU0 vector) */
 #define FL_FACES 4096
 #define FL_FVERTS 4096
-#define FL_FOLDED 0x8000u
-_Static_assert(FL_FVERTS <= FL_FOLDED, "reserve the high bit of the first vertex number");
-u32 g_land_fold_tests, g_land_fold_partial;
 u32 g_land_unseen;    /* faces left out of the bake: every texel transparent */
-
-/* Mark a non-coplanar strip once at bake time. Even with signed 16-bit
- * vertices the triple product can exceed 32 bits. No larger face table. */
-static int fl_folded(const FlVert *a, const FlVert *b, const FlVert *c, const FlVert *d)
-{
-    const int64_t x = (int64_t)(b->x - a->x), y = (int64_t)(b->y - a->y), z = (int64_t)(b->z - a->z);
-    const int64_t u = (int64_t)(c->x - a->x), v = (int64_t)(c->y - a->y), w = (int64_t)(c->z - a->z);
-    return (y*w - z*v) * (int64_t)(d->x - a->x) + (z*u - x*w) * (int64_t)(d->y - a->y)
-         + (x*v - y*u) * (int64_t)(d->z - a->z) != 0;
-}
-
-static float fl_triangle(const FlVert *a, const FlVert *b, const FlVert *c,
-                         float ox, float oy, float oz)
-{
-    const float x = b->x - a->x, y = b->y - a->y, z = b->z - a->z;
-    const float u = c->x - a->x, v = c->y - a->y, w = c->z - a->z;
-    return (y*w - z*v) * (ox + a->x) + (z*u - x*w) * (oy + a->y)
-         + (x*v - y*u) * (oz + a->z);
-}
 
 /* (allocated on the first patch, 370 KB: the debug build sits at the EE's
  * memory limit, and only LAND TOPOLOGY needs them; without the memory
@@ -1177,7 +1120,6 @@ typedef struct { s16 v[4][4]; } __attribute__((aligned(16))) FlQuad;
 typedef struct { uint32_t c[4]; } __attribute__((aligned(16))) FlQuadRgb;
 static FlQuad *s_fl_quad;
 static FlQuadRgb *s_fl_rgb;
-#ifdef AC3_EMOTION_POOL_H
 static EpHandle s_cliff_owner[4];
 static int fl_pool_open(void)
 {
@@ -1208,13 +1150,12 @@ static void fl_pool_retire(void)
     ep_group_release(s_cliff_owner, 4);
     s_fl_face = NULL; s_fl_fv = NULL; s_fl_quad = NULL; s_fl_rgb = NULL;
 }
-#endif
 static int s_fl_nomem;
 static u32 s_fl_nface, s_fl_nfv;
 static u16 s_fl_model[MAP_TILES][3];   /* first face, faces, 1 baked / 2 cannot (0: not yet) */
 u32 g_land_bake_full, g_land_faces_baked;
 static void fl_faces_reset(void) { s_fl_nomem = 0; s_fl_nface = s_fl_nfv = 0; g_land_faces_baked = 0; memset(s_fl_model, 0, sizeof s_fl_model); }
-/* A face that goes under the waterline ends there (g_land_banks). Its under
+/* A face that goes under the waterline ends there. Its under
  * vertices used to be raised to it where they stood: a wall that leans out
  * to a skirt 4,096 down put its foot where the skirt ended, hundreds of
  * units out on the river, and drew back to the true line as the detailed
@@ -1285,22 +1226,7 @@ static int fl_faces(const FmModel *m, u32 id)
     if (e[2]) return e[2] == 1;
     if (!s_fl_face) {
         if (s_fl_nomem) { ++g_land_bake_full; return 0; }
-#ifdef AC3_EMOTION_POOL_H
-        if (ep_mode & EP_POOL) {
-            if (!fl_pool_open()) { s_fl_nomem = 1; ++g_land_bake_full; return 0; }
-        } else
-#endif
-        {
-            s_fl_face = malloc(FL_FACES * sizeof *s_fl_face);
-            s_fl_fv = memalign(16, FL_FVERTS * sizeof *s_fl_fv);
-            s_fl_quad = memalign(64, FL_FACES * sizeof *s_fl_quad);
-            s_fl_rgb = memalign(64, FL_FACES * sizeof *s_fl_rgb);
-            if (!s_fl_face || !s_fl_fv || !s_fl_quad || !s_fl_rgb) {
-                free(s_fl_face); free(s_fl_fv); free(s_fl_quad); free(s_fl_rgb);
-                s_fl_face = NULL; s_fl_fv = NULL; s_fl_quad = NULL; s_fl_rgb = NULL;
-                s_fl_nomem = 1; ++g_land_bake_full; return 0;
-            }
-        }
+        if (!fl_pool_open()) { s_fl_nomem = 1; ++g_land_bake_full; return 0; }
     }
     e[2] = 2;
     const u32 stream = mem_r32(m->addr + 4), count = mem_r32(stream);
@@ -1324,7 +1250,7 @@ static int fl_faces(const FmModel *m, u32 id)
             const u32 idx = mem_r32(list + 20 + q * (kind ? 48 : 36));
             FlFace *f = &s_fl_face[f0 + nf];
             f->rgb = m->rgb;
-            if (g_land_banks && g_land_rules) {   /* its own colour, and nothing for a face that never shows */
+            {   /* its own colour, and nothing for a face that never shows */
                 float qs[3];
                 const u32 hits = quad_colour(list + 4 + q * (kind ? 48 : 36), kind, qs);
                 if (!hits) { ++g_land_unseen; continue; }
@@ -1337,25 +1263,22 @@ static int fl_faces(const FmModel *m, u32 id)
                 f->k[k] = (u16)(v0 + vi);
             }
             const FlVert *p0 = &s_fl_fv[f->k[0]], *p1 = &s_fl_fv[f->k[1]], *p2 = &s_fl_fv[f->k[2]], *p3 = &s_fl_fv[f->k[3]];
-            if (g_land_rules && p0->y > FM_UNDER && p1->y > FM_UNDER && p2->y > FM_UNDER && p3->y > FM_UNDER)
+            if (p0->y > FM_UNDER && p1->y > FM_UNDER && p2->y > FM_UNDER && p3->y > FM_UNDER)
                 continue;   /* (a skirt face wholly under the ground level: summarize) */
             const float d0[3] = { p3->x - p0->x, p3->y - p0->y, p3->z - p0->z };
             const float d1[3] = { p2->x - p1->x, p2->y - p1->y, p2->z - p1->z };
             f->n[0] = d0[1] * d1[2] - d0[2] * d1[1]; f->n[1] = d0[2] * d1[0] - d0[0] * d1[2]; f->n[2] = d0[0] * d1[1] - d0[1] * d1[0];
             f->d = f->n[0] * p0->x + f->n[1] * p0->y + f->n[2] * p0->z;
-            const u32 made = g_land_banks && g_land_rules ? fl_cut(f, f0 + nf + 1 < FL_FACES) : 1;
+            const u32 made = fl_cut(f, f0 + nf + 1 < FL_FACES);
             if (!made) { ++g_land_bake_full; return 0; }
-            for (u32 k = 0; k < made; ++k, ++f)
-                if ((g_land_recovery & 2) && fl_folded(s_fl_fv + f->k[0], s_fl_fv + f->k[1], s_fl_fv + f->k[2], s_fl_fv + f->k[3]))
-                    f->k[0] |= FL_FOLDED;
             nf += made;
         }
     }
-    if (g_land_rules)   /* (planes above from the model as it is; what fl_cut did not cut, clamped as summarize's) */
-        for (u32 i = 0; i < nverts; ++i) if (s_fl_fv[v0 + i].y > FM_UNDER) s_fl_fv[v0 + i].y = FM_UNDER;
+    /* (planes above from the model as it is; what fl_cut did not cut, clamped as summarize's) */
+    for (u32 i = 0; i < nverts; ++i) if (s_fl_fv[v0 + i].y > FM_UNDER) s_fl_fv[v0 + i].y = FM_UNDER;
     for (u32 i = f0; i < f0 + nf; ++i) {
         const FlFace *f = &s_fl_face[i];
-        fl_corners(&s_fl_quad[i], &s_fl_rgb[i], (const u16[4]){ f->k[0] & ~FL_FOLDED, f->k[1], f->k[2], f->k[3] }, f->rgb);
+        fl_corners(&s_fl_quad[i], &s_fl_rgb[i], (const u16[4]){ f->k[0], f->k[1], f->k[2], f->k[3] }, f->rgb);
     }
     if (nf) { display_far_range(&s_fl_quad[f0], nf * sizeof *s_fl_quad); display_far_range(&s_fl_rgb[f0], nf * sizeof *s_fl_rgb); }
     s_fl_nface += nf; g_land_faces_baked = s_fl_nface;
@@ -1374,18 +1297,9 @@ u32 g_land_nodata;    /* (cumulative: cells whose faces could not be baked) */
 u32 g_land_outside;   /* (cumulative: tiles of patched cells left out so) */
 #define FL_PATCH_STRIPS (FL_MAX_STRIPS / 2)
 #define FL_PATCH_VERTS (FM_MAX_VERTS / 2)
-typedef struct { float from, row_depth, slope, cell, origin; } FlPatchWhere;
+typedef struct { float row_depth, slope, cell, origin; } FlPatchWhere;   /* (where a row's cells lie in depth) */
 static inline float fl_depth(const FlPatchWhere *pw, s32 b) { return pw->row_depth + pw->slope * (((float)b + 0.5f) * pw->cell - pw->origin); }
-static inline int fl_patch_here(const FlPatchWhere *pw, s32 b)
-{
-    /* (g_land_banks: every mixed cell is its tiles, and each tile is one
-     * ring's, by its own centre: fl_patch_. By the cell's centre, a tile past
-     * the ring's edge in a cell before it was in neither ring, and the cell's
-     * coarse quad lay on the river in place of its wall.) */
-    if (pw->from < -1e29f || g_land_banks) return 1;
-    return pw->row_depth + pw->slope * (((float)b + 0.5f) * pw->cell - pw->origin) >= pw->from;
-}
-/* (g_land_banks: the whole arena, idle while the land comes from the grids,
+/* (the whole arena, idle while the land comes from the grids,
  * and which cells get it is settled before the first is built, fl_plan) */
 /* What a picture makes itself: the faces that are in no bake (a bank tile
  * from the grid's corners, the visible half of a folded quad), and the runs. */
@@ -1395,62 +1309,13 @@ typedef struct { FlQuad quad[FL_MADE]; FlQuadRgb rgb[FL_MADE]; FarPatchRun run[F
 _Static_assert(sizeof(FlArena) <= FM_MAX_VERTS * sizeof(FarMeshVert), "the mesh's arena, idle meanwhile");
 static inline FlArena *fl_arena(u32 buf) { return (FlArena *)s_verts[buf]; }
 static u32 s_fl_runs, s_fl_made;                     /* used of this picture's */
-static inline u32 fl_cap(u32 li) { return g_land_banks ? FL_BANK_VERTS : li ? FL_PATCH_VERTS * 3 / 4 : FL_PATCH_VERTS; }
 static inline int fl_over(u32 li, u32 pending)
 {
     const u32 strips = li ? FL_PATCH_STRIPS * 3 / 4 : FL_PATCH_STRIPS;
-    return s_fl_ns + pending + 3 > strips || s_patch_used + 6 > fl_cap(li);
+    return s_fl_ns + pending + 3 > strips || s_patch_used + 6 > FL_BANK_VERTS;
 }
 
-/* Avoid cutting an open strip at each special cell once its replacement
- * is guaranteed to fail. Account for the pending strip before the check. */
-u32 g_land_presplit;
-static inline int fl_attempt(u32 li, int pending)
-{
-    if (!(g_land_recovery & 16) || !g_land_rules || !fl_over(li, pending)) return 1;
-    ++g_land_presplit;
-    ++g_land_budget;
-    ++g_land_fallback;
-    return 0;
-}
-
-/* a face's four corners at the tile's origin (VU0's vf11 / fl_at: fl_origin)
- * after the strip so far, joined to it by two repeats; the new length */
-static float s_fl_at[4] __attribute__((aligned(16)));
-static inline void fl_origin(float x, float y, float z)
-{
-    s_fl_at[0] = x; s_fl_at[1] = y; s_fl_at[2] = z;
-#ifdef _EE
-    __asm__ volatile("lqc2 $vf11, 0(%0)\n" : : "r"(s_fl_at) : "memory");
-#endif
-}
-static inline u32 fl_quad(FarMeshVertV *v, u32 end, int join, const u16 k[4], u32 rgb)
-{
-    FarMeshVertV *const o = &v[join ? end + 2 : end];
-    const FlVert *a = &s_fl_fv[k[0]], *b = &s_fl_fv[k[1]], *c = &s_fl_fv[k[2]], *d = &s_fl_fv[k[3]];
-#ifdef _EE
-    __asm__ volatile(
-        "lqc2     $vf1, 0(%1)\n" "lqc2 $vf2, 0(%2)\n"
-        "vadd.xyz $vf1, $vf1, $vf11\n"
-        "lqc2     $vf3, 0(%3)\n"
-        "vadd.xyz $vf2, $vf2, $vf11\n"
-        "lqc2     $vf12, 0(%4)\n"
-        "vadd.xyz $vf3, $vf3, $vf11\n"
-        "vadd.xyz $vf12, $vf12, $vf11\n"
-        "sqc2     $vf1, 0x00(%0)\n" "sqc2 $vf2, 0x10(%0)\n" "sqc2 $vf3, 0x20(%0)\n" "sqc2 $vf12, 0x30(%0)\n"
-        : : "r"(o), "r"(a), "r"(b), "r"(c), "r"(d) : "memory");
-    o[0].rgb = o[1].rgb = o[2].rgb = o[3].rgb = rgb;
-    if (join)   /* (whole vertices, 16 bytes each) */
-        __asm__ volatile("lq $8, -0x30(%0)\n" "lq $9, 0(%0)\n" "sq $8, -0x20(%0)\n" "sq $9, -0x10(%0)\n" : : "r"(o) : "$8", "$9", "memory");
-#else
-    const FlVert *p[4] = { a, b, c, d };
-    for (u32 i = 0; i < 4; ++i) o[i] = (FarMeshVertV){ s_fl_at[0] + p[i]->x, s_fl_at[1] + p[i]->y, s_fl_at[2] + p[i]->z, rgb };
-    if (join) { o[-2] = o[-3]; o[-1] = o[0]; }
-#endif
-    return join ? end + 6 : end + 4;
-}
-
-/* A cell's tiles as runs of faces (g_land_banks), each tile where the ring
+/* A cell's tiles as runs of faces, each tile where the ring
  * and the view want it. 1: drawn; 2: every tile looked at, nothing of it
  * shows; 0: no room or no data, the cell stays coarse and nothing is kept. */
 static int fl_tiles(const FlRows *w, s32 b, int dir)
@@ -1461,7 +1326,7 @@ static int fl_tiles(const FlRows *w, s32 b, int dir)
     if (!merge && s_fl_ns >= FL_MAX_STRIPS) return 0;
     if (fl_over(w->li, 0)) { ++g_land_budget; return 0; }
     FlArena *const to = fl_arena(w->buf);
-    const u32 room = (fl_cap(w->li) - s_patch_used) / 4;
+    const u32 room = (FL_BANK_VERTS - s_patch_used) / 4;
     u32 quads = 0, runs = s_fl_runs, made = s_fl_made;
     for (s32 row = 0; row < step; ++row) for (s32 col = 0; col < step; ++col) {
         const s32 i = a + (dir < 0 ? step - 1 - row : row), j = b * step + col;
@@ -1493,31 +1358,14 @@ static int fl_tiles(const FlRows *w, s32 b, int dir)
         const FlFace *f = &s_fl_face[e[0]];
         FarPatchRun *open = NULL;                    /* the run the face before ended */
         for (u32 q = 0; q < e[1]; ++q, ++f) {
-            const u16 k0 = f->k[0] & ~FL_FOLDED;
-            float facing;
-            int half = 0;
-            if (f->k[0] & FL_FOLDED) {               /* two triangles (012, 213), each with a side of its own */
-                const FlVert *p1 = s_fl_fv + f->k[1], *p2 = s_fl_fv + f->k[2];
-                const float t0 = fl_triangle(s_fl_fv + k0, p1, p2, ox, w->ry, oz);
-                const float t1 = fl_triangle(p2, p1, s_fl_fv + f->k[3], ox, w->ry, oz);
-                ++g_land_fold_tests;
-                half = (t0 > 0) != (t1 > 0) ? t0 > 0 ? 1 : 2 : 0;
-                g_land_fold_partial += half != 0;
-                facing = t0 > 0 ? t0 : t1 > 0 ? t1 : t0 + t1;
-            } else facing = f->n[0] * ox + f->n[1] * w->ry + f->n[2] * oz + f->d;
+            const float facing = f->n[0] * ox + f->n[1] * w->ry + f->n[2] * oz + f->d;
             if (facing <= 0.0f) { ++g_land_culled; open = NULL; continue; }
             if (quads >= room) { ++g_land_budget; return 0; }
             ++quads;
-            if (open && !half) { open->n += 4; continue; }
+            if (open) { open->n += 4; continue; }
             FarPatchRun *r = &to->run[runs++];
             *r = (FarPatchRun){ s_fl_quad[e[0] + q].v[0], s_fl_rgb[e[0] + q].c, 4, { at[0], at[1], at[2] } };
             open = r;
-            if (!half) continue;
-            /* the hidden triangle's own corner onto its neighbour: no area */
-            fl_corners(&to->quad[made], &to->rgb[made], (const u16[4]){ half == 1 ? k0 : f->k[1], f->k[1], f->k[2], half == 1 ? f->k[2] : f->k[3] }, f->rgb);
-            r->corners = to->quad[made].v[0]; r->rgb = to->rgb[made].c;
-            ++made;
-            open = NULL;
         }
     }
     if (!quads) { ++g_land_hidden; return 2; }
@@ -1533,126 +1381,15 @@ static int fl_tiles(const FlRows *w, s32 b, int dir)
     return 1;
 }
 
-static int fl_patch_(const FlRows *w, s32 b, int dir);
 static int fl_patch(const FlRows *w, s32 b, int dir)
 {
     const u32 t = fm_cycles(), q0 = g_land_patch_quads;
-    const int ok = g_land_banks && g_land_rules ? fl_tiles(w, b, dir) : fl_patch_(w, b, dir);
+    const int ok = fl_tiles(w, b, dir);
     g_land_patch_cycles += fm_cycles() - t;
     if (ok == 1) { ++g_land_ring_patches[w->li & 3]; g_land_ring_quads[w->li & 3] += g_land_patch_quads - q0; }
     return ok;
 }
-static int fl_patch_(const FlRows *w, s32 b, int dir)
-{
-    const s32 step = w->step, a = (w->rA < w->rB ? w->rA : w->rB) * step;
-    FarLandStrip *last = s_fl_ns ? &s_fl_strip[w->buf][s_fl_ns-1] : NULL;
-    const int merge = last && !last->cols;
-    const u32 start = s_patch_used;
-    FarMeshVertV *v = (FarMeshVertV *)s_verts[w->buf];
-    u32 end = start;
-    int back_only = 0;
-    const int rules = g_land_rules;
-    const u32 cap = rules ? fl_cap(w->li) : FM_MAX_VERTS;
-    if (!merge && s_fl_ns >= FL_MAX_STRIPS) return 0;
-    if (rules && fl_over(w->li, 0)) { ++g_land_budget; return 0; }
-    for (s32 row = 0; row < step; ++row) for (s32 col = 0; col < step; ++col) {
-        const s32 i = a + (dir < 0 ? step-1-row : row), j = b*step + col;
-        const s32 x = w->along_z ? j : i, z = w->along_z ? i : j;
-        const u32 id = s_index[border(z)][border(x)];
-        const FmModel *m = &s_fm[id];
-        if (!id || m->state != 1) continue;
-        const float ox = (float)((x-128)*FM_TILE + FM_TILE/2 - w->cam_x);
-        const float oz = (float)((z-128)*FM_TILE + FM_TILE/2 - w->cam_z);
-        if (rules && m->cliff) {   /* (the baked faces, those facing the camera) */
-            if (!fl_faces(m, id)) { ++g_land_nodata; return 0; }
-            const u16 *e = s_fl_model[id];
-            const FlFace *f = &s_fl_face[e[0]];
-            fl_origin(ox, w->ry, oz);
-            for (u32 q = 0; q < e[1]; ++q, ++f) {
-                const u16 *indices = f->k;
-                u16 split[4];
-                float facing;
-                if (f->k[0] & FL_FOLDED) {
-                    /* The two strip triangles wind 012 and 213. Collapse
-                     * only the outside endpoint of a hidden triangle,
-                     * before stitching. Never edit a shared model. */
-                    const u16 k0 = f->k[0] & ~FL_FOLDED;
-                    const FlVert *p1 = s_fl_fv + f->k[1], *p2 = s_fl_fv + f->k[2];
-                    const float t0 = fl_triangle(s_fl_fv+k0, p1, p2, ox, w->ry, oz);
-                    const float t1 = fl_triangle(p2, p1, s_fl_fv+f->k[3], ox, w->ry, oz);
-                    ++g_land_fold_tests;
-                    if ((t0 > 0) != (t1 > 0)) ++g_land_fold_partial;
-                    split[0] = t0 > 0 ? k0 : f->k[1];
-                    split[1] = f->k[1]; split[2] = f->k[2];
-                    split[3] = t1 > 0 ? f->k[3] : f->k[2];
-                    indices = split;
-                    facing = t0 > 0 ? t0 : t1 > 0 ? t1 : t0 + t1;
-                } else {
-                    facing = f->n[0] * ox + f->n[1] * w->ry + f->n[2] * oz + f->d;
-                }
-                if (facing <= 0.0f) {
-                    if (facing < 0.0f) back_only = 1;
-                    ++g_land_culled;
-                    continue;
-                }
-                if (end + 6 > cap) { ++g_land_budget; return 0; }
-                end = fl_quad(v, end, merge || end != start, indices, f->rgb);
-            }
-            continue;
-        }
-        /* Split mixed coast cells into individual bank tiles. For a
-         * vertical model retain the indexed positions of both layers. */
-        const u32 stream = m->cliff ? mem_r32(m->addr+4) : 0;
-        const u32 count = stream ? mem_r32(stream) : 0;
-        if (stream && (!count || count > 255)) return 0;
-        for (int kind = 0; kind <= (int)m->cliff; ++kind) {
-            const u32 list = stream ? mem_r32(m->addr+12+4*kind) : 0;
-            const u32 nq = stream ? mem_r32(list) : 1;
-            if (nq > 4096) return 0;
-            for (u32 q = 0; q < nq; ++q) {
-                if (end + 6 > cap) { if (rules) ++g_land_budget; return 0; }
-                const u32 idx = stream ? mem_r32(list+20+q*(kind ? 48 : 36)) : 0;
-                const int join = merge || end != start;
-                if (join) { v[end] = v[end-1]; end += 2; }
-                for (u32 k = 0; k < 4; ++k) {
-                    if (stream) {
-                        const u32 vi = (idx >> (8*k)) & 255;
-                        if (vi >= 3*((count+2)/3)) return 0;
-                        const u32 p = stream+4+20*(vi/3), xy = mem_r32(p+4*(vi%3));
-                        v[end++] = (FarMeshVertV){ox+(s16)xy, w->ry+(s16)(xy>>16),
-                            oz+mem_r16s(p+12+2*(vi%3)), m->rgb};
-                    } else {
-                        const s32 gx = x+(k&1), gz = z+(k>>1);
-                        const FmCorner c = corner(gx,gz);
-                        if (c.state != 1) return 0;
-                        v[end++] = (FarMeshVertV){(float)((gx-128)*FM_TILE-w->cam_x),
-                            w->ry+c.y,(float)((gz-128)*FM_TILE-w->cam_z),c.rgb};
-                    }
-                }
-                if (join) v[end-5] = v[end-4];
-            }
-        }
-    }
-    if (end == start) {
-        /* A resolved, invisible cell closes a run just like a visible
-         * patch. Returning failure would draw a new coarse quad instead. */
-        if (back_only && (g_land_recovery & 2)) { ++g_land_hidden; return 2; }
-        return 0;
-    }
-    g_land_patch_quads += (end - start + (merge ? 0 : 2)) / 6;
-    if (merge) last->skip += (u16)(end-start);
-    else {
-        FarLandStrip *s = &s_fl_strip[w->buf][s_fl_ns++];
-        s->cols = 0;
-        s->skip = (u16)(end-start);
-        s->patch = v+start; s->nruns = 0;
-    }
-    s_patch_used = end;
-    ++g_land_special;
-    return 1;
-}
-
-/* ---- a row of cells (g_land_banks) ----
+/* ---- a row of cells ----
  * Sorted out first, built after: runs of coarse cells and cells drawn from
  * their tiles, then emitted from both ends of the row towards the camera's
  * own column. Without a depth buffer left to right was far to near only on
@@ -1671,7 +1408,6 @@ u32 g_land_wrapped;         /* rows across the map's edge */
 typedef struct { s16 b, n; } FlOp;    /* n: cells of a run; 0: one cell from its tiles */
 typedef enum { FL_ROW_OK, FL_ROW_STRIPS, FL_ROW_BUDGET } FlRowResult;
 
-#ifdef AC3_EMOTION_POOL_H
 /* X. Diagnostic only. Walk the completed patch list in reverse painter
  * order. A convex face can cover a cell only with all four corners
  * strictly inside. Each depth is an upper bound in units of eight.
@@ -1714,7 +1450,7 @@ static void probe_quad(const FarMeshFrame *f, const FarPatchRun *r, u32 v,
         if (cross*sign<0.0001f) return;  /* folded, clipped or degenerate */
         dx[j]=a*sign; dy[j]=b*sign;
     }
-    const float pad=(ep_stats.policy & EP_SPANS) ? (s_probe.focus ? .1f : .05f) : .25f;
+    const float pad=(s_probe.focus ? .1f : .05f);
     const u32 l=(u32)(x0-pad), t=(u32)(y0-pad), h=(u32)(y1+pad), end=(u32)(x1+pad);
     const u32 area=(h+1-t)*(end+1-l);
     if (area>s_probe.left) { s_probe.left=0; return; }
@@ -1748,7 +1484,7 @@ static void probe_quad(const FarMeshFrame *f, const FarPatchRun *r, u32 v,
 
 static void probe_land(const FarMeshFrame *f, const FarLandStrip *s, u32 n, u32 tick)
 {
-    if (!(ep_mode & EP_POOL) || ep_stats.pressure>=EP_HIGH) {
+    if (ep_stats.pressure>=EP_HIGH) {
         if (s_probe.depth) probe_reset();
         return;
     }
@@ -1761,7 +1497,7 @@ static void probe_land(const FarMeshFrame *f, const FarLandStrip *s, u32 n, u32 
     const u32 start=fm_cycles();
     /* Alternate full view and centre crop at twice the resolution.
      * Same cell/face/time limits. Never carry coverage across pictures. */
-    s_probe.focus=(ep_stats.policy & EP_SPANS) && (ep_stats.probe_views&1);
+    s_probe.focus=(ep_stats.probe_views&1);
     ++ep_stats.probe_views;
     memset(s_probe.depth,0xff,size);
     s_probe.left=PROBE_VISITS;
@@ -1796,7 +1532,6 @@ static Horizon s_horizon[HZ_COLS];
  * morphing must leave every intermediate vertex unchanged. */
 static unsigned horizon_width(const FarLandStrip *s, unsigned col)
 {
-    if (!(ep_stats.policy & EP_SPANS)) return 1;
     const unsigned at=s->skip+col;
     const int step=(s16)s->h[0][at+1]-(s16)s->h[0][at];
     for (unsigned j=1; j<=8 && col+j<s->cols; ++j) {
@@ -1866,7 +1601,7 @@ static void horizon_quad(const FarMeshFrame *f, const FarLandStrip *s, unsigned 
             ++ep_stats.hz_gaps;
             /* Keep one separate interval. No union across a gap and
              * no change to bottom-connected coverage or draw decisions. */
-            if ((ep_stats.policy & EP_SPANS) && hi-lo>p->hi-p->lo) {
+            if (hi-lo>p->hi-p->lo) {
                 p->lo=lo; p->hi=hi; p->depth=high+16;
                 ++ep_stats.detached;
             }
@@ -1923,7 +1658,7 @@ static void edge_reset(void)
 }
 static int edge_ready(void)
 {
-    if (!(ep_stats.stages & EP_EDGE) || !(ep_mode & EP_POOL) || s_fl_stage != FL_DONE) return 0;
+    if (s_fl_stage != FL_DONE) return 0;
     if (ep_stats.pressure >= EP_HIGH) {
         if (s_edge.words) edge_reset();
         return 0;
@@ -1951,7 +1686,7 @@ static inline u32 edge_class(s32 gx, s32 gz, u32 li)
     const u32 size = 1u << li;
     /* Four stable children exactly determine coverage and bank/gap
      * mixing. Missing children still go through the original tile scan. */
-    if (li>1 && (ep_stats.policy & EP_SPANS)) {
+    if (li>1) {
         const u32 stride=512u>>li;
         const u32 base=(li==2 ? 0 : 128*128)+(z>>(li-1))*stride+(x>>(li-1));
         u32 complete=1, combined=0;
@@ -1980,7 +1715,6 @@ static inline u32 edge_class(s32 gx, s32 gz, u32 li)
     } else ++ep_stats.edge_skips;
     return value;
 }
-#endif
 
 static FlRowResult fl_cells(const FlRows *w, const FlPatchWhere *pw, s32 ra, s32 b0, s32 b1, s32 cam_b, int dir, int patches, int inside, float patch_limit)
 {
@@ -2014,22 +1748,18 @@ static FlRowResult fl_cells(const FlRows *w, const FlPatchWhere *pw, s32 ra, s32
         }
     } else {   /* across the map's edge: flag by flag */
         ++g_land_wrapped;
-#ifdef AC3_EMOTION_POOL_H
-        const int use_edge = li && li <= 3 && w->step == (1 << li) && g_land_rules && edge_ready();
-#endif
+        const int use_edge = li && li <= 3 && w->step == (1 << li) && edge_ready();
         const s32 step = w->step, gA = w->rA * step, gB = w->rB * step;
         int prev = fl_ok(w->along_z ? b0 * step : gA, w->along_z ? gA : b0 * step, li) & fl_ok(w->along_z ? b0 * step : gB, w->along_z ? gB : b0 * step, li);
         for (s32 b = b0; b <= b1; ++b) {
             const s32 gb = (b + 1) * step, gx = (w->along_z ? b : ra) * step, gz = (w->along_z ? ra : b) * step;
             const int next = fl_ok(w->along_z ? gb : gA, w->along_z ? gA : gb, li) & fl_ok(w->along_z ? gb : gB, w->along_z ? gB : gb, li);
             int cell, tiles;
-#ifdef AC3_EMOTION_POOL_H
             if (use_edge) {
                 const u32 flags = ((prev & next) || patches) ? edge_class(gx, gz, li) : 0;
                 cell = (prev & next) && (flags & 1);
                 tiles = patches && (flags & 2);
             } else
-#endif
             {
                 cell = (prev & next) && cell_covered(gx, gz, step);
                 tiles = patches && fl_mixed(gx, gz, step);
@@ -2084,7 +1814,7 @@ static void fl_repair(void)
 {
     const u32 keep_new = s_new_left, keep_corner = s_corner_new;
     s_new_left = MAP_TILES;
-    s_corner_new = g_land_banks ? 0x7FFFFFFF : 4 * FL_EDITS;   /* (the rest of the map may still be baking) */
+    s_corner_new = 0x7FFFFFFF;   /* (the rest of the map may still be baking) */
     u32 count = 0;
     for (u32 i = 0; i < s_edit_count; ++i) {
         const u32 pos = s_edits[i], x = pos & 255, z = pos >> 8;
@@ -2094,7 +1824,7 @@ static void fl_repair(void)
         s_map_used[id] = 1;
         /* Classify all changed cells before any level samples a neighbour. */
         int ready = 1;
-        if (g_land_topology) (void)tile(x,z,&ready);
+        (void)tile(x,z,&ready);
         s_edits[count++] = (u16)pos;
         for (u32 j = 0; j < 2; ++j)
             for (u32 k = 0; k < 2; ++k) {
@@ -2105,20 +1835,19 @@ static void fl_repair(void)
     /* Every corner must see all changed neighbours. A morph samples
      * the enclosing 2L grid. Include the next cell for coverage masks,
      * which are written at the bottom right and read in either direction.
-     * (g_land_banks: edits come in clumps, a building or a bridge's tiles:
+     * (edits come in clumps, a building or a bridge's tiles:
      * neighbours as one rectangle, not ten times the same rows) */
     struct { u32 x0, x1, z0, z1; } box[FL_EDITS];
     u32 boxes = 0;
-    const int banks = g_land_banks && g_land_rules;
     for (u32 i = 0; i < count; ++i) {
         const u32 x = s_edits[i] & 255, z = s_edits[i] >> 8;
         u32 k = 0;
-        while (k < boxes && !(banks && x + 4 >= box[k].x0 && x <= box[k].x1 + 4 && z + 4 >= box[k].z0 && z <= box[k].z1 + 4)) ++k;
+        while (k < boxes && !(x + 4 >= box[k].x0 && x <= box[k].x1 + 4 && z + 4 >= box[k].z0 && z <= box[k].z1 + 4)) ++k;
         if (k == boxes) { box[k].x0 = box[k].x1 = x; box[k].z0 = box[k].z1 = z; ++boxes; continue; }
         box[k].x0 = AC3_MIN(box[k].x0, x); box[k].x1 = AC3_MAX(box[k].x1, x);
         box[k].z0 = AC3_MIN(box[k].z0, z); box[k].z1 = AC3_MAX(box[k].z1, z);
     }
-    if (banks) class_models();
+    class_models();
     for (u32 i = 0; i < boxes; ++i)
         for (u32 li = 0; li < 4; ++li) {
             const u32 left = box[i].x0 >> li, top = box[i].z0 >> li;
@@ -2132,7 +1861,7 @@ static void fl_repair(void)
     if (count) display_far_written();
 }
 
-/* (g_land_rules) After the bake, a millisecond a tick: sum up the map's
+/* After the bake, a millisecond a tick: sum up the map's
  * other tile models too, the ones edits put down (a destroyed building,
  * a bridge), so a repair does not (Ghosts of the Past: 10 tiles, 7.4 ms
  * in one frame, mostly new models summed up there). */
@@ -2167,9 +1896,7 @@ static int bank_begin(BankRange *range, u32 beat)
     return 1;
 }
 
-#ifdef AC3_EMOTION_POOL_H
 u32 g_land_grid_epoch;
-#endif
 /* Rebuild on map or variety changes. Return zero without a map. */
 static int fm_sync(void)
 {
@@ -2177,26 +1904,23 @@ static int fm_sync(void)
     s_grid = mem_r32(map + 4); s_models = mem_r32(map + 8);
     if (!s_grid || !s_models) return 0;
     const u32 table = mem_r32(world + 600);
-    static int s_tv_baked = -1, topology = -1;
+    static int s_tv_baked = -1, mapped = -1;
     static u32 generation, revision;
     /* A split map (world flag 8, Ghosts of the Past): the columns from 128 on
      * are the other half world_pass draws 3072 lower, the river's painted
      * reflection of the walls. As land it is another canyon standing 128
      * tiles east of the real one. */
-    const int split = g_land_banks && g_land_rules && (mem_r32(world) & 8u);
-    const int policy = g_land_topology | (g_land_rules << 1) | (g_land_recovery << 2) | (g_land_banks << 8) | (split << 9);
-    const int reset = topology != policy || generation != g_map_generation || s_fm_key[0] != s_grid ||
+    const int split = (mem_r32(world) & 8u) != 0;
+    const int reset = mapped != split || generation != g_map_generation || s_fm_key[0] != s_grid ||
         s_fm_key[1] != s_models || s_fm_key[2] != table || s_tv_baked != tv_level();
     if (reset || revision != g_grid_revision) {
-#ifdef AC3_EMOTION_POOL_H
-        ++g_land_grid_epoch; /* includes split/reflection and topology changes */
+        ++g_land_grid_epoch; /* includes split/reflection */
         edge_reset();  /* includes local grid repairs and replay undo */
         probe_reset();
         if (generation != g_map_generation && s_cliff_owner[0]) fl_pool_retire();
         else
-#endif
         if (s_fm_key[0]) display_retire_geometry();
-        const int local = !reset && (s_fl_stage == FL_DONE || (g_land_banks && g_land_rules)) && s_edit_count <= FL_EDITS &&
+        const int local = !reset && s_edit_count <= FL_EDITS &&
             g_grid_revision - revision == s_edit_count;
         revision = g_grid_revision;
         if (local) {
@@ -2211,7 +1935,7 @@ static int fm_sync(void)
         s_height_bound = 0.0f;
         s_fm_key[0] = s_grid; s_fm_key[1] = s_models; s_fm_key[2] = table;
         generation = g_map_generation; s_split = split;
-        s_tv_baked = tv_level(); topology = policy;
+        s_tv_baked = tv_level(); mapped = split;
         for (u32 i = 0; i < MAP_TILES; ++i) s_fm[i].state = s_fm[i].cliff = 0, s_fm[i].addr = 0;
         fl_faces_reset();
         memset(s_bank_range, 0, sizeof s_bank_range);
@@ -2270,7 +1994,7 @@ static inline void fm_clip(FmPlane p, float limit, float *lo, float *hi)
 static int land_axis(float dx, float dz)
 {
     static struct { u32 generation; int valid, along_z; } view[HALF_LOWER + 1];
-    if (!g_land_topology || !view[g_half].valid || view[g_half].generation != g_map_generation ||
+    if (!view[g_half].valid || view[g_half].generation != g_map_generation ||
         fabsf(fabsf(dz)-fabsf(dx)) > 0.045f) view[g_half].along_z = fabsf(dz) >= fabsf(dx);
     view[g_half].generation = g_map_generation;
     view[g_half].valid = 1;
@@ -2301,10 +2025,10 @@ void far_mesh(u32 ot_entry, u32 buf, const float r[3][3], s32 cam_x, s32 cam_y, 
         s_budget_world = world; s_budget_tick = beat;
         s_new_left = 64;
         s_corner_new = 12000;
-        /* (g_land_rules) While the bake runs it does that work in its own
+        /* While the bake runs it does that work in its own
          * budget; the path drawing in the meantime summed up 64 more models
          * (15 ms on the first flight frame of Ghosts of the Past). */
-        if (g_land_rules && g_far_land && s_fl_stage < FL_DONE) { s_new_left = 4; s_corner_new = 3000; }
+        if (g_far_land && s_fl_stage < FL_DONE) { s_new_left = 4; s_corner_new = 3000; }
     }
     s_cc_x = 0x7FFFFFFF;      /* (corners may have changed: a new map) */
     s_pal_ok = 0;
@@ -2350,8 +2074,8 @@ void far_mesh(u32 ot_entry, u32 buf, const float r[3][3], s32 cam_x, s32 cam_y, 
         fl_build_step(ctx, ctz, (s32)(outer / FM_TILE * sqrtf(1.0f + tan_x * tan_x)) + 4);
     s_ph_step = fm_cycles() - ph0;
     const int land = s_vu && g_far_land && fl_ready(ctx, ctz);
-    if (advance && s_fl_stage == FL_DONE && land && g_land_rules && s_warm < MAP_TILES) fl_warm_step();
-    int patches = g_land_topology && land, cuts = 0;
+    if (advance && s_fl_stage == FL_DONE && land && s_warm < MAP_TILES) fl_warm_step();
+    int patches = land, cuts = 0;
 restart_land:
     s_patch_used = s_fl_runs = s_fl_made = 0;
     s_fl_ns = 0; s_fl_scr_used = 0; s_fl_copied = 0;
@@ -2453,12 +2177,7 @@ restart_land:
             }
             if (blo > bhi) continue;
             const s32 cam_b = along_z ? cam_x : cam_z;
-            /* (the patch rules) where this row's cells may be patched: a
-             * ring's first cell and a half lies under the next ring in,
-             * which draws the same tiles after it (nearer, later): a wall
-             * patched there stood up out of the nearer ring's ground. */
-            const FlPatchWhere pw = { g_land_rules && ring > 0 ? ring_in[ring] : -1e30f, c_d,
-                                      along_z ? r[2][0] : r[2][2], (float)(step * FM_TILE), 128.0f * FM_TILE + (float)cam_b };
+            const FlPatchWhere pw = { c_d, along_z ? r[2][0] : r[2][2], (float)(step * FM_TILE), 128.0f * FM_TILE + (float)cam_b };
             s32 b0 = (s32)floorf((blo + (float)cam_b + 128.0f * FM_TILE) * inv_cell - 0.5f);
             s32 b1 = (s32)floorf((bhi + (float)cam_b + 128.0f * FM_TILE) * inv_cell - 0.5f)
                      + (!land || bhi == depth_hi);
@@ -2469,89 +2188,28 @@ restart_land:
             if (land) {   /* (VU1 does the vertices: here only the runs of cells with land at all four corners) */
                 FlRows w;
                 w.buf = buf; w.li = (u32)ring; w.along_z = along_z; w.step = step;
-                w.rA = !g_land_topology && dir < 0 ? ra + 1 : ra; w.rB = !g_land_topology && dir < 0 ? ra : ra + 1;   /* (as rows[] below) */
+                w.rA = ra; w.rB = ra + 1;
                 const s32 gA = w.rA * step, gB = w.rB * step;
                 w.in_place = (along_z || ring > 0) && (u32)gA < (u32)FM_CG && (u32)gB < (u32)FM_CG;
                 w.ab = (float)((gB - gA) * FM_TILE); w.col = (float)(step * FM_TILE); w.ry = f.ry; w.cam_x = cam_x; w.cam_z = cam_z; w.sides = &sides;
                 w.from = ring > 0 ? ring_in[ring] - 1.0f : -1e30f;   /* (the ring in takes centres nearer than its edge) */
-                if (g_land_banks && g_land_rules && g_land_topology) {
-                    const int inside = (u32)gA < (u32)FM_CG && (u32)gB < (u32)FM_CG && b0 >= 0 && (b1 + 1) * step < FM_CG;
-                    const FlRowResult got = fl_cells(&w, &pw, ra, b0, b1, cb, dir, patches && ring <= 1, inside, bank->limit);
-                    if (got == FL_ROW_OK) continue;
-                    /* out of room at this row's depth: the land beyond it
-                     * took it all. As much again nearer in would take the
-                     * same, so the limit that leaves a seventh free: */
-                    const float spent_to = AC3_MIN(bank->limit, outer), here = AC3_MAX(c_d, inner);
-                    if (patches && ++cuts <= 4) {
-                        ++g_land_limit_cuts;
-                        bank->limit = AC3_MIN(inner + 0.85f * (spent_to - here), 0.9f * spent_to);
-                        goto restart_land;
-                    }
-                    goto full;
+                const int inside = (u32)gA < (u32)FM_CG && (u32)gB < (u32)FM_CG && b0 >= 0 && (b1 + 1) * step < FM_CG;
+                const FlRowResult got = fl_cells(&w, &pw, ra, b0, b1, cb, dir, patches && ring <= 1, inside, bank->limit);
+                if (got == FL_ROW_OK) continue;
+                /* out of room at this row's depth: the land beyond it
+                 * took it all. As much again nearer in would take the
+                 * same, so the limit that leaves a seventh free: */
+                const float spent_to = AC3_MIN(bank->limit, outer), here = AC3_MAX(c_d, inner);
+                if (patches && ++cuts <= 4) {
+                    ++g_land_limit_cuts;
+                    bank->limit = AC3_MIN(inner + 0.85f * (spent_to - here), 0.9f * spent_to);
+                    goto restart_land;
                 }
-                /* Repeated border columns may be negative, including -1. */
-                const s32 closed = b0 - 1;
-                s32 run = closed;   /* (the open run's first cell) */
-                if ((u32)gA < (u32)FM_CG && (u32)gB < (u32)FM_CG && b0 >= 0 && (b1 + 1) * step < FM_CG) {
-                    /* inside the grid: the rows' bits, 56 cells at a time */
-                    const u64 (*bits)[6] = along_z ? s_fl_bx : s_fl_bz;
-                    const u64 *cells_row = bits[k_fl_row0[ring] + (u32)ra];
-                    const u64 *mixed = (along_z ? s_mix_x : s_mix_z)[k_fl_row0[ring]+(u32)ra];
-                    for (s32 c0 = b0; c0 <= b1; c0 += 56) {
-                        const u32 n = b1 - c0 + 1 < 56 ? (u32)(b1 - c0 + 1) : 56u;
-                        const u64 cells = fl_bits(cells_row, (u32)c0, n);
-                        const u64 special = patches && (ring <= 1 || !g_land_rules) ? fl_bits(mixed,(u32)c0,n) : 0;
-                        if (special) {
-                            for (u32 p = 0; p < n; ++p) {
-                                const s32 b = c0 + (s32)p;
-                                const int patch = (special >> p) & 1 && fl_patch_here(&pw, b) && fl_attempt(w.li, run != closed);
-                                const int covered = (cells >> p) & 1;
-                                if ((patch || !covered) && run != closed) {
-                                    if (!fl_strip(&w,run,(u32)(b-run+1))) goto full;
-                                    run = closed;
-                                }
-                                if (patch) {
-                                    if (fl_patch(&w,b,dir)) continue;
-                                    ++g_land_fallback;
-                                }
-                                if (covered && run == closed) run = b;
-                            }
-                            continue;
-                        }
-                        u32 pos = 0;
-                        while (pos < n) {
-                            const u64 m = (run == closed ? cells : ~cells & ((1ull << n) - 1)) >> pos;
-                            if (!m) break;
-                            pos += (u32)ac3_low_bit64(m);
-                            if (run == closed) run = c0 + (s32)pos;
-                            else { if (!fl_strip(&w, run, (u32)(c0 + (s32)pos - run + 1))) goto full; run = closed; }
-                        }
-                    }
-                } else {   /* across the map's edge: flag by flag */
-                    int prev = fl_ok(along_z ? b0 * step : gA, along_z ? gA : b0 * step, (u32)ring) & fl_ok(along_z ? b0 * step : gB, along_z ? gB : b0 * step, (u32)ring);
-                    for (s32 b = b0; b <= b1; ++b) {
-                        const s32 gb = (b + 1) * step;
-                        const int next = fl_ok(along_z ? gb : gA, along_z ? gA : gb, (u32)ring) & fl_ok(along_z ? gb : gB, along_z ? gB : gb, (u32)ring);
-                        const s32 gx = (along_z ? b : ra)*step, gz = (along_z ? ra : b)*step;
-                        if (patches && (ring <= 1 || !g_land_rules) && fl_mixed(gx,gz,step) && fl_patch_here(&pw, b) && fl_attempt(w.li, run != closed)) {
-                            if (run != closed && !fl_strip(&w,run,(u32)(b-run+1))) goto full;
-                            run = closed;
-                            if (fl_patch(&w,b,dir)) { prev = next; continue; }
-                            ++g_land_fallback;
-                        }
-                        const int cell = (prev & next) && cell_covered((along_z ? b : ra) * step,
-                            (along_z ? ra : b) * step, step);
-                        prev = next;
-                        if (cell && run == closed) run = b;
-                        else if (!cell && run != closed) { if (!fl_strip(&w, run, (u32)(b - run + 1))) goto full; run = closed; }
-                    }
-                }
-                if (run != closed && !fl_strip(&w, run, (u32)(b1 - run + 2))) goto full;
-                continue;
+                goto full;
             }
             /* the row's two edges, far and near; an edge row's points are kept
              * (by column, mod FM_W) for the next row, which shares it */
-            const s32 rows[2] = { !g_land_topology && dir < 0 ? ra + 1 : ra, !g_land_topology && dir < 0 ? ra : ra + 1 };
+            const s32 rows[2] = { ra, ra + 1 };
             FmPoint *e[2];
             for (u32 k = 0; k < 2; ++k) {
                 int slot = edge_row[0] == rows[k] ? 0 : edge_row[1] == rows[k] ? 1 : -1;
@@ -2608,7 +2266,7 @@ full:
     if (patches) { ++g_land_fallback; ++g_land_restarts; patches = 0; goto restart_land; }
     ++g_land_full;
 finished:
-    if (advance_bank && patches && bank->limit < outer && s_patch_used < fl_cap(0) * 7 / 10 && s_fl_ns < FL_PATCH_STRIPS * 7 / 10)
+    if (advance_bank && patches && bank->limit < outer && s_patch_used < FL_BANK_VERTS * 7 / 10 && s_fl_ns < FL_PATCH_STRIPS * 7 / 10)
         bank->limit = bank->limit + 1024.0f < outer ? bank->limit + 1024.0f : 1e30f;
     g_land_cycles += fm_cycles() - t0; ++g_land_calls;
     s_morph_step2 = 0;
@@ -2620,13 +2278,11 @@ finished:
             display_far_range(fl_arena(buf)->quad, s_fl_made * sizeof(FlQuad));
             display_far_range(fl_arena(buf)->rgb, s_fl_made * sizeof(FlQuadRgb));
         }
-#ifdef AC3_EMOTION_POOL_H
-        if ((ep_stats.stages & EP_PROBE) && !s_split && g_half == HALF_NONE && s_fl_runs)
+        if (!s_split && g_half == HALF_NONE && s_fl_runs)
             probe_land(&s_mf[buf], s_fl_strip[buf], s_fl_ns, tick);
-        if ((ep_stats.stages & EP_HORIZON) && !s_split && g_half == HALF_NONE)
+        if (!s_split && g_half == HALF_NONE)
             horizon_land(&s_mf[buf], s_fl_strip[buf], s_fl_ns);
-        else if (ep_stats.stages & EP_HORIZON) ++ep_stats.hz_skipped;
-#endif
+        else ++ep_stats.hz_skipped;
         display_far_land(ot_entry, s_fl_strip[buf], s_fl_ns);
     }
     display_far_mesh(ot_entry, vo, nv, so, ns);

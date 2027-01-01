@@ -62,10 +62,10 @@ static void draw_world(void)
         const uint32_t off = s_far[k].node - s_dl.ot;
         if (s_far[k].lists && off < 4 * DL_WORLD) dl_use(off >> 2);
     }
-    if (pl && g_layer_intervals) {
+    if (pl) {
         NearList *nl = near_of(pl->ot);
         if (nl) {
-            if (g_near_at_once) layer_plan(nl, pl->p, pl->head);
+            layer_plan(nl, pl->p, pl->head);
             for (unsigned i = nl->next; i < nl->n; ++i) dl_use(near_slot(nl->slot[i]) + 1);
         }
     }

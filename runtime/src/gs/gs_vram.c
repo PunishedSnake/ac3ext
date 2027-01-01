@@ -92,11 +92,9 @@ static void img_put(int x, int y, int w, int h, const uint16_t *src, int stride)
 
 static inline int img_put_ok(int x, int w, int h) { return !(x & 3) && !(w & 3) && !((w * h) & 7); }
 
-#ifdef AC3_EMOTION_POOL_H
 /* A tile must have entered the primary cache as a full clean read,
  * and have remained untouched since. */
 static struct { uint32_t version[VT_N]; uint8_t clean[VT_N]; } vt_source;
-#endif
 static int vt_slot_for(int t)
 {
     int best = -1;
@@ -111,14 +109,12 @@ static int vt_slot_for(int t)
     }
     if (s_vt_tile[best] >= 0) {
         const int old = s_vt_tile[best];
-#ifdef AC3_EMOTION_POOL_H
-        if ((ep_stats.stages & EP_GHOST) && !s_vt_pin[best] && img_tile(old) && !s_tile_gs[old]) {
+        if (!s_vt_pin[best] && img_tile(old) && !s_tile_gs[old]) {
             ep_ghost_tile(old, s_tile_ver[old], 1);
             if (vt_source.clean[best] && vt_source.version[best]==s_tile_ver[old] && !s_movie && !fb_backed(old))
                 ep_victim_save(old,s_tile_ver[old],s_vt[best],t);
         }
         vt_source.clean[best]=0;
-#endif
         s_vt_of[old] = 0;
     }
     s_vt_tile[best] = (int8_t)t;
@@ -141,24 +137,19 @@ static uint16_t *vt_tile(int t)
     const int s0 = s_vt_of[t] - 1;
     if (s0 >= 0) { s_vt_use[s0] = ++s_vt_clock; return s_vt[s0]; }
     if (img_tile(t)) {
-#ifdef AC3_EMOTION_POOL_H
-        if ((ep_stats.stages & EP_GHOST) && !s_tile_gs[t] && !s_rb_busy)
+        if (!s_tile_gs[t] && !s_rb_busy)
             ep_ghost_tile(t, s_tile_ver[t], 0);
-#endif
         if (s_tile_gs[t] && !s_rb_busy) target_readback((t & 15) * 64, (t >> 4) * 64, 64, 64);   /* (a target over the image: into it first) */
         const int s = vt_slot_for(t);
-#ifdef AC3_EMOTION_POOL_H
-        const int clean = (ep_stats.stages & EP_GHOST) && (ep_stats.policy & EP_VICTIM) &&
-                          !s_tile_gs[t] && !s_rb_busy && !s_movie && !fb_backed(t);
+        const int clean = !s_tile_gs[t] && !s_rb_busy && !s_movie && !fb_backed(t);
         vt_source.clean[s]=clean;
         vt_source.version[s]=s_tile_ver[t];
         const int restored=clean && ep_victim_take(t,s_tile_ver[t],s_vt[s]);
 #ifndef AC3_TEST_SCRIPT
         if (restored) return s_vt[s];
 #endif
-#endif
         const uint16_t *src = gs_read_raw(GS_SET_BITBLTBUF(IMG_BLK, IMG_FBW, GS_PSM_16, 0, 0, 0), (t & 15) * 64 - IMG_X0, (t >> 4) * 64, 64, 64);
-#if defined(AC3_TEST_SCRIPT) && defined(AC3_EMOTION_POOL_H)
+#ifdef AC3_TEST_SCRIPT
         /* Test every promoted tile before it can be consumed. */
         if (restored && memcmp(s_vt[s],src,sizeof s_vt[s])) ++ep_stats.victim_bad;
 #endif
@@ -315,12 +306,8 @@ static void vs_put_piece(int x, int y, int w, int h, const uint16_t *src, int st
         for (int tx = x >> 6; tx <= (x + w - 1) >> 6; tx++) {
             const int t = ty * 16 + tx;
             int s = s_vt_of[t] - 1;
-#ifdef AC3_EMOTION_POOL_H
-            if (ep_stats.stages & EP_GHOST) {
-                ep_victim_drop(t);
-                if (s>=0) vt_source.clean[s]=0;
-            }
-#endif
+            ep_victim_drop(t);
+            if (s>=0) vt_source.clean[s]=0;
             if (s < 0) {
                 if (img_tile(t) || s_movie || s_rb_busy || fb_backed(t)) continue;
                 vt_tile(t);                                     /* (black, pinned) */
@@ -339,9 +326,7 @@ static void vs_put_piece(int x, int y, int w, int h, const uint16_t *src, int st
         for (int tx = x >> 6; tx <= (x + w - 1) >> 6; tx++) {
             const int t = ty * 16 + tx;
             uint16_t *p = vt_tile(t);                       /* (read back: then written below) */
-#ifdef AC3_EMOTION_POOL_H
             vt_source.clean[s_vt_of[t]-1]=0;
-#endif
             const int x0 = x > tx * 64 ? x : tx * 64, x1 = x + w < tx * 64 + 64 ? x + w : tx * 64 + 64;
             const int y0 = y > ty * 64 ? y : ty * 64, y1 = y + h < ty * 64 + 64 ? y + h : ty * 64 + 64;
             for (int j = y0; j < y1; j++)

@@ -32,13 +32,17 @@
  * with sampling enabled. The other modes omit W.
  */
 uint32_t g_samples_pictures, g_samples_spoiled[4], g_samples_late, g_samples_held;    /* (heartbeat) */
-int g_samples_test;                     /* 1: every pass in the same place; 2: one pass (native_batch +512, +1024) */
 
 /* the passes' places, 1/16 pixel: every one another row and another column */
 static const uint8_t k_places[2][4][2] = { { { 0, 0 }, { 8, 8 } }, { { 0, 4 }, { 4, 12 }, { 8, 0 }, { 12, 8 } } };
+#ifdef HOST_GS
+int g_samples_test;                     /* (flight_passes.py: every pass in the same place) */
+#endif
 static inline uint64_t world_place(int n, int pass)
 {
+#ifdef HOST_GS
     if (g_samples_test) return 0;
+#endif
     const uint8_t *p = k_places[n > 2][pass];
     return (uint64_t)p[0] | (uint64_t)p[1] << 32;    /* (added to XYOFFSET: the picture moves up and left, and stays whole at 0, 0) */
 }
@@ -124,7 +128,7 @@ static void sides_make(int t, int samples)
  * stay away for a second or two, twice as long each time it happens again.
  * (Test builds are slow, and what they draw must not depend on it.) */
 static int s_samples_hold, s_samples_pause = 60, s_samples_lates, s_samples_good, s_samples_drawn;
-static int samples_wanted(void) { return s_map.samples && !s_hr_off && g_gs_samples > 1 && g_samples_test != 2 && !s_samples_hold; }
+static int samples_wanted(void) { return s_map.samples && !s_hr_off && g_gs_samples > 1 && !s_samples_hold; }
 /* a picture is shown, so many fields behind: it was late if that is more than before */
 static void samples_shown(int behind)
 {
@@ -153,9 +157,7 @@ static void samples_shown(int behind)
  * clears anything): from here on its packets are kept. */
 void gsb_world_begin(void)
 {
-#ifdef AC3_EMOTION_POOL_H
-    if (ep_stats.stages & EP_CLOUD) ep_stats.cloud_pending = 0;
-#endif
+    ep_stats.cloud_pending = 0;
     s_world.state = 0;
     s_samples_drawn = 1;                        /* (a world, however often) */
     if (!samples_wanted()) return;
@@ -179,33 +181,24 @@ void gsb_world_begin(void)
  * What follows is drawn on it. */
 void gsb_world_again(void)
 {
-#ifdef AC3_EMOTION_POOL_H
-    const int audit=(ep_stats.policy & EP_REPLAY) && (ep_stats.stages & EP_CLOUD);
-    if (audit && s_world.state<0) ++ep_stats.replay_skips;
-#endif
+    if (s_world.state<0) ++ep_stats.replay_skips;
     if (s_world.state <= 0) { s_world.state = 0; return; }
     gsb_flush();
     const int t = s_hr_draw >= 0 ? s_hr_draw : s_hr_cur, n = s_world.samples;
     if (s_world.state != 1 || t < 0 || !s_world.offsets) {
-#ifdef AC3_EMOTION_POOL_H
-        if (audit) ++ep_stats.replay_skips;
-#endif
+        ++ep_stats.replay_skips;
         s_world.state = 0;
         return;
     }
     s_world.state = 0;
     sides_make(t, n);
-#ifdef AC3_EMOTION_POOL_H
     /* Count repeated packet storage only. REF payloads remain live and
      * the per-pass setup packets are deliberately excluded. */
-    if (audit) {
-        ++ep_stats.replay_worlds;
-        ep_stats.replay_packets+=s_world.packets*(n-1);
-        ep_stats.replay_ref+=s_world.arenas!=0;
-        for (int k=0; k<s_world.packets; ++k)
-            ep_stats.replay_qw+=(unsigned)s_world.qwords[k]*(n-1);
-    }
-#endif
+    ++ep_stats.replay_worlds;
+    ep_stats.replay_packets+=s_world.packets*(n-1);
+    ep_stats.replay_ref+=s_world.arenas!=0;
+    for (int k=0; k<s_world.packets; ++k)
+        ep_stats.replay_qw+=(unsigned)s_world.qwords[k]*(n-1);
     for (int p = 0; p < n; ++p) {
         if (p) for (int k = 0; k < s_world.packets; ++k)
             queue_packet(s_pkt_memory[s_world.buffer[k]], s_world.qwords[k], k ? 0 : p);
@@ -222,8 +215,6 @@ void gsb_world_again(void)
     s_texclut = ~0ull;
     s_texa = ~0ull; texa_fade(0);
     s_detail_valid = 0;
-#ifdef AC3_EMOTION_POOL_H
-    if (ep_stats.stages & EP_CLOUD) ep_stats.cloud_replayed += ep_stats.cloud_pending * (unsigned)(n-1);
-#endif
+    ep_stats.cloud_replayed += ep_stats.cloud_pending * (unsigned)(n-1);
     ++g_samples_pictures;
 }

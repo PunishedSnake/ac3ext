@@ -140,7 +140,7 @@ int main(int argc, char **argv)
     const char *const packets = getenv("PACKETS");
     if (packets) g_on_chain = on_chain;
     const int passes = getenv("PASSES") != NULL;
-    if (passes) { s_cell = calloc(CELLS, sizeof *s_cell); g_on_chain = passes_chain; }
+    if (passes) { extern int g_samples_test; g_samples_test = 1; s_cell = calloc(CELLS, sizeof *s_cell); g_on_chain = passes_chain; }
     press(0);
     u32 phase = frame_begin();
     for (int p = 0; p < warm + count; ++p) {

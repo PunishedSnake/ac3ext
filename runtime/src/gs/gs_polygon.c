@@ -134,11 +134,11 @@ void gsb_poly(RasterState *rs, const GsPoly *pr)
             const float one = persp ? 1.0f / (float)pr->z[i] : 1.0f;
             projected[i] = (CutCorner){ { (float)txx_far(sqx(((vx[i] + 1024) << 4) + fx[i])), (float)txy_far(sqy(((vy[i] + 1024) << 4) + fy[i])) },
                                 { (float)r, (float)gg, (float)b }, tex ? (float)vu[i] * one : 0, tex ? (float)vv[i] * one : 0, one,
-                                zmode && !zentry && pr->z[i] ? cut_z_in(pr->z[i], pr->zs, g_layer_clip) : 0 };
+                                zmode && !zentry && pr->z[i] ? cut_z_in(pr->z[i], pr->zs, 1) : 0 };
         }
         for (int t = 0; t < n - 2; ++t) {
             CutCorner c[CUT_CORNERS];
-            const int left = effect_cut(c, projected + t, t, !g || p.raw, g_layer_clip && p.semi);
+            const int left = effect_cut(c, projected + t, t, !g || p.raw, p.semi);
             if (left < 3) continue;
             ad(GS_REG_PRIM, persp ? fan & ~(1ull << 8) : fan);
             for (int i = 0; i < left; ++i) {
@@ -148,7 +148,7 @@ void gsb_poly(RasterState *rs, const GsPoly *pr)
                     const int cu = (int)(c[i].u * 16), cv = (int)(c[i].v * 16);
                     ad(GS_REG_UV, s_fb_t >= 0 ? GS_SET_UV(fb_u(cu), fb_v(cv)) : GS_SET_UV(cu, cv));
                 }
-                const uint32_t zv = zentry ? flat_z : zmode && c[i].depth > 0 ? cut_z_out(c[i].depth, pr->zs, g_layer_clip) : 0;
+                const uint32_t zv = zentry ? flat_z : zmode && c[i].depth > 0 ? cut_z_out(c[i].depth, pr->zs, 1) : 0;
                 ad(GS_REG_XYZ2, GS_SET_XYZ((int)c[i].at[0], (int)c[i].at[1], zv));
             }
         }
@@ -219,8 +219,8 @@ void gsb_world_quad(RasterState *env, const GsWorldQuad *q)
         s_sq = 0;                                  /* (the HUD's squeeze: the world has none) */
         s_wq.valid = 0;
         /* Fast world quads sample straight from a full page. */
-        if (s_hybrid) adaptive_keep_full(p.tpx, p.tpy, p.depth);
-        if (!state_again(&rs, &p, 0) || (s_hybrid && s_page_lazy)) {
+        adaptive_keep_full(p.tpx, p.tpy, p.depth);
+        if (!state_again(&rs, &p, 0) || s_page_lazy) {
             apply_state(&rs, &p, 0);
             if (s_hr_draw < 0) return;
             mark_drawn(&rs);

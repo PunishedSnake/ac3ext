@@ -6,7 +6,7 @@
  * XYZ2 of the EE's, an MSCAL of VU1's) is hashed with all it depends on: the
  * registers of its context, the palette loaded, what the texture's place in
  * GS memory holds, VU1's memory as far as this pass filled it. The passes'
- * places are switched off (native_batch 512), so their hashes must be the
+ * * places are switched off (g_samples_test), so their hashes must be the
  * first pass's, one for one. Where the renderer says a picture cannot be
  * repeated, there are no passes: that is counted. */
 typedef struct { uint64_t h, reg[0x50], clut; uint32_t what; } Event;    /* (the registers: for the report) */

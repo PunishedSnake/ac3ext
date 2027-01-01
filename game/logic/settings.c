@@ -6,7 +6,6 @@
  * here plus whatever reads its value.
  */
 #include "logic/port.h"
-#include "ac3/layers.h"
 #include "logic/aces.h"
 #include "logic/settings.h"
 
@@ -38,7 +37,6 @@ static const char *const k_rumble[] MENU_LABELS = { "OFF", "LOW", "FULL", "EXTEN
 static const char *const k_bloom[] MENU_LABELS = { "OFF", "SOFT", "STRONG" };
 static const char *const k_mblur[] MENU_LABELS = { "OFF", "LOW", "HIGH" };
 static const char *const k_detail[] MENU_LABELS = { "ORIGINAL", "HIGH", "MAXIMUM" };
-static const char *const k_texcache[] MENU_LABELS = { "PAGES", "HYBRID" };
 static const char *const k_variety[] MENU_LABELS = { "OFF", "COLOUR", "TEXTURE TOO" };
 static const char *const k_rate[] MENU_LABELS = { "30", "60" };
 static const char *const k_samples[] MENU_LABELS = { "OFF", "2X", "4X" };
@@ -78,7 +76,6 @@ const SettingInfo k_settings[SETTING_COUNT] = {
     [SET_BLOOM]         = { "BLOOM",         "bloom",         PAGE_DETAILS, 3, 0, k_bloom, 1 },     /* (runtime/src/gs/gs_post.c) */
     [SET_LIGHT_SHAFTS]  = { "LIGHT SHAFTS",  "light_shafts",  PAGE_DETAILS, 2, 0, k_off_on, 1 },    /* (runtime/src/gs/gs_post.c; off by default, as the other post effects) */
     [SET_MOTION_BLUR]   = { "MOTION BLUR",   "motion_blur",   PAGE_DETAILS, 3, 0, k_mblur, 1 },
-    [SET_TEXCACHE]      = { "TEXTURE CACHE", "texcache",      PAGE_DETAILS, 2, 1, k_texcache, 1 },   /* (runtime/src/gs/gs_imgcache.c) */
     /* SOUND */
     [SET_SOUNDTRACK]    = { "SOUNDTRACK",    "soundtrack",    PAGE_SOUND,   2, 1, k_soundtrack, 0 },   /* (platform/ps2/music.c) */
     [SET_MENU_MUSIC]    = { "MENU MUSIC",    "menu_music",    PAGE_SOUND,   2, 1, k_menu_music, 0 },   /* (Linkage (Sky mix): from the 2024 soundtrack, new with Re-Sublimation) */
@@ -101,13 +98,6 @@ const SettingInfo k_settings[SETTING_COUNT] = {
     /* on no page */
     [SET_WING_WEAPONS]  = { "WINGMEN WEAPONS", "wing_weapons", PAGE_HIDDEN, 16777216, 0, NULL, 0 },   /* (wingmen.c) */
     [SET_LANGUAGE]      = { "LANGUAGE",      "language",      PAGE_HIDDEN, 16, 0, NULL, 0 },
-    [SET_NATIVE_BATCH]  = { "NATIVE BATCH",  "native_batch",  PAGE_HIDDEN, 16777216, 31, NULL, 0 },   /* (+32 to +8388608: older rules back, for comparisons: settings_store.c) */
-    [SET_RENDERER_STAGES] = { "RENDERER STAGES", "renderer_stages", PAGE_HIDDEN, 8192, 8191, NULL, 0 },
-    [SET_RENDERER_POLICY] = { "RENDERER POLICY", "renderer_policy", PAGE_HIDDEN, 256, 255, NULL, 0 },
-    [SET_EMOTION_POOL]  = { "EMOTION POOL",  "emotion_pool",  PAGE_HIDDEN, 16, 15, NULL, 0 },
-    [SET_LAYER_RULES]   = { "LAYER RULES",    "layer_rules",     PAGE_HIDDEN, 32, LAYER_DEFAULT, NULL, 0 },
-    [SET_RENDER_RECOVERY] = { "RENDER RECOVERY", "render_recovery", PAGE_HIDDEN, 128, 0, NULL, 0 },
-    [SET_RENDER_BATCH]  = { "RENDER BATCH",  "render_batch",  PAGE_HIDDEN, 128, 127, NULL, 0 },
     [SET_DRAWPATH]      = { "DRAW PATH",     "drawpath",      PAGE_HIDDEN,  3, 0, NULL, 0 },   /* (debug overlay, runtime/src/gs/gs_core.c) */
     [SET_RESEARCH_AIRCRAFT] = { "RESEARCH AIRCRAFT", "research_aircraft", PAGE_HIDDEN, 256, 0, NULL, 0 },   /* (test and debug builds: mission_load.c) */
     [SET_RESEARCH_SIMULATOR] = { "RESEARCH SIMULATOR", "research_simulator", PAGE_HIDDEN, 2, 0, NULL, 0 },   /* (test and debug builds: account_panels.c) */
@@ -181,7 +171,7 @@ int settings_format(char *buf, int size)
     int n = snprintf(buf, (size_t)size, "# Ace Combat 3: Electrosphere Re-Sublimation settings\n"
                                         "# (also changed in game: OPTIONS, GRAPHICS and EXTRAS)\n");
     for (int i = 0; i < SETTING_COUNT && n < size; i++)
-        if (i != SET_RESEARCH_MISSION && i != SET_RESEARCH_TILES && i != SET_RESEARCH_AIRCRAFT && i != SET_RESEARCH_SIMULATOR)   /* (a test-only redirect: for the run it was set for, never saved) */
+        if (i != SET_DRAWPATH && i != SET_RESEARCH_MISSION && i != SET_RESEARCH_TILES && i != SET_RESEARCH_AIRCRAFT && i != SET_RESEARCH_SIMULATOR)   /* (for a test or a look: for the run it was set for, never saved) */
             n += snprintf(buf + n, (size_t)(size - n), "%s=%d\n", k_settings[i].key, g_setting[i]);
     if (n < size) n += aces_format(buf + n, size - n);
     if (n < size) n += game_options_format(buf + n, size - n);

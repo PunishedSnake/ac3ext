@@ -264,7 +264,7 @@ u32 mission_init(void)
     /* The grid and model pointers are relocated and the world's flags set
      * (mission_view_limits: a split map is read as one). Defer palette
      * sampling until the first world pass has installed the flight CLUT. */
-    if (g_setting[SET_VIEW_DISTANCE] && (g_setting[SET_NATIVE_BATCH] & 16)) {
+    if (g_setting[SET_VIEW_DISTANCE]) {
         extern void terrain_prepare_grid(void);
         terrain_prepare_grid();
     }

@@ -13,11 +13,11 @@ static void demand_reset(void) { memset(&s_demand, 0, sizeof s_demand); }
 
 static inline int demand_enabled(void)
 {
-    return (ep_mode & (EP_LEVELS | EP_FORECAST)) || (ep_stats.stages & EP_PRIORITY);
+    return 1;
 }
 static inline int demand_pressure(void)
 {
-    return (ep_mode & EP_POOL) && ep_stats.pressure >= EP_HIGH;
+    return ep_stats.pressure >= EP_HIGH;
 }
 static inline void demand_request(unsigned layer)
 {
@@ -58,7 +58,7 @@ static unsigned demand_range(const FarVuFrame *f, const FarVuTile *tiles, int n,
     const float unit = 32.f * f->h * ((float)sfy / 65536.f);
     float lo = 1.e30f, hi = 0;
     if (!(unit > 0) || n < 1) return 15;
-    const int bounded = (ep_stats.stages & EP_BOUNDS) && demand_basis(f);
+    const int bounded = demand_basis(f);
     for (int i = 0; i < n; ++i) {
         const FarVuTile *t = &tiles[i];
         if (!t->verts || !t->nv || t->nv > 256 || t->clip) return 15;
@@ -128,7 +128,7 @@ static void demand_finish(void)
     if (s_demand.ticks > ep_stats.demand_peak) ep_stats.demand_peak = s_demand.ticks;
     if (demand_pressure()) { demand_reset(); return; }
     const uint32_t now = s_demand.requests;
-    if ((ep_mode & EP_LEVELS) && s_demand.seen) {
+    if (s_demand.seen) {
         ++ep_stats.sampled;
         for (unsigned i = 0; i < DEMAND_LAYERS; ++i) {
             if (!(s_demand.seen & (1u << i))) continue;
@@ -139,21 +139,19 @@ static void demand_finish(void)
             ep_stats.absent += (s_demand.missing >> i) & 1;
         }
     }
-    if (ep_mode & EP_FORECAST) {
-        /* Persistence baseline. Compare the layers requested H pictures
-         * ago against today's, even when today's set is empty. */
-        static const uint32_t lead[] = {3,6,15};
-        for (int i = 0; i < 3; ++i) {
-            if (s_demand.filled < lead[i]) continue;
-            const uint32_t pred = s_demand.history[(s_demand.at - lead[i]) & 15];
-            ep_stats.useful[i] += __builtin_popcount(pred & now);
-            ep_stats.unused[i] += __builtin_popcount(pred & ~now);
-            ep_stats.missed[i] += __builtin_popcount(now & ~pred);
-        }
-        s_demand.history[s_demand.at] = now;
-        s_demand.at = (s_demand.at + 1) & 15;
-        if (s_demand.filled < 16) ++s_demand.filled;
+    /* Persistence baseline. Compare the layers requested H pictures
+     * ago against today's, even when today's set is empty. */
+    static const uint32_t lead[] = {3,6,15};
+    for (int i = 0; i < 3; ++i) {
+        if (s_demand.filled < lead[i]) continue;
+        const uint32_t pred = s_demand.history[(s_demand.at - lead[i]) & 15];
+        ep_stats.useful[i] += __builtin_popcount(pred & now);
+        ep_stats.unused[i] += __builtin_popcount(pred & ~now);
+        ep_stats.missed[i] += __builtin_popcount(now & ~pred);
     }
+    s_demand.history[s_demand.at] = now;
+    s_demand.at = (s_demand.at + 1) & 15;
+    if (s_demand.filled < 16) ++s_demand.filled;
     if (now) ++ep_stats.pictures;
     s_demand.previous = now;
     s_demand.requests = 0;

@@ -12,7 +12,7 @@ static struct {
 
 static inline int trace_active(void)
 {
-    return (ep_stats.stages & EP_TRACE) && !s_mip_trace.ready;
+    return !s_mip_trace.ready;
 }
 
 static int trace_key(int x, int y, int palette, const uint32_t *stamp)
@@ -36,20 +36,18 @@ static void trace_event(int key, unsigned result, int slot)
 static void trace_finish(uint32_t frame)
 {
     if (!s_mip_trace.ready && (s_mip_trace.count || s_mip_trace.lost)) {
-#ifdef AC3_TERRAIN_DEMAND_H
         /* Freeze the union before demand_finish clears it. Uncertain,
          * unobserved, over-budget and independent chains get all levels. */
         for (unsigned i=0;i<s_mip_trace.used;++i) {
             const uint32_t palette=s_mip_trace.keys[i].palette;
             const unsigned layer=~palette;
             unsigned levels=15;
-            if ((ep_mode & EP_LEVELS) && !demand_pressure() && !s_demand.paused &&
+            if (!demand_pressure() && !s_demand.paused &&
                 layer<DEMAND_LAYERS && (s_demand.seen & (1u<<layer)))
                 levels=s_demand.levels[layer] | 1u;
             s_mip_trace.levels[i]="0123456789ABCDEF"[levels&15];
         }
         s_mip_trace.levels[s_mip_trace.used]=0;
-#endif
         s_mip_trace.frame = frame;
         s_mip_trace.ready = 1;
     }

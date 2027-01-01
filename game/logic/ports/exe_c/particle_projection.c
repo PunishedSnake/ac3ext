@@ -50,7 +50,6 @@ u32 particle_compose_rotation(u32 matrix)
 /* where in its pixel the particle being drawn is (spot_frac) */
 u8 g_particle_frac;
 u16 g_particle_depth;
-int g_layer_particles = !!(LAYER_DEFAULT & LAYER_PARTICLES);
 u32 g_particle_exact, g_particle_fallback;
 
 /* 800854B8 */
@@ -63,7 +62,6 @@ u32 particle_spray_draw(u32 bank)
     /* The scratchpad sample is fixed at eight bytes. The emitter consumes
      * only the first two 32-bit groups. No writes into guest storage. */
     u16 depth_of[64];
-    const int exact = g_layer_particles;
     for (u32 group = 0; group < 3; ++group) {
         u32 mask = mem_r32(bank + 4 * group);
         mem_w32(K_CONTEXT + 40 + 4 * group, 0);
@@ -103,7 +101,7 @@ u32 particle_spray_draw(u32 bank)
             else if (layer < 0) layer = 0;
             mem_w16(sample + 4, layer);
             frac[count] = (u8)spot_frac(&at);
-            if (exact && group < 2)
+            if (group < 2)
                 depth_of[count] = adjustedDepth > 0 && adjustedDepth <= 65535 ? (u16)adjustedDepth : 0;
             ++count;
             const u32 visible = K_CONTEXT + 40 + 4 * group;
@@ -126,11 +124,9 @@ u32 particle_spray_draw(u32 bank)
             const u32 kind = mem_r16(particle + 24);
             const u32 type = ((kind >> 4) & 15u) < 4 ? (kind >> 4) & 15u : 3u;
             g_particle_frac = frac[sampleIndex];
-            if (exact) {
-                g_particle_depth = depth_of[sampleIndex];
-                if (g_particle_depth) ++g_particle_exact;
-                else ++g_particle_fallback;
-            }
+            g_particle_depth = depth_of[sampleIndex];
+            if (g_particle_depth) ++g_particle_exact;
+            else ++g_particle_fallback;
             const u32 sample = K_CONTEXT + 100 + 8 * sampleIndex++;
             mem_w32(K_CONTEXT + 8, (kind >> 8) & 3u); mem_w32(K_CONTEXT + 12, kind & 15u);
             mem_w32(FRAME_AT(frame, 0x10), bank);
@@ -140,7 +136,7 @@ u32 particle_spray_draw(u32 bank)
             case 2: particle_splash(K_CONTEXT, sample, particle); break;
             case 3: particle_pulse(K_CONTEXT, sample, particle); break;
             }
-            if (exact) g_particle_depth = 0;
+            g_particle_depth = 0;
         }
     }
     mem_w32(K_SCRATCH + 4, mem_r32(K_CONTEXT + 4));

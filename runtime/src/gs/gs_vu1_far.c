@@ -41,7 +41,6 @@ _Static_assert(VUF_QUADS + ((VUF_CHUNK * FAR_VU_QUAD_WORDS + 3) & ~3) <= 613, "q
 _Static_assert(VUF_QUADS + ((VUF_CHUNK_D * FAR_VU_QUAD_WORDS + 3) & ~3) <= 600, "detail overlap");
 _Static_assert(613 + VUF_CHUNK * 14 <= 1024 && 613 + VUF_CHUNK_D * 27 <= 1024, "strip overflow");
 int g_vu_small_groups = 1;
-int g_vu_wide_groups = 1;
 int g_vu_near_grid = 1;
 int g_vu_far_first_chunk = 1;
 int g_vu_far_banks = 1;
@@ -143,10 +142,9 @@ static int vuf_group(const FarVuTile *t, int n, uint32_t chunk, uint32_t *count)
     int k = 1;
     /* Rebases fit in one byte because the whole group ends before 350.
      * Each tile retains its own origin, fade mode and vertex format. */
-    if (g_vu_small_groups && !t->clip && t->nv && total && total < chunk &&
-        (g_vu_wide_groups || (t->nv <= 24 && total <= 8))) {
-        while (k < n && t[k].nv && !t[k].clip && (g_vu_wide_groups || t[k].nv == t->nv) && t[k].packed == t->packed &&
-               (s_vuf_blend || (g_vu_table_order ? !t[k].fade == !t->fade : t[k].fade == t->fade)) &&
+    if (g_vu_small_groups && !t->clip && t->nv && total && total < chunk) {
+        while (k < n && t[k].nv && !t[k].clip && t[k].packed == t->packed &&
+               (s_vuf_blend || (!t[k].fade == !t->fade)) &&
                t[k].nq && t[k].nq <= chunk - total &&
                vertices <= VUF_ORIGINS - VUF_VTX && t[k].nv <= VUF_ORIGINS - VUF_VTX - vertices) {
             vertices += t[k].nv;
@@ -242,7 +240,6 @@ static int vuf_material_upload(const void *src, int count)
  * boundary. 0 invalidates on other VU programs, positive counts denote
  * the legacy prefix path. Its shadow cannot be reused after sparse writes. */
 int g_vu_sparse_materials = 1;
-int g_vu_material_delta = 1;
 /* Trim only the outer edges of existing UNPACK runs. The packet bound,
  * number of commands and the contents of every live VU slot are unchanged. */
 static int s_vuf_trim;
@@ -316,19 +313,15 @@ static int vuf_neutral(const FarVuFrame *f, const FarVuTile *tiles, int n,
                        float cut, int dither16)
 {
     if (dither16 || tiles[0].o[2] <= cut) return 0;
-#ifdef AC3_TERRAIN_DEMAND_H
-    const int bounded = (ep_stats.stages & EP_BOUNDS) && demand_basis(f);
-#endif
+    const int bounded = demand_basis(f);
     for (int i = 0; i < n; ++i) {
         const FarVuTile *t = &tiles[i];
         if (t->packed || t->o[2] <= cut || !t->nv || t->nv > 256) return 0;
-#ifdef AC3_TERRAIN_DEMAND_H
         if (bounded && t->radius && t->o[2] - demand_extent(t) > cut) {
             ++ep_stats.bound_hits;
             continue;
         }
         if (bounded) ++ep_stats.bound_scans;
-#endif
         const float *v = (const float *)t->verts;
         for (uint32_t j = 0; j < t->nv; ++j, v += 4) {
             const float z = t->o[2] + (f->r[2][0]*v[0] + f->r[2][1]*v[1] + f->r[2][2]*v[2]);
@@ -343,7 +336,6 @@ static int vuf_neutral(const FarVuFrame *f, const FarVuTile *tiles, int n,
  * Found once a picture and kept until a page or level goes or changes
  * (s_page_epoch); one without its levels goes without them for the picture. */
 int g_vuf_keep = 1;
-int g_vu_table_order = 1;                /* far_vu.h */
 static struct {
     uint32_t stamp, key;                /* (key: page, raw and blended bits, palette) */
     uint64_t tex0, mip, tex1, pins;     /* TEX0 without the palette's buffer; the slots they lie in */
@@ -444,15 +436,13 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
     }
     const unsigned find = live & ~known;
     int near_only = 0;
-#ifdef AC3_TERRAIN_DEMAND_H
-    if ((ep_stats.stages & EP_NEAR) && (find & ~own) && s_vuf_near && !s_rep_slots &&
-        g_gs_mipmaps && g_mip_lanes && g_mip_shared && s_nmpl && k_base > -2047 && k_base < 2047)
+    if ((find & ~own) && s_vuf_near && !s_rep_slots &&
+        g_gs_mipmaps && s_nmpl && k_base > -2047 && k_base < 2047)
         near_only = demand_near(f, tiles, n, s_sfy);
     /* Give the first pump the batch's whole visible request set. No
      * speculative page access, vote or extra pump. Exclude custom pages. */
     if (!near_only && (find & ~own) && s_mpl_first && s_mpl_pumped!=s_img_frame &&
-        (ep_stats.stages & EP_PRIORITY) && (ep_stats.policy & EP_JOBS) &&
-        g_gs_mipmaps && g_mip_lanes && g_mip_shared && !s_rep_slots && !demand_pressure()) {
+        g_gs_mipmaps && !s_rep_slots && !demand_pressure()) {
         for (int m=0;m<nm;++m) {
             if (!(find & ~own & (1u<<m)) || pages[m].tp_depth) continue;
             const RasterState *r=&pages[m];
@@ -460,7 +450,6 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
             if (li>=0) demand_request((unsigned)li);
         }
     }
-#endif
 #ifdef AC3_NATIVE_PS2
     hw_stats.mats_kept += __builtin_popcount(known); hw_stats.mats_found += __builtin_popcount(find);
 #endif
@@ -482,7 +471,7 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
             while (prior < m && (!(find & (1u << prior)) || pages[prior].tp_x != r->tp_x ||
                    pages[prior].tp_y != r->tp_y || pages[prior].tp_depth != r->tp_depth)) ++prior;
             if (prior < m) { blocks[m] = blocks[prior]; continue; }
-            if (s_hybrid) adaptive_keep_full(r->tp_x, r->tp_y, r->tp_depth);
+            adaptive_keep_full(r->tp_x, r->tp_y, r->tp_depth);
             blocks[m] = texture_slot(r->tp_x, r->tp_y, r->tp_depth);
             int slot = (blocks[m] - TEXC_BLOCK0) / TEXC_SLOT_BLKS;
             pinned_slots |= span_mask(r->tp_depth) << slot;
@@ -534,7 +523,6 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
                  * levels (gs_imgcache.c), the page itself level 1 under an HD one */
                 const int hd = texrep_page(r->tp_x, r->tp_y);
                 if (hd >= 0) tex0[m] = GS_SET_TEX0(hd, 8, GS_PSM_4, 9, 9, 1, raw, cbp, GS_PSM_16, 1, 0, 1);
-#ifdef AC3_TERRAIN_DEMAND_H
                 if (near_only && hd < 0) {
                     const int li = mpl_find((r->tp_x >> 6) | (r->tp_y >> 8) << 4,
                                             r->clut_y << 6 | r->clut_x >> 4);
@@ -546,7 +534,6 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
                         goto registers;
                     }
                 }
-#endif
                 int b3[3];
                 uint64_t used = 0;
                 if (page_mips(r->tp_x, r->tp_y, r->clut_x, r->clut_y, b3, &used)) {
@@ -572,11 +559,9 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
         zbuf[m] = GS_SET_ZBUF(ZBUF_FBP, Z_PSM, (layer_zmode(1, semi) != 1));
         prim[m] = GS_SET_PRIM(4, 1, 1, 0, semi, 0, 0, 1, 0);   /* strip, gouraud, ST and Q, context 2 */
     }
-#ifdef AC3_TERRAIN_DEMAND_H
     /* Include memoized bindings. Native tile pages, HD replacements and
      * independent palette chains have different level numbering or IDs. */
-    if ((ep_mode & EP_LEVELS) && g_mip_lanes && g_gs_mipmaps &&
-        g_mip_shared && s_nmpl && demand_ready()) {
+    if (g_gs_mipmaps && s_nmpl && demand_ready()) {
         const uint32_t start = prof_now();
         unsigned range = 0;
         for (int m = 0; m < nm; ++m) {
@@ -594,13 +579,12 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
         }
         s_demand.ticks += prof_now() - start;
     }
-#endif
     /* GROUND DETAIL on the near ground (gs_detail.c): context 1, and the
      * detail strip's tag and k for vu1_far.vsm (600, 601) */
     s_vuf_dblk = s_vuf_near && !s_vuf_plain ? detail_block() : -1;
     if (s_vuf_dblk >= 0) {
         const int k = detail_lod();
-        if (g_detail_neutral && s_neutral_level < DETAIL_LEVELS &&
+        if (s_neutral_level < DETAIL_LEVELS &&
             vuf_neutral(f, tiles, n, s_detail_cut, s_dthe)) {
             s_vuf_dblk = -1;
 #ifdef AC3_NATIVE_PS2
@@ -613,7 +597,7 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
     if (f->fog) ad(GS_REG_FOGCOL, f->fogcol);   /* (only these quads set FGE) */
     int clips;
     unsigned tables = vuf_tables(tiles, n, &clips);
-    s_vuf_blend = tables == 3 && g_vu_table_order;
+    s_vuf_blend = tables == 3;
     if (s_vuf_blend) tables = 2;
     /* A single opaque family can share the depth, blend and mip state.
      * Keep TEXCLUT + TEX0 paired even when their addresses repeat (CLD). */
@@ -670,7 +654,7 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
     if (near_grid) c[10][2] = 16384.0f + ((float)rs->off_y - 2048.0f) * 16.0f * sy;
     c[11][0] = 128.0f; c[11][1] = 1.0f / 256.0f; c[11][2] = (s_vuf_near ? Z_C : Z_C / Z_FAR_F) * zk; c[11][3] = Z_GROUND * zk;
     b[1 + 12].lo = GIF_TAG(0, 1, 0, 0, 0, 0); b[1 + 12].hi = 0;   /* EOP */
-    const int delta = g_vu_sparse_materials && g_vu_material_delta;
+    const int delta = g_vu_sparse_materials;
     for (int table = 0; table < variants; table++)
         for (int m = 0; m < nm; m++) {
             qword *e = &b[1 + VUF_MAT0 + VUF_MATQ * (table * nm + m)];
@@ -697,27 +681,20 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
     const int materials = head_qw - VUF_CONSTS;
     const unsigned active = variants == 2 ? live | (live << nm) : live;
     const int prefix = delta ? materials : vuf_material_upload(&b[1 + VUF_MAT0], materials);
-#ifdef AC3_EMOTION_POOL_H
-    s_vuf_trim = delta && (ep_stats.stages & EP_PAIR) && (ep_stats.policy & EP_MATERIAL) &&
-        (s_world.state<=0 || ((ep_stats.stages & EP_CLOUD) && (ep_stats.policy & EP_REPLAY)));
-#endif
+    s_vuf_trim = delta;
     const unsigned changed = delta ? vuf_material_delta(&b[1 + VUF_MAT0], active)
                                    : g_vu_sparse_materials ? active : ~0u;
-#ifdef AC3_EMOTION_POOL_H
-    if (delta && (ep_stats.stages & EP_PAIR) && (ep_stats.policy & EP_MATERIAL)) {
+    if (delta) {
         ++ep_stats.material_runs;
         ep_stats.material_slots+=__builtin_popcount(active);
         ep_stats.material_dirty+=__builtin_popcount(active & changed);
     }
-#endif
     const int packet = vuf_pack(&s_pkt[s_cur][s_n], b, prefix, changed);
 #ifdef AC3_NATIVE_PS2
-#ifdef AC3_EMOTION_POOL_H
     if (s_vuf_trim) {
         const unsigned starts=changed & ~(changed<<1) & ~1u;
         ep_stats.trimmed_qw+=1+VUF_CONSTS+VUF_MATQ*__builtin_popcount(changed)+__builtin_popcount(starts)-packet;
     }
-#endif
     /* Include additional UNPACK headers in the cost. */
     const int sent = packet - 1 - VUF_CONSTS;
     hw_stats.material_unchanged += delta && !changed;
@@ -912,8 +889,6 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
     s_vuf_state.epoch = s_state_epoch;
 }
 
-int g_vu_join_local = 1;
-int g_vu_remap;
 
 /* Resolve a conflicting ID against the full (page, palette, operation)
  * tuple. A ninth material aborts without publishing the trial suffix. */
@@ -944,7 +919,7 @@ static int vuf_remap(FarVuFrame *local, const FarVuTile *next, uint8_t *ids)
  * ninth distinct key necessarily disagrees with some occupied slot. */
 static int vuf_join(FarVuFrame *local, const FarVuTile *next)
 {
-    if (!next->nq || next->nq > (g_vu_join_local ? VUF_CHUNK : 8)) return 0;
+    if (!next->nq || next->nq > (VUF_CHUNK)) return 0;
     const uint32_t *q = next->quads;
     uint32_t count = local->nmat;
     for (uint32_t k = 0; k < next->nq; ++k, q += FAR_VU_QUAD_WORDS) {
@@ -954,7 +929,7 @@ static int vuf_join(FarVuFrame *local, const FarVuTile *next)
         if (id < count) {
             if (local->mat_key[id] != key || local->mat_op[id] != op) return 0;
         } else {
-            if (!g_vu_join_local || id != count || count == FAR_VU_MATS) return 0;
+            if (id != count || count == FAR_VU_MATS) return 0;
             local->mat_key[count] = key;
             local->mat_op[count++] = (uint8_t)op;
         }
@@ -1024,22 +999,6 @@ void gsb_vu_far(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, in
                     }
                     uint8_t ids[VUF_CHUNK];
                     const uint8_t *tail = NULL;
-                    if (g_vu_remap && g_vu_join_local && end < n && tiles[end].local_mats) {
-                        uint32_t total;
-                        const uint32_t limit = s_vuf_near ? VUF_CHUNK_D : VUF_CHUNK;
-                        const int count = end - i + 1;
-                        if (count <= (int)limit && vuf_group(tiles+i, count, limit, &total) == count &&
-                            vuf_remap(local, &tiles[end], ids)) {
-                            tail = ids;
-                            ++end;
-#ifdef AC3_NATIVE_PS2
-                            ++hw_stats.remap_joins;
-#endif
-                        }
-#ifdef AC3_NATIVE_PS2
-                        else ++hw_stats.remap_splits;
-#endif
-                    }
                     vuf_batch(rs, local, tiles + i, end - i, tail);
                     j = end;
                     break;

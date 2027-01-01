@@ -69,6 +69,17 @@ void psx_write_word(uint32_t a, uint32_t v) { memcpy(g_ram + (a & 0x1FFFFC), &v,
 void ram_read_block(uint32_t a, void *d, uint32_t n) { memcpy(d, g_ram + (a & 0x1FFFFC), 4 * n); }
 uint32_t mem_slow_read(uint32_t a, uint32_t n) { return 0; }
 void mem_slow_write(uint32_t a, uint32_t v, uint32_t n) {}
+/* Emotion Pool's memory, below 4 GB for the DMA tags' addresses */
+void *host_low(size_t align, size_t n)
+{
+    uint8_t *p = mmap(NULL, n + 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_32BIT, -1, 0);
+    if (p == MAP_FAILED) return NULL;
+    memcpy(p, &n, sizeof n);
+    return p + 4096;
+}
+void host_low_free(void *p) { size_t n; if (!p) return; memcpy(&n, (uint8_t *)p - 4096, sizeof n); munmap((uint8_t *)p - 4096, n + 4096); }
+uint32_t disc_trim_record(void) { return 0; }
+uint32_t texpack_trim_one(void) { return 0; }
 #define NOTHING(n) long n(void) { return 0; }
 NOTHING(texpack_note) NOTHING(texpack_trim_cold) NOTHING(dev_audio_submit) NOTHING(disc_both) NOTHING(disc_find) NOTHING(disc_follow)
 NOTHING(disc_note_read) NOTHING(disc_present) NOTHING(disc_read) NOTHING(disc_sector_count)

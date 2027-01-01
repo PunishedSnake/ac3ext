@@ -35,7 +35,6 @@
 #define FP_TILE 69                           /* the 64x64 tile the rows lie in */
 #define FP_ROW0 32                           /* the odd bands' place in the palette area */
 enum { FR_VRAM = 0, FR_SET = 1, FR_OWN = 1025, FR_FLAT = 1100 };   /* s_fr: the row is in VRAM; row (n - 1) & 63 of set (n - 1) >> 6; its own colours; the sky's */
-int g_fog_palettes = 1;                      /* 0 (native_batch +262144): copied as before */
 static uint16_t s_fr[64] AC3_HOT;
 static int s_fr_any;                         /* rows that are not in VRAM */
 #define FP_FLAT 16
@@ -146,7 +145,7 @@ static void fogpal_written(int x, int y, int w, int h)
 int gsb_fog_copy(int sx, int sy, int dx, int dy, int w, int h)
 {
     const int set = layer_fog_copy(sx, sy, dx, dy, w, h), row = dy - FP_Y;
-    if (set < 0 || !g_fog_palettes) return 0;
+    if (set < 0) return 0;
     if (h == 64) {
         if (s_tile_gs[(sy >> 6) * 16 + 5]) { s_fp_fallback++; fogpal_drop(1u << set); return 0; }
         if (!((s_fp_known >> set) & 1)) vram_read(sx, sy, 16, 64, s_fp_col[set][0], 16);
@@ -184,7 +183,7 @@ static int fogpal_pixel(int x, int y, uint16_t px)
  * last one): 1 when noted, no pixel drawn. */
 int gsb_fog_flat(int x, int y, int w, int h, uint16_t px)
 {
-    if (x != FP_X || y != FP_Y || w != 16 || h != 64 || !g_fog_palettes) return 0;
+    if (x != FP_X || y != FP_Y || w != 16 || h != 64) return 0;
     if (s_fr_flat[0] != px) {
         /* (rows still standing for the last colour) */
         for (int r = 0; r < 64; r++)
@@ -275,7 +274,7 @@ void gsb_fog_back(void)
 }
 int gsb_fog_use(int set, const uint32_t *lights, int n)
 {
-    if (!g_fog_palettes || !((s_fp_known >> set) & 1) || !s_fr_any) return 0;
+    if (!((s_fp_known >> set) & 1) || !s_fr_any) return 0;
     for (int r = 0; r < 64; r++) fr_put(r, (uint16_t)(FR_SET + set * 64 + r));
     s_fp_band = set;
     for (int i = 0; i < n; i++) fogpal_pixel(FP_X + (int)(lights[i] >> 16 & 15), FP_Y + (int)(lights[i] >> 20 & 63), (uint16_t)lights[i]);

@@ -59,9 +59,7 @@ static const GsMap *gs_layout(int hd, int fy, int samples, int mip_lanes, int bl
 {
     if (hd) return &k_map1080;
     if (fy != (2 << 16) || samples <= 1) return &k_map480;
-#ifdef AC3_EMOTION_POOL_H
-    if (mip_lanes && (ep_stats.stages & EP_POST)) return &k_map480m;
-#endif
+    if (mip_lanes) return &k_map480m;
     return mip_lanes && !bloom && !shafts ? &k_map480m : &k_map480s;
 }
 
@@ -78,11 +76,9 @@ static inline int post_scratch(const GsMap *m, int state)
         m->stage_blk>m->clut_blk-(POST_PAGES*32 >> (2*m->stage_shift)) ||
         m->zbuf<0 || m->zbuf>m->stage_blk/32-m->fbp1) return -1;
     if (!m->stage_shift) return m->stage_blk / 32;
-#ifdef AC3_EMOTION_POOL_H
-    if ((ep_stats.stages & EP_POST) && !state && m->samples == k_map480m.samples &&
+    if (!state && m->samples == k_map480m.samples &&
         m->zbuf + 80 <= m->samples && m->samples + POST_PAGES <= m->stage_blk / 32)
         return m->samples;
-#endif
     return -1;
 }
 #define K_DIMX GS_SET_DIMX(4, 0, 5, 1, 2, 6, 3, 7, 5, 1, 4, 0, 3, 7, 2, 6)   /* (the PS1's dither matrix, 3-bit signed) */
@@ -148,7 +144,6 @@ static qword s_pkt_memory[PKTS][PKT_QW] __attribute__((aligned(64)));
  * (packet_window). Nothing may read a packet back through it: a load there
  * waits for the bus. */
 static qword (*s_pkt)[PKT_QW] = s_pkt_memory;
-int g_packet_window = 1;                /* 0 (native_batch +8388608): through the cache, untimed */
 /* The stream goes to VIF1 as a DMA chain (source chain mode, tags sent:
  * TTE), so that bulk data already in EE memory (the far land's vertices and
  * quads) is read by the DMA controller where it lies (REF tags) instead of
@@ -341,7 +336,7 @@ static void packet_window(void)
         }
     }
     FlushCache(0);                                  /* (no line of theirs may be written back later) */
-    if (g_packet_window && g_packet_cycles[1] < g_packet_cycles[0])
+    if (g_packet_cycles[1] < g_packet_cycles[0])
         s_pkt = (qword (*)[PKT_QW])(((uintptr_t)s_pkt_memory & 0x1FFFFFFFu) | 0x30000000u);
     rt_log("GS: packets %s: 64 KB took %u clocks through the cache, %u through the uncached accelerated window\n",
            s_pkt == s_pkt_memory ? "cached" : "uncached accelerated", (unsigned)g_packet_cycles[0], (unsigned)g_packet_cycles[1]);
@@ -356,9 +351,7 @@ static void packet_window(void)
  * A picture that is finished but not yet shown holds the queue: nothing may
  * draw into the buffer still on the screen. The vertical blank's handler
  * shows it and lets the queue go (gs_display.c, flip_now), where the EE used
- * to stand until the blank. g_packet_queue 0 (native_batch +65536): both
- * waits as they were. */
-int g_packet_queue = 1;
+ * to stand until the blank. */
 #define D1_CHCR (*(volatile uint32_t *)0x10009000)
 #define D1_QWC  (*(volatile uint32_t *)0x10009020)
 #define D1_TADR (*(volatile uint32_t *)0x10009030)
@@ -389,7 +382,6 @@ static inline void vif1_kick(void)               /* (interrupts off, or in a han
     __asm__ volatile("sync.l");
 #endif
 }
-#ifdef AC3_EMOTION_POOL_H
 #include "gs_clock.h"
 static inline void mpl_idle(uint32_t start);
 static inline int flight_reserve(uint32_t start);
@@ -399,17 +391,14 @@ static inline uint32_t clock_stamp(void)
     __asm__ volatile("mfc0 %0, $9" : "=r"(c) :: "memory");
     return c;
 }
-#endif
 static int vif1_done(int channel)
 {
     (void)channel;
-#ifdef AC3_CLOCK_H
-    if ((ep_stats.stages & EP_CLOCK) && !(D1_CHCR & 0x100)) {
+    if (!(D1_CHCR & 0x100)) {
         s_clock.done = clock_stamp();
         s_clock.seq = s_started;
         ++s_clock.serial;
     }
-#endif
     vif1_kick();
     ExitHandler();
     return 0;
@@ -451,22 +440,18 @@ static inline void queue_packet(const qword *at, int n, int pass)
 static inline void vif1_submit_wait(uint32_t seq, int ring)
 {
 #ifdef AC3_NATIVE_PS2
-#ifdef AC3_CLOCK_H
     const uint32_t serial = s_clock.serial, flips = s_clock.flips;
-#endif
     const int pending = s_flip_pending;
     const uint32_t start = prof_now();
-#if defined(AC3_CLOCK_H) && !defined(AC3_TEST_SCRIPT)
-    if (pending && (ep_stats.stages & EP_CLOCK) && (ep_stats.policy & EP_JOBS) &&
+#ifndef AC3_TEST_SCRIPT
+    if (pending &&
         flight_reserve(start)) mpl_idle(start);
 #endif
 #endif
     vif1_wait(seq);
 #ifdef AC3_NATIVE_PS2
     const uint32_t ticks = prof_now() - start;
-#ifdef AC3_CLOCK_H
-    if (ep_stats.stages & EP_CLOCK) clock_wait(seq, pending, serial, flips, start, ticks);
-#endif
+    clock_wait(seq, pending, serial, flips, start, ticks);
     hw_stats.vif_ticks += ticks;
     if (pending) hw_stats.vif_gate_ticks += ticks;
     if (ring) {
@@ -558,13 +543,6 @@ void gsb_flush(void)
     const uint32_t ref_elapsed = prof_now() - ref_start;
     hw_stats.ref_ticks += ref_elapsed;
 #endif
-    if (!g_packet_queue) {
-        gs_dma_wait();
-#ifdef AC3_NATIVE_PS2
-        /* No chain may start writing to the old front buffer before the flip. */
-        if (s_flip_pending) flight_flip_commit(1);
-#endif
-    }
 #ifdef AC3_NATIVE_PS2
     const uint32_t send_start = prof_now();
 #endif
@@ -809,7 +787,6 @@ static int s_copy_slot = -1, s_copy_thr = -1, s_copy_age;
 int gsb_copy_threshold(void) { return s_copy_thr; }
 void gsb_set_entry(int slot) { s_entry = slot; }
 #include "gs_depth.h"
-int g_layer_clip = !!(LAYER_DEFAULT & LAYER_CLIP);
 uint32_t g_stands_cut;
 
 /* Register writes through a shadow. Drawing state is context 2's (the

@@ -3,8 +3,6 @@
  * with one-based record owners at GS block granularity. Page reuse retires
  * the records via imgc_slot_drop before any overlapping transfer. */
 #include <stdlib.h>
-int g_gs_imgcache = CACHE_PAGES;   /* setting, latched in imgc_layout */
-static int s_img_on = -1;  /* the setting the layout was made for */
 static uint32_t s_img_frame;
 static uint32_t s_imgc_epoch = 1;   /* bumped whenever an image goes (page_mips' frame memo) */
 
@@ -51,20 +49,11 @@ static inline void owner_fill(int off, int n, int value)
 {
     for (int b = 0; b < n; b += 2) s_img_owner[(off + b)/2] = (uint16_t)value;
 }
-static void imgc_layout(void)
-{
-    s_hybrid = g_gs_imgcache == CACHE_HYBRID || g_gs_imgcache == CACHE_HYBRID_OLD;
-    /* Resets retire handles. Don't lose partial heartbeat totals during
-     * an upload burst or target reset within the same mode. */
-    if (s_img_on != g_gs_imgcache) memset(&s_adaptive.stats, 0, sizeof s_adaptive.stats);
-    if (s_hybrid) adaptive_reset();
-    s_img_on = g_gs_imgcache;
-}
+static void imgc_layout(void) { adaptive_reset(); }
 
 /* A miss is only valid for the exact page and palette generations.
  * An animated CLUT can change back to a resident chain within a frame.
  * Demand is a hint only, never a texture handle or a grant to evict. */
-int g_texture_recovery;
 enum { MW_QUOTA, MW_PRESSURE, MW_PENDING };
 typedef struct { uint32_t frame, epoch, key, versions[5]; uint16_t votes, reason; } MipWait;
 #ifdef AC3_TEST_SCRIPT
@@ -156,7 +145,6 @@ static void imgc_slot_drop(int slot)
  * strip copies this field. Other palettes retain their own coordinates. */
 static int s_fog_strips;
 static int s_fog_recent;   /* (frames since one: gs_mip_cells.c) */
-int g_stable_mip_palette = 1;
 void gsb_note_fog_copy(int sx, int sy, int dx, int dy, int w, int h)
 {
     if (dx != 320 || dy != 256 || w != 16) return;
@@ -167,7 +155,7 @@ void gsb_note_fog_copy(int sx, int sy, int dx, int dy, int w, int h)
 
 static int mip_palette_y(int cx, int cy)
 {
-    return g_stable_mip_palette && s_fog_strips && cx == 320 && cy >= 256 && cy < 320
+    return s_fog_strips && cx == 320 && cy >= 256 && cy < 320
         ? cy + 128 : cy;
 }
 
@@ -179,7 +167,6 @@ void gsb_report_cache(void)
     rt_log("terrain mip memo checked %u bad %u\n", s_memo_checks, s_memo_bad);
     s_memo_checks = s_memo_bad = 0;
 #endif
-    if (!s_hybrid) return;
     rt_log("adaptive: evictions %u candidates %u loads %u bytes %u hits %u escapes %u busy %u changed %u"
 #ifdef AC3_TEST_SCRIPT
            " checked %u bad %u\n",
@@ -200,18 +187,10 @@ void gsb_report_cache(void)
 /* at a frame's start (gs_display.c) */
 static void imgc_frame(void)
 {
-#ifdef AC3_TERRAIN_DEMAND_H
-    if (ep_mode & EP_COST) {
-        if (ep_stats.rank_ticks > ep_stats.rank_peak) ep_stats.rank_peak = ep_stats.rank_ticks;
-        ep_stats.rank_ticks = 0;
-    }
-#endif
-#ifdef AC3_TRACE_H
+    if (ep_stats.rank_ticks > ep_stats.rank_peak) ep_stats.rank_peak = ep_stats.rank_ticks;
+    ep_stats.rank_ticks = 0;
     if (trace_active()) trace_finish(s_img_frame);
-#endif
-#ifdef AC3_TERRAIN_DEMAND_H
     if (demand_enabled()) demand_finish();
-#endif
     s_img_frame++;
     mip_demand_frame();
     s_fog_strips = 0;
@@ -220,8 +199,7 @@ static void imgc_frame(void)
     void texpack_end_burst(void);
     texpack_end_burst();
 #endif
-    if (s_img_on != g_gs_imgcache) texcache_reset();   /* (the setting changed) */
-    if (s_hybrid) adaptive_frame();
+    adaptive_frame();
 #ifdef AC3_TEST_SCRIPT
     if (!(s_img_frame % 300)) gsb_report_cache();
 #endif
@@ -240,9 +218,7 @@ static inline int imgc_pinned(const ImgEnt *g)
  * for alignment. All three regions are claimed as one transaction.
  * Never displace a live base page or recently sampled chain to add
  * optional levels. Whole-slot page reclamation still uses imgc_slot_drop. */
-int g_mip_lanes = 1;
-int g_mip_room = 1;   /* native_batch +128 restores the old GS layout and single-page conversions */
-/* Stable lanes (native_batch +64 off): mips are optional, base pages are
+/* Stable lanes: mips are optional, base pages are
  * not. Converting a page merely not drawn *yet* this frame (a model page
  * drawn after the terrain) made the page cache reload it later in the
  * frame (GS-resident tiles: target readbacks), its LRU then dropped a mip
@@ -252,14 +228,13 @@ int g_mip_room = 1;   /* native_batch +128 restores the old GS layout and single
  * Only a page idle for MIP_IDLE_FRAMES whole frames becomes lanes now, and
  * only a lane idle that long changes pair; with no room the pair stays
  * without levels, the same way each frame, until one is. */
-int g_mip_stable = 1;
 #define MIP_IDLE_FRAMES 8
 static int mip_lane(int off[3])
 {
     int vacant = -1, cold = -1, stale = -1, wide = -1;
     uint32_t oldest = 0;
-    const uint32_t idle_before = g_mip_stable ? clock_frames_ago(MIP_IDLE_FRAMES) : s_clut_frame;
-    const uint32_t cold_after = g_mip_stable ? MIP_IDLE_FRAMES : 2;
+    const uint32_t idle_before = clock_frames_ago(MIP_IDLE_FRAMES);
+    const uint32_t cold_after = MIP_IDLE_FRAMES;
     for (int sl = TEXC_SLOTS - 1; sl >= 0; --sl) {
         /* A pinned mip slot may still have completely empty, disjoint
          * lanes. No resident block or base page may move while pinned. */
@@ -272,7 +247,7 @@ static int mip_lane(int off[3])
         if (s->tpx >= 0 && s->used < idle_before) {
             if (!s->depth) {
                 if (stale < 0 || s->used < s_slots[stale].used) stale = sl;
-            } else if (g_mip_room && g_mip_stable && stale < 0 && s->head == sl &&
+            } else if (stale < 0 && s->head == sl &&
                        (wide < 0 || s->used < s_slots[wide].used)) {
                 const int n = slot_span(s->depth);
                 if (sl + n <= TEXC_SLOTS && !(sl & (n - 1)) && !((pinned_slots >> sl) & ((1u << n) - 1))) {
@@ -446,7 +421,7 @@ static int tex_bind(const RasterState *rs, const PrimState *p, const int *u, con
      * composed that way): only the page repeats */
     for (int i = 0; i < n; i++)
         if ((unsigned)u[i] > 256 || (unsigned)v[i] > 256) {
-            if (s_hybrid) adaptive_keep_full(p->tpx, p->tpy, p->depth);
+            adaptive_keep_full(p->tpx, p->tpy, p->depth);
             /* The previous primitive may have selected mipmapped TEX1.
              * A wrapping page has no replacement levels. */
             if (s_tex1_2 != s_tex1_base && s_tex1_base != ~0ull) {
@@ -468,7 +443,7 @@ static int tex_bind(const RasterState *rs, const PrimState *p, const int *u, con
     if (s_tex1_2 != s_tex1_base && s_tex1_base != ~0ull) { s_tex1_2 = s_tex1_base; ad(GS_REG_TEX1_2, s_tex1_base); }
     s_bind_n = 0;
     uint64_t clamp;
-    AdaptivePage *a = s_hybrid ? adaptive_observe(p, rs, u, v, n) : NULL;
+    AdaptivePage *a = adaptive_observe(p, rs, u, v, n);
     int compact = a && s_page_lazy && adaptive_bind(a, p, page_tex0, use, &clamp);
 #ifdef AC3_TEST_SCRIPT
     if (compact) compact = adaptive_check(a, p, u, v, n, use, page_tex0);
@@ -526,7 +501,7 @@ void gsb_terrain_pages(void)
         const int page = s_mpl[i].page;
         if (done >> page & 1) continue;
         done |= 1u << page;
-        if (s_hybrid) adaptive_keep_full((page & 15) * 64, (page >> 4) * 256, 0);
+        adaptive_keep_full((page & 15) * 64, (page >> 4) * 256, 0);
         texture_slot((page & 15) * 64, (page >> 4) * 256, 0);
         ++g_terrain_pages;
     }
@@ -537,7 +512,6 @@ void gsb_terrain_pages(void)
  * 24..31 for hits and 24..30 for misses. */
 static inline int mip_memo_at(int li, uint32_t key, int count)
 {
-    if (!g_mip_room) return (int)(key >> 24) & (count - 1);
     if (li >= 0) return li;
     return MPL_MAX + (int)(((key >> 16) * (count - MPL_MAX)) >> 16);
 }
@@ -546,13 +520,11 @@ static inline int mip_memo_at(int li, uint32_t key, int count)
  * *blk3 gets the three levels' blocks; 0 if they cannot be made now */
 static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *slots_used)
 {
-    if (!g_mip_lanes || !g_gs_mipmaps) return 0;
+    if (!g_gs_mipmaps) return 0;
     /* the page's set for this palette's layer (gs_mip_cells.c), or its own */
-    const int li = g_mip_shared ? mpl_find((uint32_t)((tpx >> 6) | (tpy >> 8) << 4), (uint32_t)(cy << 6 | cx >> 4)) : -1;
+    const int li = mpl_find((uint32_t)((tpx >> 6) | (tpy >> 8) << 4), (uint32_t)(cy << 6 | cx >> 4));
     MipLayer *const layer = li >= 0 ? &s_mpl[li] : NULL;
-#ifdef AC3_TERRAIN_DEMAND_H
     if (layer && demand_enabled()) demand_request((unsigned)li);
-#endif
     if (layer) mpl_pump();
     if (layer && mpl_early(layer)) {
 #ifdef AC3_NATIVE_PS2
@@ -560,9 +532,7 @@ static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *sl
         ++hw_stats.mip_early;
         ++hw_stats.mip_missing;
 #endif
-#ifdef AC3_TRACE_H
         if (trace_active()) trace_event(0, 10, -1);
-#endif
         return 0;
     }
     cy = mip_palette_y(cx, cy);
@@ -579,9 +549,7 @@ static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *sl
     const int top = (tpy >> 6) * 16 + (tpx >> 6);
     const uint32_t versions[5] = { s_tile_ver[top], s_tile_ver[top+16],
         s_tile_ver[top+32], s_tile_ver[top+48], layer ? mpl_version(layer) : s_tile_ver[(cy >> 6)*16 + (cx >> 6)] };
-#ifdef AC3_TRACE_H
     const int trace_id = trace_active() ? trace_key(tpx, tpy, ckey, versions) : -2;
-#endif
     if (memo[mh].frame == s_img_frame && memo[mh].epoch == s_imgc_epoch && memo[mh].x == tpx && memo[mh].y == tpy && memo[mh].k == ckey &&
         !memcmp(memo[mh].versions, versions, sizeof versions)) {
         blk3[0] = memo[mh].blk[0]; blk3[1] = memo[mh].blk[1]; blk3[2] = memo[mh].blk[2];
@@ -602,9 +570,7 @@ static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *sl
 #ifdef AC3_NATIVE_PS2
         ++hw_stats.mip_memo_hits;
 #endif
-#ifdef AC3_TRACE_H
         if (trace_id != -2) trace_event(trace_id, 0, (blk3[0]-TEXC_BLOCK0)/TEXC_SLOT_BLKS);
-#endif
         return 1;   /* (frame already stamped: the memo is from this frame) */
     }
     /* Once admission is spent, a deferred chain cannot become resident
@@ -612,12 +578,9 @@ static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *sl
      * Keep the previous successful record hints intact for next frame. */
     static MipWait deferred[128];
     MipWait *wait = &deferred[mip_memo_at(li, mk, 128)];
-    const int rank = !layer && g_texture_recovery && g_mip_stable;
     if (mip_waiting(wait, mk, versions)) {
-        mip_vote(wait, rank);
-#ifdef AC3_TERRAIN_DEMAND_H
+        mip_vote(wait, 0);
         if (wait->reason==MW_PENDING) mpl_vote(layer);
-#endif
 #ifdef AC3_NATIVE_PS2
         ++hw_stats.mip_asks;
         if (wait->reason == MW_PRESSURE) ++hw_stats.mip_pressure_repeats;
@@ -625,9 +588,7 @@ static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *sl
         else ++hw_stats.mip_deferred;
         ++hw_stats.mip_missing;
 #endif
-#ifdef AC3_TRACE_H
         if (trace_id != -2) trace_event(trace_id, 6+wait->reason, -1);
-#endif
         return 0;
     }
     /* The levels hold index choices made from the palette's colours (the
@@ -685,22 +646,18 @@ static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *sl
     static uint8_t l1[128 * 128 / 2];
 #endif
     if (!have) {
-        const int postpone = rank && s_preferred && s_prefer != mk;
+        const int postpone = 0;
         const int pending = layer ? !layer->lv_ok || layer->lv_ver != ver : s_mpj.layer != 0;
         if (pending || (!layer && (postpone || !pmip_admit()))) {
-            mip_wait(wait, mk, versions, rank, pending ? MW_PENDING : MW_QUOTA);
-#ifdef AC3_TERRAIN_DEMAND_H
+            mip_wait(wait, mk, versions, 0, pending ? MW_PENDING : MW_QUOTA);
             if (pending) mpl_vote(layer);
-#endif
 #ifdef AC3_NATIVE_PS2
             hw_stats.mip_priority_wait += postpone;
             if (pending) ++hw_stats.mip_pending;
             else ++hw_stats.mip_deferred;
             ++hw_stats.mip_missing;
 #endif
-#ifdef AC3_TRACE_H
             if (trace_id != -2) trace_event(trace_id, pending ? 5 : 3, -1);
-#endif
             return 0;
         }
         /* Remove incomplete levels before allocating any replacements.
@@ -711,9 +668,7 @@ static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *sl
                 ++hw_stats.mip_pinned;
                 ++hw_stats.mip_missing;
 #endif
-#ifdef AC3_TRACE_H
                 if (trace_id != -2) trace_event(trace_id, 9, -1);
-#endif
                 return 0;
             }
         s_mip_free_why = MF_STALE;
@@ -723,14 +678,12 @@ static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *sl
         const uint64_t saved_pins = pinned_slots;
         int lane[3];
         if (!mip_lane(lane)) {
-            mip_wait(wait, mk, versions, rank, MW_PRESSURE);
+            mip_wait(wait, mk, versions, 0, MW_PRESSURE);
 #ifdef AC3_NATIVE_PS2
             ++hw_stats.mip_missing;
             ++hw_stats.mip_pressure;
 #endif
-#ifdef AC3_TRACE_H
             if (trace_id != -2) trace_event(trace_id, 4, -1);
-#endif
             return 0;
         }
         /* Reserve the entire chain before reading or filtering any pixels. */
@@ -835,8 +788,6 @@ static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *sl
     *slots_used |= 1ull << slot;
     memcpy(memo[mh].versions, versions, sizeof versions);
     memo[mh].frame = s_img_frame; memo[mh].epoch = s_imgc_epoch;
-#ifdef AC3_TRACE_H
     if (trace_id != -2) trace_event(trace_id, have ? 1 : 2, slot);
-#endif
     return 1;
 }

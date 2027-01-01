@@ -31,8 +31,6 @@ void gsb_set_view_h(int h) { if (h > 0) s_view_h = (float)h; }
 static uint32_t s_detail_px[64 * 64 + 32 * 32 + 16 * 16 + 8 * 8 + 4 * 4 + 2 * 2 + 1];
 static int s_detail_made;
 static int s_neutral_level = DETAIL_LEVELS;
-int g_detail_context_cache = 1;
-int g_detail_neutral = 1;
 static int s_detail_map;                /* (the map it was loaded under: slot positions move) */
 
 static inline uint32_t detail_hash(int x, int y, int seed)
@@ -147,7 +145,7 @@ typedef struct {
 static int detail_changed(DetailState now)
 {
     static DetailState prev;
-    if (g_detail_context_cache && s_detail_valid &&
+    if (s_detail_valid &&
         prev.block == now.block && prev.k == now.k && prev.frame == now.frame &&
         prev.offset == now.offset && prev.scissor == now.scissor && prev.zbuf == now.zbuf)
         return 0;

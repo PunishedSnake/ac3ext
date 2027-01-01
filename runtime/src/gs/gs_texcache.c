@@ -173,9 +173,7 @@ static inline unsigned page_key(int tpx, int tpy, int depth)
     return (((unsigned)tpx >> 6) & 15) | (((unsigned)tpy >> 4) & 16) | (((unsigned)depth & 3) << 5);
 }
 static uint32_t s_clut_frame;            /* s_use_clock when the frame began (gs_display.c) */
-#ifdef AC3_EMOTION_POOL_H
 #include "gs_residency.h"
-#endif
 
 static int texture_slot_lookup(int tpx, int tpy, int depth);
 static void imgc_slot_drop(int slot);   /* gs_imgcache.c */
@@ -194,23 +192,17 @@ static int texture_slot(int tpx, int tpy, int depth)
             ++hw_stats.page_hits;
 #endif
             s_slots[s_tmemos[m].slot].used = ++s_use_clock;
-#ifdef AC3_EMOTION_POOL_H
-            if ((ep_mode & EP_COST) && page_indexable(tpx, tpy, depth)) residency_touch(key, 0);
-#endif
+            if (page_indexable(tpx, tpy, depth)) residency_touch(key, 0);
             return s_tmemos[m].blk;
         }
     }
 #ifdef AC3_NATIVE_PS2
     ++hw_stats.page_misses;
 #endif
-#ifdef AC3_EMOTION_POOL_H
     const uint32_t before = hw_stats.read_page;
-#endif
     int blk = texture_slot_lookup(tpx, tpy, depth);
-#ifdef AC3_EMOTION_POOL_H
-    if ((ep_mode & EP_COST) && page_indexable(tpx, tpy, depth))
+    if (page_indexable(tpx, tpy, depth))
         residency_touch(key, hw_stats.read_page - before);
-#endif
     const int slot = (blk - TEXC_BLOCK0) / TEXC_SLOT_BLKS;
     for (int m = 0; m < TMEMO_N; m++)          /* a reloaded slot no longer holds what others noted */
         if (s_tmemos[m].valid && s_tmemos[m].slot == slot) s_tmemos[m].valid = 0;
@@ -226,7 +218,6 @@ static int texture_slot(int tpx, int tpy, int depth)
 
 int g_page_directory = 1;
 
-static int s_hybrid;
 static inline void adaptive_evict(const TexSlot *s);  /* gs_adaptive.h */
 
 /* An aligned run of span slots, free or the least recently used (the age of
@@ -235,16 +226,12 @@ static int texture_slot_free(int span)
 {
     const uint64_t mask = (1ull << span) - 1;
     int lru = -1;
-#ifdef AC3_EMOTION_POOL_H
-    if (ep_mode & EP_COST) {
 #ifdef AC3_NATIVE_PS2
         const uint32_t start = prof_now();
 #endif
         lru = residency_choose(span);
 #ifdef AC3_NATIVE_PS2
         ep_stats.rank_ticks += prof_now() - start;
-#endif
-    }
 #endif
     for (int pass = 0; pass < 2 && lru < 0; pass++) {
         uint32_t best = ~0u;
@@ -265,7 +252,7 @@ static int texture_slot_free(int span)
         s_page_epoch++;
         if (q->tpx == -2) { imgc_slot_drop(lru + k); continue; }   /* (the image cache's: its images go) */
         const int h = q->tpx == -1 ? q->head : lru + k;
-        if (s_hybrid) adaptive_evict(&s_slots[h]);
+        adaptive_evict(&s_slots[h]);
         world_reuses(s_slots[h].used, SPOILT_SLOT);
         const int n = slot_span(s_slots[h].depth);
         for (int d = h; d < h + n && d < TEXC_SLOTS; d++) {
@@ -627,15 +614,11 @@ static void imgc_layout(void);
 static void imgc_reset(void);
 static void texcache_reset(void)
 {
-#ifdef AC3_EMOTION_POOL_H
-    if (ep_stats.stages & EP_GHOST) ep_ghost_reset();
-#endif
+    ep_ghost_reset();
     s_detail_at = -1;
     s_detail_valid = 0;
     s_page_epoch++;
-#ifdef AC3_EMOTION_POOL_H
-    if (ep_mode & EP_COST) memset(s_heat, 0, sizeof s_heat);
-#endif
+    memset(s_heat, 0, sizeof s_heat);
     fogpal_reset();
     imgc_layout();
     imgc_reset();

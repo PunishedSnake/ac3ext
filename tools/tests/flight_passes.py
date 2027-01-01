@@ -13,7 +13,7 @@ and compares everything drawn with all it depends on (host_gs/passes.h).
 
 It also says how often the renderer found that a picture could not be
 repeated. What it cannot see: a VU1 program that reads VU1 memory nobody
-filled in the pass; pictures from PCSX2 (native_batch +512 against +1024) can.
+filled in the pass.
 And one false alarm: only register 43 (ALPHA_2) different at a VU1 program's
 start, in a picture with nearly nothing in it. A batch of several materials
 sets it from VU1's memory, which is compared, but not followed into the GS.
@@ -48,7 +48,7 @@ if __name__ == "__main__":
         fc.tree(None, tmp / "src")
         exe = fc.build(tmp / "src", tmp / "out")
         for samples in (1, 2):
-            settings = {**fc.SETTINGS, "edge_smoothing": samples, "native_batch": 31 + 512, **dict(s.split("=", 1) for s in a.set)}
+            settings = {**fc.SETTINGS, "edge_smoothing": samples, **dict(s.split("=", 1) for s in a.set)}
             (tmp / "cfg").write_text("".join(f"{k}={v}\n" for k, v in settings.items()))
             for ram, vram in zip(a.dumps[::2], a.dumps[1::2]):
                 run = subprocess.run(["setarch", "-R", str(exe), str(ram.resolve()), str(vram.resolve()), "0", str(a.pictures)],

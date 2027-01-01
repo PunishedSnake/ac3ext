@@ -55,6 +55,12 @@ def tree(revision, to):
     else:
         for part in ("game", "runtime"):
             shutil.copytree(ROOT / part, to / part)
+    # (the renderer's stages in the game's code were once the EE's alone)
+    for name in ("far_mesh.c", "far_terrain.c"):
+        path = to / "game/logic/ports/exe_a" / name
+        was = '#if defined(_EE) && defined(AC3_NATIVE_PS2)\n#include "ac3/emotion_pool.h"'
+        if path.is_file() and was in path.read_text():
+            path.write_text(path.read_text().replace(was, '#if 1\n#include "ac3/emotion_pool.h"', 1))
     # a revision that still had the PS1's coprocessor: what VU0 does for its
     # vertices as it was kept beside it (now game/platform/points.c has it)
     path = to / "game/platform/gte/gte_native.c"
@@ -85,6 +91,8 @@ def build(src, out):
              (Path("runtime/src/gpu.c"), gpu),
              (HOST / "flight.c", ps2), (HOST / "stubs.c", ["-I.", *ps2]),
              (HOST / "flight_renderer.c", ["-I.", *gpu])]
+    if (src / "game/platform/ps2/emotion_pool.c").is_file():      # (its memory where DMA tags reach: stubs.c)
+        jobs.append((Path("game/platform/ps2/emotion_pool.c"), ["-Dmemalign=host_low", "-Dfree=host_low_free", *ps2]))
     if (src / "runtime/src/gpu_raster.c").is_file():      # (until 24 December 2026: the PS1's GPU in C)
         jobs.append((Path("runtime/src/gpu_raster.c"), gpu))
 

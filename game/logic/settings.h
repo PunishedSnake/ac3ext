@@ -49,7 +49,6 @@ enum SettingId {
     SET_MOTION_BLUR,     /* 0 off, 1 low, 2 high */
     SET_SCANLINES,       /* 0 off, 1 on (480-line pictures) */
     SET_MODEL_DETAIL,    /* models' detail-switch distances: 0 the game's, 1 2x, 2 4x (logic/ports/exe_c/model_prepare.c) */
-    SET_TEXCACHE,        /* 0 Pages, 1 Hybrid (old 2 clamps to 1) (runtime/src/gs/gs_imgcache.c) */
     SET_TERRAIN_VARIETY, /* 0 off, 1 colour (macro variation), 2 colour and texture turns (logic/terrain_variety.c) */
     SET_MIPMAPS,         /* 0 off, 1 smaller levels of HD texture pack images (runtime/src/gs/gs_texrep.c) */
     SET_GROUND_DETAIL,   /* 0 off, 1 on: a fine detail texture over the near ground (runtime/src/gs/gs_detail.c) */
@@ -61,9 +60,6 @@ enum SettingId {
     SET_RESEARCH_AIRCRAFT, /* (the same) the player's aircraft, by its number in the lists (planes.h) */
     SET_RESEARCH_SIMULATOR, /* (test and debug builds, not on a page) 1: the Mission Simulator is open to every pilot (account_panels.c) */
     SET_SMOOTH_SKY,      /* rebalance the two upper dark-sky gradients */
-    SET_NATIVE_BATCH,    /* Pages mips, topology, span packing, ordered draws, loading */
-    SET_RENDER_BATCH,    /* diagnostic bit mask, see docs/RENDER_CONTRACT.md */
-    SET_RENDER_RECOVERY, /* independently qualified renderer changes */
     SET_EDGE_SMOOTHING,  /* the 3D world drawn once, two or four times, a part of a pixel apart, and averaged (gs_samples.c) */
     SET_MISSILE_CAM,     /* 0 off, 1 on: Modern controls, fire held after a launch follows the missile (missile_cam.c) */
     SET_FRAME_RATE,      /* 0 the game's 30 pictures a second, 1 one more between each two in flight (smooth.c) */
@@ -74,10 +70,6 @@ enum SettingId {
     SET_WING_PAGE,       /* 0 off, 1 on: a mission with wingmen begins with their page (wingmen.c) */
     SET_WING_WEAPONS,    /* reserved for old configurations, no longer applied */
     SET_SPLIT_SCREEN,    /* (on no page yet) 1: two views, one above the other (split.c) */
-    SET_LAYER_RULES,     /* diagnostic comparisons, docs/RENDER_CONTRACT.md */
-    SET_EMOTION_POOL,    /* boot-only allocator and renderer experiments */
-    SET_RENDERER_STAGES, /* independent boot mask for T through Z and AA/AE/AF/AI/AC/AB probes */
-    SET_RENDERER_POLICY, /* boot-time refinements with independent rollback */
     SETTING_COUNT
 };
 

@@ -421,19 +421,15 @@ static int cd_fetch(u32 lba)
 #define SHELF_LEAVES  0x300000u          /* and only while there is so much left in one piece */
 static struct { u32 lba, count, have, used; u8 *raw; } shelf[SHELF_RECORDS];
 static u32 shelf_bytes, shelf_clock;
-#ifdef AC3_EMOTION_POOL_H
 static EpHandle shelf_handle[SHELF_RECORDS];
-#endif
 static int shelf_last;                   /* where the last sector was found */
 
 static void shelf_drop(int i)
 {
     if (!shelf[i].raw) return;
     /* (raw_read hands out places in it: only for the sector being read) */
-#ifdef AC3_EMOTION_POOL_H
     if (shelf_handle[i]) ep_release(&shelf_handle[i]);
     else
-#endif
         free(shelf[i].raw);
     shelf_bytes -= shelf[i].count * RAW_SECTOR;
     memset(&shelf[i], 0, sizeof shelf[i]);
@@ -475,28 +471,20 @@ void disc_shelf(u32 lba, u32 sectors)
         return;
     }
     int at = 0;
-#ifdef AC3_EMOTION_POOL_H
     /* Shrinking a soft limit stops new admissions. Do not evict an
      * entire menu on one request. Existing hits above still work. */
-    if ((ep_mode & EP_POOL) && ep_stats.pressure && shelf_bytes + bytes > ep_shelf_limit(SHELF_BYTES)) {
+    if (ep_stats.pressure && shelf_bytes + bytes > ep_shelf_limit(SHELF_BYTES)) {
         ++ep_stats.refused;
         return;
     }
-#endif
     while (at < SHELF_RECORDS && shelf[at].raw) at++;
     while (at == SHELF_RECORDS || shelf_bytes + bytes > SHELF_BYTES) { at = shelf_oldest(); shelf_drop(at); }
-    u8 *const raw =
-#ifdef AC3_EMOTION_POOL_H
-        ep_mode & EP_POOL ? ep_open(&shelf_handle[at], EP_SHELF, bytes) :
-#endif
-        malloc(bytes);
+    u8 *const raw = ep_open(&shelf_handle[at], EP_SHELF, bytes);
     void *volatile rest = raw ? malloc(SHELF_LEAVES) : NULL;
     free(rest);
     if (!rest) {
-#ifdef AC3_EMOTION_POOL_H
         if (shelf_handle[at]) ep_release(&shelf_handle[at]);
         else
-#endif
             free(raw);
         return;
     }

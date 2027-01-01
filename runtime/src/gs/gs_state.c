@@ -111,7 +111,7 @@ static void apply_state(const RasterState *rs, const PrimState *p, int sprite)
         const int unit = p->depth == UNIT_DEPTH;            /* (a page of an aircraft of ours) */
         s_fb_t = own || unit ? -1 : fbtex_of(p);
         /* Only defer full page residency for a compact candidate. */
-        const int lazy = s_hybrid && adaptive_lazy(p, rs) &&
+        const int lazy = adaptive_lazy(p, rs) &&
                          s_fb_t < 0 && !own && !unit;
         const int blk = s_fb_t >= 0 || lazy || own ? 0 : unit ? tp_slot(TP_UNITS + p->tpx) : texture_slot(p->tpx, p->tpy, p->depth);
         s_page_lazy = lazy;

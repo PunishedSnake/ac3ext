@@ -18,7 +18,6 @@
  * canyon's 53 are 5: three slots, resident for good.
  */
 #include <stdlib.h>
-int g_mip_shared = 1;                 /* 0 (native_batch +2048): a set for each pair */
 #define MPL_MAX 24                    /* layers of a map */
 #define MPL_PALS 64                   /* palettes of a layer */
 #define MPL_PAIRS 384                 /* page and palette pairs of a map */
@@ -37,15 +36,11 @@ static MipLayer *s_mpl;
 static int s_nmpl;
 #define MPL_BYTES (8192 + 2048 + 512) /* the three levels of a layer */
 static uint8_t *s_mpl_lv;             /* every layer's, kept for the map */
-#ifdef AC3_EMOTION_POOL_H
 static EpHandle s_layer_owner[MPL_MAX], s_pack_owner[2];
 static void *s_layer_store[MPL_MAX], *s_pack_store[2];
-#endif
 static inline uint8_t *mpl_levels(int li)
 {
-#ifdef AC3_EMOTION_POOL_H
     if (s_layer_owner[0]) return s_layer_store[li];
-#endif
     return s_mpl_lv + li * MPL_BYTES;
 }
 typedef struct { uint16_t page, clut; uint32_t bits[32]; } MipPair;
@@ -83,31 +78,25 @@ static int mpl_find(uint32_t page, uint32_t clut)
 /* a map's terrain: begin, every quad of its tile models, end */
 void gsb_mip_map_begin(void)
 {
-#ifdef AC3_TERRAIN_DEMAND_H
     _Static_assert(MPL_MAX == DEMAND_LAYERS, "demand mask must cover shared layers");
     if (demand_enabled()) demand_reset();
-    if (ep_mode & EP_COST) memset(s_heat, 0, sizeof s_heat);
-#endif
+    memset(s_heat, 0, sizeof s_heat);
     s_nmpl = 0; s_nmpp = 0;
     s_mpj.ready = 0;
     s_mpj.layer = 0;   /* even a map without layers must release the previous build's scratch */
     s_mpl_wait_frame = s_img_frame - 1;
     free(s_mpl);
-#ifdef AC3_EMOTION_POOL_H
     /* texrep_upload copies to the packet. No REF points to these bytes. */
     if (s_layer_owner[0]) ep_group_release(s_layer_owner, MPL_MAX);
     else
-#endif
         free(s_mpl_lv);
     s_mpl = NULL; s_mpl_lv = NULL;
     memset(s_mpk, 0, sizeof s_mpk);
     g_mip_layers = g_mip_layer_pairs = g_mip_pairs_alone = 0;
-#ifdef AC3_EMOTION_POOL_H
-    if (!s_mpp && (ep_mode & EP_POOL)) {
+    if (!s_mpp) {
         const uint32_t bytes[] = { MPL_PAIRS * sizeof *s_mpp, MPL_MAX * 32 * sizeof(uint32_t) };
         if (ep_group(s_pack_owner, s_pack_store, bytes, 2, EP_WORK)) s_mpp = s_pack_store[0];
     }
-#endif
     if (!s_mpp) s_mpp = malloc(MPL_PAIRS * sizeof *s_mpp);
 }
 /* uv0, uv1: the words with the palette and the page over them; uv2: two corners */
@@ -150,9 +139,7 @@ void gsb_mip_map_end(void)
     if (!s_mpp) return;
     s_mpl = malloc(MPL_MAX * sizeof *s_mpl);
     uint32_t (*held)[32] =
-#ifdef AC3_EMOTION_POOL_H
         s_pack_owner[0] ? s_pack_store[1] :
-#endif
         malloc(MPL_MAX * sizeof *held);
     if (s_mpl && held) {
         /* the pairs with most cells first: the small ones fill in after */
@@ -200,10 +187,8 @@ void gsb_mip_map_end(void)
         }
     }
     /* Retire the packing workspaces before requesting the largest block. */
-#ifdef AC3_EMOTION_POOL_H
     if (s_pack_owner[0]) ep_group_release(s_pack_owner, 2);
     else
-#endif
     {
         free(held);
         free(s_mpp);
@@ -212,15 +197,10 @@ void gsb_mip_map_end(void)
     if (s_nmpl) {
         MipLayer *fit = realloc(s_mpl, (size_t)s_nmpl * sizeof *s_mpl);
         if (fit) s_mpl = fit;
-#ifdef AC3_EMOTION_POOL_H
-        if (ep_mode & EP_POOL) {
-            uint32_t sizes[MPL_MAX];
-            for (int i = 0; i < s_nmpl; ++i) sizes[i] = MPL_BYTES;
-            if (ep_group(s_layer_owner, s_layer_store, sizes, s_nmpl, EP_MIP))
-                s_mpl_lv = s_layer_store[0];
-        } else
-#endif
-            s_mpl_lv = malloc((size_t)s_nmpl * MPL_BYTES);
+        uint32_t sizes[MPL_MAX];
+        for (int i = 0; i < s_nmpl; ++i) sizes[i] = MPL_BYTES;
+        if (ep_group(s_layer_owner, s_layer_store, sizes, s_nmpl, EP_MIP))
+            s_mpl_lv = s_layer_store[0];
     }
     if (!s_mpl_lv) {
         /* No memory or no shared pairs. On-demand builds use the same
@@ -240,13 +220,13 @@ void gsb_mip_map_end(void)
 static int s_fog_recent;
 static inline int mpl_row(int cx, int cy)
 {
-    return g_stable_mip_palette && s_fog_recent && cx == 320 && cy >= 256 && cy < 320 ? cy + 128 : cy;
+    return s_fog_recent && cx == 320 && cy >= 256 && cy < 320 ? cy + 128 : cy;
 }
 /* a map's first frames: the nearest band's rows are known once the walk has
  * copied a band. Levels made before that would be made twice */
 static int mpl_early(const MipLayer *l)
 {
-    if (s_fog_recent || !g_stable_mip_palette || (!s_mpl_waits && s_mpl_wait_frame != s_img_frame)) return 0;
+    if (s_fog_recent || (!s_mpl_waits && s_mpl_wait_frame != s_img_frame)) return 0;
     int t = 0;
     while (t < l->ntile && l->tile[t] != 69) t++;
     if (t == l->ntile) return 0;
@@ -270,7 +250,7 @@ static uint32_t mpl_version(MipLayer *l)
     uint32_t v = s_fog_recent ? 0x80000000u : 0;
     for (int t = 0; t < l->ntile; t++) {
         const int tile = l->tile[t];
-        v += s_tile_ver[tile == 69 && g_stable_mip_palette && s_fog_recent ? 101 : tile];
+        v += s_tile_ver[tile == 69 && s_fog_recent ? 101 : tile];
     }
     if (!l->made || v != l->seen) {
         static uint16_t pals[MPL_PALS][16];
@@ -308,7 +288,6 @@ static int mpl_work(const MipLayer *l, int li, int tpx, int tpy, uint32_t ver, i
                              at, budget, first, rest, rest + 2048);
     return budget - 21 * (s_mpj.at - at) - 8 * (int)(s_mip4_misses - misses);
 }
-#ifdef AC3_CLOCK_H
 /* AA. A VIF gate can end before any layer is staged. Also use a
  * field wait that already exists after FINISH. Never start a new page,
  * reset a palette, issue GS work, allocate or publish from either wait.
@@ -361,16 +340,13 @@ static void mpl_slice(uint32_t start, const volatile uint32_t *field, uint32_t e
     ep_stats.job_cells+=s_mpj.at-begin;
 }
 static inline void mpl_idle(uint32_t start) { mpl_slice(start,NULL,0); }
-#endif
 
-#ifdef AC3_TERRAIN_DEMAND_H
 /* A partial layer always goes first. For the remaining first builds,
  * prefer actual unsatisfied draws over binary visibility. Break ties in
  * round-robin order and retain the same aggregate foreground budget. */
 static void mpl_vote(MipLayer *l)
 {
-    if (l && !l->lv_ok && l->waiting<65535 && (ep_stats.policy & EP_JOBS) &&
-        (ep_stats.stages & EP_PRIORITY)) ++l->waiting;
+    if (l && !l->lv_ok && l->waiting<65535) ++l->waiting;
 }
 /* Count real misses first. Today's batch beats history. The six-picture
  * persistence signal only breaks ties and never initiates a readback. */
@@ -383,7 +359,7 @@ static inline unsigned mpl_score(unsigned li, uint32_t forecast)
 }
 static void mpl_order(uint8_t *order, int turn)
 {
-    const uint32_t forecast=(ep_mode & EP_FORECAST) && s_demand.filled>=6 ?
+    const uint32_t forecast=s_demand.filled>=6 ?
         s_demand.history[(s_demand.at-6u)&15u] : 0;
     const int first=s_mpj.layer!=0;
     for (int k=0; k<s_nmpl; ++k) {
@@ -400,7 +376,6 @@ static void mpl_order(uint8_t *order, int turn)
     if (!first && order[0]!=turn && (forecast & (1u<<order[0])) &&
         mpl_score(order[0],0)==mpl_score(turn,0)) ++ep_stats.predicted_first;
 }
-#endif
 
 /* Once a frame, whether anything asks for them or not: the next layers
  * whose levels are not those of the page and colours as they are. Asked for
@@ -414,21 +389,17 @@ static void mpl_pump(void)
 {
     if (s_mpl_pumped == s_img_frame || !s_nmpl) return;
     s_mpl_pumped = s_img_frame;
-#ifdef AC3_CLOCK_H
     if (s_mpj.ready) ++ep_stats.job_missed;
-#endif
     s_mpj.ready = 0; /* readbacks during setup must never run the old job */
     int left = MPL_SLICE;
     if (s_mpl_first) { --s_mpl_first; left = MPL_FIRST; }
     int turn = s_mpj.layer ? s_mpj.layer - 1 : s_mpl_turn;
-#ifdef AC3_TERRAIN_DEMAND_H
     uint8_t order[MPL_MAX];
-    const int rank=(ep_stats.policy & EP_JOBS) && (ep_stats.stages & EP_PRIORITY) &&
-                   s_mpl_first && !demand_pressure();
+    const int rank=s_mpl_first && !demand_pressure();
     if (rank) {
         mpl_order(order,turn);
         if (order[0]!=turn) ++ep_stats.priority;
-    } else if ((ep_stats.stages & EP_PRIORITY) && !s_mpj.layer && s_mpl_first && !demand_pressure()) {
+    } else if (!s_mpj.layer && s_mpl_first && !demand_pressure()) {
         const uint32_t hot = s_demand.previous | s_demand.requests;
         for (int k = 0; k < s_nmpl; ++k) {
             const int li = (turn + k) % s_nmpl;
@@ -439,12 +410,9 @@ static void mpl_pump(void)
             }
         }
     }
-#endif
     for (int k = 0; k < s_nmpl && left > 0; k++) {
         int li = (turn + k) % s_nmpl;
-#ifdef AC3_TERRAIN_DEMAND_H
         if (rank) li=order[k];
-#endif
         MipLayer *l = &s_mpl[li];
         if (mpl_early(l)) continue;
         const int tpx = (l->page & 15) * 64, tpy = (l->page >> 4) * 256;
@@ -455,42 +423,32 @@ static void mpl_pump(void)
         }
         if (s_mpj.layer == li + 1 && s_mpj.ver != ver) {   /* (a page that keeps changing gives way) */
             s_mpj.layer = 0;
-#ifdef AC3_CLOCK_H
             ++ep_stats.job_cancelled;
-#endif
             s_mpl_turn = (li + 1) % s_nmpl;
             continue;
         }
         left = mpl_work(l, li, tpx, tpy, ver, left);
         if (s_mpj.at < 1024) {
-#ifdef AC3_CLOCK_H
-            if (!l->lv_ok && (ep_stats.stages & EP_CLOCK) && (ep_stats.policy & EP_JOBS)) {
+            if (!l->lv_ok) {
                 s_mpj.ready=1;
                 ++ep_stats.job_ready;
             }
-#endif
             break;
         }
-#ifdef AC3_TERRAIN_DEMAND_H
         if (rank && l->waiting) ++ep_stats.job_voted;
-#endif
         l->waiting=0;
         if (l->lv_ok) memcpy(mpl_levels(li), s_mp_lv, MPL_BYTES);
         l->lv_ok = 1; l->lv_ver = ver; l->lv_page = page;
         s_mpj.layer = 0;
-#ifdef AC3_EMOTION_POOL_H
-        if ((ep_stats.stages & EP_TRACE) && (ep_stats.policy & EP_EQUAL)) {
-            for (int j=0; j<s_nmpl; ++j) {
-                if (j==li || !s_mpl[j].lv_ok || s_mpl[j].page!=l->page || s_mpl[j].lv_page!=page) continue;
-                ++ep_stats.equal_checks;
-                if (!memcmp(mpl_levels(j),mpl_levels(li),MPL_BYTES)) {
-                    ++ep_stats.equal_matches;
-                    ep_stats.equal_bytes += MPL_BYTES;
-                    break;
-                }
+        for (int j=0; j<s_nmpl; ++j) {
+            if (j==li || !s_mpl[j].lv_ok || s_mpl[j].page!=l->page || s_mpl[j].lv_page!=page) continue;
+            ++ep_stats.equal_checks;
+            if (!memcmp(mpl_levels(j),mpl_levels(li),MPL_BYTES)) {
+                ++ep_stats.equal_matches;
+                ep_stats.equal_bytes += MPL_BYTES;
+                break;
             }
         }
-#endif
         ++g_mip_layers_made;
     }
 }

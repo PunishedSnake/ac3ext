@@ -7,7 +7,7 @@ typedef struct {
     int x, z;
     float forward[3];
     float sec_x, sec_y;
-    uint32_t model_gen, bounded;
+    uint32_t model_gen;
 } PairView;
 static struct {
     PairView view;
@@ -77,8 +77,8 @@ static void pair_begin(PairView view, int between, int skip)
 static inline int pair_share(PairView b)
 {
     const PairView *a=&s_pair.view;
-    return s_pair.mode==2 && (ep_stats.policy & EP_SHARED) && a->model_gen==b.model_gen &&
-           a->bounded==b.bounded && a->sec_x==b.sec_x && a->sec_y==b.sec_y;
+    return s_pair.mode==2 && a->model_gen==b.model_gen &&
+           a->sec_x==b.sec_x && a->sec_y==b.sec_y;
 }
 
 static inline void pair_cell(int x, int z)

@@ -100,16 +100,13 @@ static inline uint8_t far_vu_fade(float z, float farthest)
  * tile fades into is drawn before any of them: the near ground's twin in the
  * far rings, the far rings' coarse land. Only where one fading tile hides
  * another does the hidden one's share, a quarter at most, come from that
- * twin instead.
- * g_vu_table_order 0 (native_batch +4194304): the fading ones of all tables
- * first, a level at a time: five calls a table. */
+ * twin instead. */
 #define FAR_VU_TABLES 62
 #define FAR_VU_ORDERS (5 * (FAR_VU_TABLES + 1))
-extern int g_vu_table_order;
 static inline uint32_t far_vu_place(uint32_t fade, uint32_t of_table)
 {
     const uint32_t level = fade ? fade - 1u : 4u, table = of_table ? of_table - 1u : (uint32_t)FAR_VU_TABLES;
-    return g_vu_table_order ? 5u * table + level : level * (FAR_VU_TABLES + 1u) + table;
+    return 5u * table + level;
 }
 static inline uint32_t far_vu_order(const FarVuTile *t) { return far_vu_place(t->fade, t->table); }
 

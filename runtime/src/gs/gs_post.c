@@ -174,16 +174,12 @@ static void gs_post_world(int t)
     const int sun = g_gs_shafts && s_sun_on && s_sfy >= (2 << 16);
     const int bloom = sp >= 0 && g_gs_bloom;
     const int shafts = sp >= 0 && sun;
-#ifdef AC3_EMOTION_POOL_H
-    if (sp < 0 && (ep_stats.stages & EP_POST) && (g_gs_bloom || sun)) ++ep_stats.post_busy;
-#endif
+    if (sp < 0 && (g_gs_bloom || sun)) ++ep_stats.post_busy;
     if ((!bloom && !g_gs_mblur && !shafts && !g_photo.on && !g_canvas) || t < 0 || !s_hr[t].valid) return;
     const HiresTarget *h = &s_hr[t];
     const int W = sxp(h->w), H = syp(s_vis_h < h->h ? s_vis_h : h->h);
     if (W <= 0 || H <= 0) return;
-#ifdef AC3_EMOTION_POOL_H
     if ((bloom || shafts) && s_map.stage_shift) ++ep_stats.post_reuse;
-#endif
     post_begin();
     if (g_gs_mblur && s_post_slots) {   /* the world's history: the new world into it, then it over the world */
         const int f = (H + 127) / 128 > 4 ? (H + 127) / 128 : 4;

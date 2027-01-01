@@ -1,7 +1,6 @@
 /* Adaptive Pages. Included after PrimState in gs_state.c.
  * Decide once per picture. Only a miss can turn a full page into a
  * compact one. A draw can veto that choice immediately. */
-enum { CACHE_PAGES, CACHE_HYBRID, CACHE_HYBRID_OLD };
 enum { HY_STABLE = 3, HY_COOLDOWN = 12, HY_PRESSURE = 3, HY_BUDGET = 2 };
 typedef struct {
     uint32_t version[2];         /* two VRAM tiles cover an entire quadrant */

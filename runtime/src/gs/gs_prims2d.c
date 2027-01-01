@@ -119,7 +119,6 @@ int gsb_dots(RasterState *rs, const uint32_t *w, uint32_t n)
     return 1;
 }
 
-int g_trail_depth = 1;
 void gsb_line(RasterState *rs, const GsLine *line)
 {
     const int gouraud = !!(line->op & 16), semi = !!(line->op & 2);
@@ -139,14 +138,14 @@ void gsb_line(RasterState *rs, const GsLine *line)
     }
     /* Never use a single OT bucket for lines. HUD and Electrosphere grid
      * stay ordered. Only a tagged world trail with two depths tests Z. */
-    const int test = line->trail && semi && s_world_z && g_trail_depth && line->z[0] && line->z[1];
+    const int test = line->trail && semi && s_world_z && line->z[0] && line->z[1];
     uint32_t z[2] = {0, 0};
     if (test) {
         z[0] = zval_model(line->z[0], line->zs[0]);
         z[1] = zval_model(line->z[1], line->zs[1]);
     }
 #ifdef AC3_NATIVE_PS2
-    if (line->trail) ++hw_stats.trail_lines[test ? 0 : g_trail_depth ? 1 : 2];
+    if (line->trail) ++hw_stats.trail_lines[test ? 0 : 1];
 #endif
     z_apply(test ? 2 : 0);
     if (past_reach(x0 < x1 ? x0 : x1, y0 < y1 ? y0 : y1, x0 > x1 ? x0 : x1, y0 > y1 ? y0 : y1)) {

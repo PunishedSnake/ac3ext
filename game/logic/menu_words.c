@@ -53,7 +53,6 @@ static const char *const k_words[][4] = {
     { "BLOOM", "Bloom", "ブルーム", "Bloom" },
     { "LIGHT SHAFTS", "Light shafts", "光の筋", "Raggi di luce" },
     { "MOTION BLUR", "Motion blur", "モーションブラー", "Motion blur" },
-    { "TEXTURE CACHE", "Texture cache", "テクスチャ転送", "Cache texture" },
     { "SOUNDTRACK", "Soundtrack", "サウンドトラック", "Colonna sonora" },
     { "MENU MUSIC", "Menu music", "メニューの曲", "Musica menu" },
     { "CONTROL TYPE", "Control type", "操作タイプ", "Tipo comandi" },

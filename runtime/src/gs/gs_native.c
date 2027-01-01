@@ -38,7 +38,6 @@ static inline uint32_t native_key(const NativePoly *np)
 static void native_draw_list(RasterState *rs, const NativePoly *pool, const NativePoly **list, int count, uint8_t *done);
 
 int g_native_palette_pairs = 1;
-int g_layer_palette_guard = !!(LAYER_DEFAULT & LAYER_INTERVALS);
 int g_native_vu_models = 1;
 int g_native_strips = 1;
 int g_vu_images = 1;   /* cached images through the VU1 model path too (0: on the EE, as before) */
@@ -71,7 +70,7 @@ static void native_pair_palettes(const NativePoly **list, int count)
     for (int i = 0; i + 3 < count; ++i) {
         const NativePoly *a = list[i];
         const unsigned op = a->w[0] >> 24, page = (op & 16) ? 5 : 4;
-        if ((op & 0xe6) != 0x24 || (g_layer_palette_guard && layer_ordered(op, a->w[page] >> 16)) ||
+        if ((op & 0xe6) != 0x24 || layer_ordered(op, a->w[page] >> 16) ||
             !((a->w[2] ^ list[i+1]->w[2]) >> 16)) continue;
         /* A B [C D] A E -> A A B [C D] E. Leave both boundaries
          * fixed. Never move a polygon past an overlapping neighbour. */
@@ -88,10 +87,8 @@ static void native_pair_palettes(const NativePoly **list, int count)
             if (k != i) break;
             /* The native fallback can emit at slot depth. Keep such draws
              * and everything crossing them in the original sequence. */
-            if (g_layer_palette_guard) {
-                for (k = i + 1; k <= j && layer_has_depth(op, list[k]->vz); ++k) {}
-                if (k <= j) break;
-            }
+            for (k = i + 1; k <= j && layer_has_depth(op, list[k]->vz); ++k) {}
+            if (k <= j) break;
             for (k = j; k > i+1; --k) list[k] = list[k-1];
             list[i+1] = b;
 #ifdef AC3_NATIVE_PS2
@@ -108,7 +105,7 @@ void gsb_native_polys(RasterState *rs, const NativePoly *pool, uint16_t head, ui
     ZONE(Z_G_NATIVE);
     /* Preserve boundaries between ordering-table entries. */
     const unsigned flags = MAT_DEPTH | (rs->mask_set || rs->mask_check ? MAT_FB_MASK : 0);
-    const int pair = s_world_z && (!g_layer_palette_guard || (layer_material(0, 0, flags) & MAT_BATCH));
+    const int pair = s_world_z && (layer_material(0, 0, flags) & MAT_BATCH);
     static const NativePoly *list[512];
     int count = 0;
     for (uint16_t i = head; i; i = pool[i - 1].next) {
@@ -235,7 +232,7 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
             hw_stats.strip_quads += quad && g_native_strips;
 #endif
             /* The stream skips tex_bind and hence has no measured UV envelope. */
-            if (s_hybrid) adaptive_keep_full(p.tpx, p.tpy, p.depth);
+            adaptive_keep_full(p.tpx, p.tpy, p.depth);
             gsb_vu_polygon(n, g_native_strips, cmd, stride, p.raw, g, 1, vx, vy, np, 1, 1, NULL);
             continue;
         }
@@ -343,7 +340,7 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
             if (!gsb_vu_same(prim, 256.0f, half, su, sv)) gsb_vu_open(prim, 256.0f, half, su, sv);
             gsb_vu_polygon(n, strip, cmd, stride, p.raw, g, tex, vx, vy, np, zmode, persp, vu_image ? vu_uv : NULL);
             follows = plain_pages && stream && !vu_image &&
-                      (!g_layer_palette_guard || (!rs->mask_set && !rs->mask_check && !layer_ordered(op, key2)));
+                      !rs->mask_set && !rs->mask_check && !layer_ordered(op, key2);
             continue;
         }
 #ifdef AC3_NATIVE_PS2
