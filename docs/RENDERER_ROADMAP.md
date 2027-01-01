@@ -1,6 +1,6 @@
 # The renderer's stages, S to AJ
 
-**1 January 2027.** All of them are finished: each is built in, or measured and closed because there is
+**1 January 2027.** (The second plan, phases 2 to 5: [below](#the-second-plan-phases-2-to-5).) All of them are finished: each is built in, or measured and closed because there is
 nothing left for it to gain. None has a switch any more. The plan as it was, its trials and their
 measurements are in this file at `c2e13f0`. The rules for changing any of it are in the
 [contract](RENDER_CONTRACT.md).
@@ -110,9 +110,74 @@ has found nothing to hide. With and without it the pictures are the same but for
 of near tiles, where a sliver of far ground showed through and now the haze behind it does. `render_dense.c` shoots rays at
 243,000 hidden tiles of random land and hits none of them.
 
+## The second plan: phases 2 to 5
+
+Drawn up by the owner and the other assistant. Every row was held against the code on 1 January 2027: built, built
+now, or closed with the number that closed it. Times are a tick (33.4 ms) in the models of
+[RENDER_STUDY.md](RENDER_STUDY.md), not a console's.
+
+### Phase 2, the Emotion Engine
+
+| Row | State |
+|---|---|
+| Emotion Clock: use idle time | **built now.** The longest idle time was the wait for the GS before each flip: 9.7 ms in the dense city. It is gone, the flip stands in the DMA queue. What waits remain are counted, and the Clock's jobs run in them |
+| Predictive mip generation | built (U, AJ): the ground round the start, then what draws went without |
+| Texture prefetch by camera | closed (U): in flight 0 draws go without, 0 evictions |
+| Geometry shared by the two pictures | built for the varied tiles (AE). One walk: 0.06 ms. One packet for both: possible (97 to 99 % of the tiles are in both, in order), about 5 ms of EE in the city by estimate, a large change to who owns the camera. **The first to take when something needs the EE** |
+| Material clustering | tables of 16, aligned, trimmed (AD). Closed now: each tile's quads sorted by material make 22 % fewer changes in the city and save 0.03 to 0.27 ms of VU1, which waits for the EE anyway. Of two quads equally deep another one wins then (up to 38 pixels a picture there): on a map with markings on its ground that could be the wrong one |
+| Replay compression | built (AG): one chain, only the offsets change. Nothing else to leave out |
+| Borrowed memory | built (AB, AI) |
+
+### Phase 3, geometry
+
+| Row | State |
+|---|---|
+| Clusters of 16, 32, 64 vertices | built (V), up to 256 corners a call, and since now VU1 runs through a cluster without a break |
+| Bounding volumes in levels | built: groups of eight columns, tiles by ball, quads on VU1 |
+| Error in pixels; detail that adapts | built: levels by distance, the far land by pixels. Closed for cliffs (W): 1.3 pixels at the horizon |
+| Occlusion by the land itself | built (X, AF). **Buildings closed now**: the 16 largest walls in a small depth buffer hide nothing in six of seven city pictures |
+| Visibility in fast turns | closed (U): nothing is missing in a turn |
+| Geometry kept from tick to tick | built: models, cliffs, varied tiles. The packets are not: see the two pictures above |
+| The same on VU1 | **built now**: the ground's program overlaps its loops, 16.6 to 10.6 ms in the dense city |
+
+### Phase 4, memory
+
+| Row | State |
+|---|---|
+| Give back what a mission no longer needs | built: owners let go when the map changes, a stale handle is refused |
+| Caches that grow and shrink; sizes by pressure | built: four levels, shelves at all, half, a quarter, none |
+| Memory passed between passes that exclude each other | built (Y, AI) |
+| Lifetimes across missions | **built now**: each region knows its mission; the log names what an earlier one left open |
+| Fragmentation | **watched now**, in the log at each change of phase. From the menu to a mission's start the largest block was 98 % or more of what is free, in flight 78 %: 5.8 MB at the least. Nothing to cure |
+| Budgets by mission | **`tools/mission_memory.py`, new,** makes the table from logs. Fixed budgets are not built: the pressure levels do it with what is really there, and the fullest mission measured leaves 7.3 MB |
+
+Still never taken back: what a DMA reads, a replay's packets, the game's own state.
+
+### Phase 5, what the time could buy
+
+Nothing of this is built. **First a console has to confirm the time.** By the models the EE has 14 ms a tick left in
+the dense city (6 in a fight there, in a flight's first seconds) and 16 to 24 elsewhere. The chain of VU1 and GS has 18 there and 24 or more elsewhere, at 2X smoothing. Prices are worked out from
+what such work costs here today (a full screen of blended texture 0.25 ms of GS, a corner on VU1 20 cycles, a drawn
+quad 62 to 75), for two pictures a tick and 2X smoothing. They are for choosing, not for promising.
+
+| Wish | How, on this machine | Price a tick | Worth |
+|---|---|---|---|
+| Atmospheric scattering | The haze already warms toward the sun on the far land. The same for the ground in front of it: a glow in four slices of depth over the picture | GS 2 to 4 ms | high |
+| Cloud light | Puffs have a lit and a shaded colour. Add how much cloud lies between a puff and the sun, worked out when a cloud is made | EE under 0.3 ms | high |
+| Contact shadows on the ground | Darkened corners at the foot of cliffs and buildings, baked into the tiles' colours as the map loads | none in flight; a little loading | high |
+| Water | A strip of sun glint over each water quad: 50 to 300 quads. A real reflection is the whole ground again: only where the game itself has one | VU1 0.2 ms, GS 0.5. (Reflection: 5 ms and up) | high |
+| The aircraft's shadow on itself | A few balls for hull and wings, asked from each corner toward the sun, the player's aircraft only | EE 0.2 to 0.5 ms | middle |
+| Sharper ground at flat angles | The GS has no such filter. Levels chosen sharper by slope cost nothing and shimmer; two lookups along the slope are a second strip a quad | VU1 2 to 3 ms, GS 1 | middle |
+| Smoother silhouettes | 4X for models alone, or for all by bands ([P2](RENDER_STUDY.md#what-to-do-in-order)), which makes 4X cheaper than today's | P2: VU1 a third less at 4X | high, large work |
+| Cockpit in higher resolution | New pictures through the texture pack; the drawing is at full resolution already | 1 or 2 of the GS's texture slots | needs the art |
+| Exhaust and heat | A piece of the picture behind the nozzle copied and drawn again through a wavering grid | EE 0.1 ms, GS 0.2 | high |
+| More objects to be seen | Their draw distance: a model is 0.05 to 0.2 ms of EE, most of it its matrices and lights | by number: 20 more, 2 to 3 ms | middle |
+
+The cheapest three with the most to see: contact shadows, cloud light, the heat behind the engines.
+
 ## Next
 
 1. **The retail console.** Everything above is an estimate until then. After larger changes to the flight's code, count and
    order again ([BUILDING.md](BUILDING.md#the-profile)): by these estimates it was worth about as much as all stages together. `make -f Makefile.native CONSOLE=1 RETAIL_LOG=1`
    writes the log on a writable device. Read `missed physical vblanks`, `emotion clock` and the flight times.
-2. What the time left is spent on is the owner's choice. At 2× smoothing the GS has room for more than the EE has.
+2. What the time left is spent on is the owner's choice: phase 5 above, or 60 pictures in more places.

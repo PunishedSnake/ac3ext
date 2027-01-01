@@ -1,6 +1,27 @@
 # Handoff: taking over AC3ext development
 
-## Start here, 1 January 2027: the renderer finished
+## Start here, the evening of 1 January 2027: nobody waits for the GS
+
+Same branch, [PR #12](https://github.com/PunishedSnake/ac3ext/pull/12). The owner asked for the stages of the plan's
+phases 2 to 4 that were still unused, a log counter, and the newest toolchain. Row by row:
+[the second plan](RENDERER_ROADMAP.md#the-second-plan-phases-2-to-5), with prices for phase 5.
+
+* **The flip waits in the DMA queue** (`display_fb_queued`, `gs_display.c`), not the EE in `gsb_present`. Rules:
+  [contract, "Who waits for the GS"](RENDER_CONTRACT.md). Dense city 26.3 to 19.0 ms a tick by the model.
+* **`vu1_far.vsm` is new**, and made by `tools/vu_loop.py` from its comments. 37 % less VU1 work in the city. Check changes to
+  any VU1 program with `tools/tests/vu_compare.py` before PCSX2.
+* **Log**: `emotion clock: flips in the queue` says what the EE still waits for; `memory: mission N took` and
+  `tools/mission_memory.py` say what missions take and leave behind.
+* **Toolchain**: pinned to the archives of 1 January, 18:03 UTC (GCC 15.2.0, as before). Upstream replaces them under the same
+  address: on "checksum mismatch" download, build, run the tests, then pin the new ones.
+* Tried and closed with numbers: walls that hide the city, quads sorted by material, VIF1 unpacking during the last
+  kick (0.3 ms of 17.6, and only a console could show its faults).
+
+**Not tested:** a real console, which this time has more to say than usual: PCSX2 finishes the GS's work at once, so the flip in
+the queue never waited there as long as it will. If a PS2 hangs or tears in flight, look at that first. An `AC3LOG.TXT` from
+a `console_log` build is the most useful thing anyone could send.
+
+## Earlier on 1 January 2027: the renderer finished
 
 Same branch, [PR #12](https://github.com/PunishedSnake/ac3ext/pull/12). The owner asked for three things: the
 proven trials permanent, their switches gone, and every stage from S to AJ finished rather than parked. All
@@ -25,8 +46,7 @@ it the values that are built in now.
 
 **Next:** the console, with `make -f Makefile.native CONSOLE=1 RETAIL_LOG=1`. And the owner's choice from
 [RENDER_STUDY.md](RENDER_STUDY.md): every link of the chain timed on ten flights, an audit, and what rendering
-work since the PS3 offers, each idea tried in a model first. In short: VU1 is the longest link in the dense city,
-the EE everywhere else, the GS nowhere. Two new checks for what PCSX2 hides: `chain_cost.py`, `flight_dcache.py`.
+work since the PS3 offers, each idea tried in a model first. In short, by now: the EE is the longest link everywhere, the GS nowhere. Two new checks for what PCSX2 hides: `chain_cost.py`, `flight_dcache.py`.
 
 The entries below are history. Settings and bits they name may be gone.
 

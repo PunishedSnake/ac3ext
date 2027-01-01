@@ -77,6 +77,15 @@ flip, DMA completion and final GS use are distinct events. Work that fills the
 wait for the blank gets half of what the last picture waited, between two
 bounds, and never changes a game tick. Test builds take the steady amount.
 
+**Who waits for the GS (AA).** In flight a flip is an entry of the VIF1 queue (`display_fb_queued`).
+It needs the FINISH at the end of the picture before it (`gsb_flight_send`) and a blank
+in which nothing was shown yet. What stands behind it in the queue starts after that, so nothing is
+ever drawn on the picture that is seen. The EE is at most one picture further on: `gsb_flight_window(1)`
+waits until the flip before has been shown. While a flip is queued, its FINISH is not anyone else's:
+whoever clears `CSR`'s FINISH bit (`finish_frame`, a read-back) first lets the queue run dry or leaves the bit, and
+resets `s_fenced`. Movies, menus, SCANLINES and debug builds wait as before. The
+`flip_queue` test in `ps2_runtime_regression.py` runs all of it against a DMA, a GS and blanks that take their time.
+
 **Copies (AB, AC, AJ).** Keep authoritative page, palette and layout versions. A tile
 kept aside must be clean. Traces record their losses, and hints stay hints.
 
@@ -363,6 +372,8 @@ times (`gs_samples.c`). So, in the world:
   pass reads the new one from the start;
 - what a packet reads in place stays as it is until the last pass has gone
   (`s_ref_seq`, by arena);
+- what the other passes need to know of the packets lies in `s_moves`, twice: one world may still be
+  drawn while the EE writes the next. Whoever changes a side packet (`sides_make`) waits for the DMA first;
 - XYOFFSET_2 of a target is written by `hires_bind` alone.
 
 `flight_passes.py` tests it: the passes in one place, everything drawn compared
@@ -448,10 +459,12 @@ S and T per texel are per batch (`gsb_vu_open`), a PS1 page 1/256, a cached
 image its own size. Micro memory: tris 0, far 512,
 mesh 1024, land 1152, clip 1288 to 1889 of 2048 (`gs_vu1.c`). Data
 memory is 1024 qwords; each `.vsm` header lists its layout. The loops of
-`vu1_mesh.vsm` and `vu1_land.vsm` are generated: change the operations in the
-comments and run `tools/vu_loop.py` over the file (selftest.py compares).
-Their overlapped loops store two records of rubbish in front of the first
-real one. `vu1_mesh.vsm` takes whole-number positions: a map's baked cliffs
+`vu1_mesh.vsm`, `vu1_land.vsm` and `vu1_far.vsm` are generated: change the operations in the
+comments and run `tools/vu_loop.py` over the file (selftest.py compares), then
+`tools/tests/vu_compare.py` against the version before. Overlapped loops store
+records of rubbish in front of the first real one: two in the first two programs, three in
+`vu1_far`, where they fall on the last material (138 to 140) and it puts that back.
+Of two writes to one register in one cycle the hardware keeps the upper instruction's. `vu1_mesh.vsm` takes whole-number positions: a map's baked cliffs
 (`FlQuad`) are 16-bit corners about their tile, and the VIF adds the tile's
 place while it unpacks them (`far_patch_runs`: STROW, STMOD 1). STMOD goes
 back to 0 after the last run: every other UNPACK relies on it.

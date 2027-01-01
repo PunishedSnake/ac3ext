@@ -2,8 +2,43 @@
 
 1 January 2027, at a954107. Three questions: which part of EE, DMA, VU1 and GS
 takes longest; what a fresh audit finds; and what the last twenty years of
-rendering work offers this machine. Nothing here is in the game yet, but for one
-line (A1). Nothing has run on a console.
+rendering work offers this machine. Nothing has run on a console.
+
+## What has become of it, the same evening
+
+P1 and P4 are built, P5 is closed. Two things in this study were wrong; both are put
+right here and below.
+
+| ms a tick, 2X | Chain, before and now | VU1, before and now | EE stood still, before and now | The whole tick, before and now |
+|---|---:|---:|---:|---:|
+| City, 6600 | 21.3, **15.4** | 16.6, **10.6** | 9.7, **0.0** | 26.3, **19.0** |
+| City in a fight, 6000 | 15.3, **11.5** | 10.9, **7.0** | 5.9, **0.0** | 30.3, **27.3** (1) |
+| Canyon, 6180 | 8.5, **7.0** | 5.8, **4.3** | 0.0, 0.0 | 17.4, **17.1** |
+| Mesa, 6500 | 8.3, **7.0** | 5.5, **4.3** | 0.7, **0.0** | 11.8, **11.1** |
+| Dive, 6700 | 10.5, **9.0** | 5.9, **4.3** | not measured, 0.0 | not measured, 14.8 |
+
+(1) 3.6 of it are a flight's first mip levels.
+
+- **The wait was not where this study put it.** It blamed `gsb_world_begin`, which waits
+  for the last pass of the world before. That wait cost nothing: `gsb_present` had
+  already stood until the GS was done, with every picture, to flip. So a second `s_world` alone would have
+  changed nothing. Now the flip itself waits, in the DMA queue, and the EE goes on. The
+  second place for a kept world came with it, since now it is needed.
+- **P5 does not pay.** The 30 % were of triangles in groups of eight. Asked tile by tile, as the game
+  would have to, the walls hide 45 % in the one picture that stands close behind a wall (6600), and **nothing in
+  six others** (5900, 6000, 6301, 6500, 6700, 6900), not even with every wall of the city as an occluder.
+- **P4 gained more than assumed**: `vu1_far` at 0.53 of its cycles, not 0.6.
+- **P3 was mostly in the plan already**: stage AE, paired views, of the [roadmap](RENDERER_ROADMAP.md),
+  whose single walk for both cameras was measured there at 0.06 ms a tick. What is left of P3 is one
+  *packet* for both. Counted since: 97 to 99 % of the tiles are in both pictures of a tick, in the same order.
+  It stays possible, and stays an estimate (5 ms in the city). Nothing waits for the EE today.
+- With 4X the chain is 30.5 ms in the city at 6600 (was 42.4), 22.8 at 6000 (was 30.5). That runs everywhere we
+  measured but low in the dense city, where a third of the pictures would still miss their blank. P2 is what
+  would close that.
+
+**The EE is now the longest link in every scene**, by a third in the dense city and by twice elsewhere.
+
+What follows is the study as it was written in the morning, at a954107, but for the notes in brackets.
 
 ## The answer
 
@@ -88,9 +123,9 @@ face away (some do both).
 A picture that is done waits for the blank, and the next one's chains wait for it.
 With that in the model the dense city falls **11 pictures behind in 142** at 2X; on
 the console the game answers by leaving the smoothing out for a second or more. The
-cause is not too much work but one wait: `gsb_world_begin` lets the EE begin no world
-before the last pass of the one before is gone (`s_world` exists once). Without that
-wait it is 1 in 142.
+cause is not too much work but one wait: [not the one named here in the morning,
+`gsb_world_begin`'s, but the flip's: see above] the EE stands until the GS is done.
+Without that wait it is 0 in 144.
 
 ### How far to trust it
 
@@ -108,21 +143,19 @@ Each row was tried in the model, or measured as far as the last column says.
 
 | # | What | From | Gain a tick | Work | How sure |
 |---|---|---|---|---|---|
-| **P1** | **Two kept worlds.** The EE begins a world while the last one is still being replayed | triple buffering, frames in flight | city: EE waits 9 to 1.5 ms; 11 pictures behind become 1 | small: a second `s_world`, its buffers are there | modelled |
+| **P1, built** | **Two kept worlds.** [As a flip that waits in the queue: see above.] The EE begins a world while the last one is still being replayed | triple buffering, frames in flight | city: EE waits 9 to 1.5 ms; 11 pictures behind become 1 | small: a second `s_world`, its buffers are there | modelled |
 | **P2** | **Smoothing by kicks, in bands.** The screen in N bands; each band draws only the tiles that reach it, and VU1 gives every finished packet to the GS N times, each with its own offset and buffer | Xbox 360 predicated tiling [1, 2]; multipass kicks [3, 4] | city 2X: chain 21.3 to 16.3. **4X: 42.4 to 27.3.** Canyon 4X 16.8 to 11.7. At 2X also 40 pages of GS memory (320 KB) back | large | modelled with the real packets |
 | **P3** | **One ground for both pictures of a tick.** The list is built once for both cameras; only the camera's constants differ | VR's single-pass stereo [5] | EE: city about 5, canyon 1.7 | large: a tile's origin moves from the EE to VU1 | 89 % of what one picture reads in place the other reads too; the gain is an estimate |
-| **P4** | **`vu1_far` again**: depth, fog and fade once a corner instead of once a quad's corner; its loops overlapped by `vu_loop.py` | meshlets [6]; modulo scheduling | city: VU1 16.6 to 11.5; with P2 chain 12.9 (4X: 22.5) | medium | a program at 0.6 of today's cycles assumed; its operations allow about 0.5 |
-| **P5** | **The 16 nearest big walls hide the city.** A 40 x 30 depth buffer on the EE, tiles asked before their packets are made | Rainbow Six Siege's best occluders [7]; masked occlusion culling [8] | city 6600: 30 % of the triangles gone, 6000: 10 %. EE and VU1 both | medium, some 0.3 ms of EE | tried on the real triangles in groups of eight; canyon 1 %: a thing for cities |
+| **P4, built** | **`vu1_far` again**: depth, fog and fade once a corner instead of once a quad's corner; its loops overlapped by `vu_loop.py` | meshlets [6]; modulo scheduling | city: VU1 16.6 to 11.5; with P2 chain 12.9 (4X: 22.5) | medium | a program at 0.6 of today's cycles assumed; its operations allow about 0.5 |
+| **P5, closed** | **The 16 nearest big walls hide the city.** [They do not: see above.] A 40 x 30 depth buffer on the EE, tiles asked before their packets are made | Rainbow Six Siege's best occluders [7]; masked occlusion culling [8] | city 6600: 30 % of the triangles gone, 6000: 10 %. EE and VU1 both | medium, some 0.3 ms of EE | tried on the real triangles in groups of eight; canyon 1 %: a thing for cities |
 | **P6** | **Dither that alternates.** Every second picture with the complementary matrix: the eye sees the average | spatiotemporal blue noise [9] | no time. Error of a pixel over two pictures 3.4 to 1.9 of 255 | tiny (one register) | computed; needs eyes on a television, and only worth it at 60 pictures |
 | P7 | VIF1 unpacks while VU1 runs (two halves of its memory) | on the list since 2002 [SPEED_IDEAS 3] | city at most 1.7, canyon 0.5 | medium, fights P4 for memory | upper bound, modelled |
 
-`chain_cost.py --worlds 2` and `--plan N` show P1 and P2 again; P3's share, P4's
-factor and P5's walls were measured in changed copies of the model that were not
-kept.
+`chain_cost.py --fence` and `--plan N` show the old wait and P2 again; P3's share and
+P5's walls were measured in changed copies that were not kept.
 
-P1 first: it is small, and P2's figures are only worth having with it. P2 and P4
-together bring 4X into reach in every scene measured. P3 is the one that gives the
-EE back.
+What is left, in order: P2, if 4X is to hold in the dense city too. P3, when something
+wants the EE's time.
 
 **P2 in detail.** EDGE SMOOTHING sends the whole world through VU1 again for every
 sample, and the second run computes the same corners: only `XYOFFSET` differs. A
@@ -176,11 +209,11 @@ three settings each), and two checks for what PCSX2 cannot show.
 | # | Found | State |
 |---|---|---|
 | A1 | `squeeze_begin` (gs_texcache.c): the squeeze's centre was never set when the HUD is not squeezed, and the leftover word is part of what ends a run of sprites. Wrong pictures: none. Runs could break for nothing | **fixed** |
-| A2 | One `s_world`: the wait above (P1) | open |
-| A3 | `vu1_far` tints near ground and far tiles by the same path; for the far ones, which the GS fogs, the tint is a multiplication by zero: some 30 cycles of a quad's 208 | open, goes with P4 |
+| A2 | The EE stands until the GS is done (P1) | **fixed** |
+| A3 | `vu1_far` tints near ground and far tiles by the same path; for the far ones, which the GS fogs, the tint is a multiplication by zero: some 30 cycles of a quad's 208 | **fixed** (P4) |
 | A4 | SPEED_IDEAS.md N7 called VU1 no limit, from a figure for one pass | corrected |
 | A5 | The sampler of `pcprof.c` still reads the wrong program counter | known, open |
-| A6 | The PS2 toolchain is pinned by checksum, but its download address rolls. Upstream put a new archive there on 1 January, 17:26 UTC, and since then a first build from source stops at "checksum mismatch", CI's too. An installed toolchain and the finished builds are not affected | open: new checksums after a test, or a copy of the pinned archives in our own release |
+| A6 | The PS2 toolchain is pinned by checksum, but its download address rolls. Upstream put a new archive there on 1 January, 17:26 UTC, and since then a first build from source stops at "checksum mismatch", CI's too. An installed toolchain and the finished builds are not affected | **fixed**: new checksums after a test. It will happen again: the address still rolls (twice within the hour that day) |
 
 Came out clean:
 
@@ -189,7 +222,8 @@ Came out clean:
   `tools/tests/flight_dcache.py` keeps a second memory with only what was written
   back: 26 million blocks over nine flights, none stale. With one write-back in
   seven left out it reports 422 in two seconds of flight.
-- **VU1's memory.** PCSX2 hands a kick over at once; the hardware reads it while the
+- **VU1's memory.** [The model was too kind in one point: of two writes to a register in one
+  cycle the hardware forgets the lower. No program had one; a first version of the new `vu1_far` did, and PCSX2 showed it.] PCSX2 hands a kick over at once; the hardware reads it while the
   program goes on. `chain_cost.py` looks for words written over too early, by a
   program or by VIF1: none in any flight. With the waits taken out it finds 1.4
   million.

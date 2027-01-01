@@ -36,8 +36,8 @@ is moved, freed in an interrupt or swept up by address.
 ## Pressure
 
 The main loop samples the free heap between game steps, at most once in 60 logical
-fields. The sample does not know the largest hole. The test for a contiguous 3 MiB
-before a disc shelf opens stays. Below 25 %, 15 % and 8 % free, new shelves get half,
+fields. The sample does not know the largest hole; the log's `memory:` lines do (below).
+The test for a contiguous 3 MiB before a disc shelf opens stays. Below 25 %, 15 % and 8 % free, new shelves get half,
 a quarter and none of their allowance. Recovery needs two more percentage points at
 each boundary. At high or critical pressure one service call can drop one complete shelf
 record, or look at up to 16 words of a replacement image's bitmap that is not in use.
@@ -54,6 +54,9 @@ Counters are cumulative across maps unless noted. Use differences within one boo
 | `tile victims` | Loans of GS tiles kept aside, tiles saved and found again. `bad` must be 0 |
 | `emotion cache` | How often the price of a slot changed the choice. `forced` must be 0 |
 | `emotion clock` | Waits for the gate, what the interrupt released, timed mip work |
+| `emotion clock: flips in the queue` | Flips that waited in the DMA queue, and what the EE still waited for: a flip, lists that a picture on its way reads, a kept world. Milliseconds since the last such line, then the longest single wait of the first two in µs |
+| `memory: phase` | At each change of phase: free, the largest block, the pool by owner, and what is still open from **earlier missions**. Land or mip storage there is a leak; the disc's shelves may stay |
+| `memory: mission N took` | At a mission's end: its least free memory, the pool's peak, the pressure, trims. `tools/mission_memory.py` makes a table of any number of logs |
 | `render stages` | Model bounds accepted, whole chains left out near the camera, post buffers borrowed |
 | `stage work` | Material quadwords left out, tiles of empty groups skipped, shared cells, colours shared by puffs |
 | `land hides` | Pictures with walls about, walls, tiles asked for and tiles left out |

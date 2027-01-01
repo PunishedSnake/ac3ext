@@ -119,6 +119,12 @@ buttons, which as a TESTPAD script fly the same fight in PCSX2 for a few hundred
 - Whether the DMA controller reads what the EE wrote (PCSX2 has no data cache):
   `tools/tests/flight_dcache.py RAM.BIN VRAM.BIN`. Run it after any change to
   what lists read in place.
+  It also says when a block is written that a picture under way still reads in
+  place (since the EE no longer waits for the GS, the second way to go wrong).
+- Whether a changed VU1 program still does the same: `tools/tests/vu_compare.py
+  far OLD.vsm --ram RAM.BIN --vram VRAM.BIN`. It flies one flight, runs its chains
+  through both, and compares every packet in what the GS reads of it. It takes
+  seconds, PCSX2 minutes.
 - Zone profile: `PROF_NATIVE=1` (`tools/tests/harness/gold.sh` with
   `MODE=prof`; `zones.py` averages the `zones (ms/field)` lines). Its own
   bookkeeping inflates the GPU list walk; use it for comparisons.
