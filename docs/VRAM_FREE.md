@@ -34,7 +34,7 @@ Code: `runtime/src/gs/gs_vram.c` (the store), `runtime/include/gpu_internal.h`
 
 ## Optional second tile cache
 
-The default [renderer policy](EMOTION_POOL.md#renderer-policy) can borrow
+[Emotion Pool](EMOTION_POOL.md#who-owns-what) can borrow
 another 256 KiB for 32 clean, versioned image tiles. The primary cache
 still has 32 slots. A promotion consumes the secondary entry. An upload
 invalidates it, and a layout reset drops all entries. Never admit pinned
@@ -66,17 +66,16 @@ occupies 32 KiB. These totals precede reservations.
 | 480 lines, smoothed | 24 | Compact 256×64 staging |
 | 1080i | 33 | No smoothing buffer |
 
-Compact staging requires the current mip layout, mipmaps and mip lanes.
-With bloom or shafts enabled, it also requires [Y](RENDERER_ROADMAP.md#y-gs-memory-lifetimes)
-to reuse accumulation pages after resolve. Subtract one slot for ground
+Compact staging goes with mipmaps. Bloom and shafts
+reuse accumulation pages after the resolve, so they keep it too. Subtract one slot for ground
 detail, two for motion blur and any texture pack reservation. See
-[the contract](RENDER_CONTRACT.md#native-batch) for ownership and replay.
+[the contract](RENDER_CONTRACT.md#mip-lanes) for ownership and replay.
 Mandatory base pages retain their logged fallback when a batch cannot fit.
 
-**Current cache modes.** Pages is the default. [Hybrid](RENDER_CONTRACT.md#adaptive-pages)
-can retain eligible indexed quadrants. Both use the same GS space.
-[Stage AB](RENDERER_ROADMAP.md#ab-elastic-tile-cache) would retain clean
-evictions from the EE tile cache separately. It is still a proposal.
+**The cache** holds whole pages and, under pressure, [eligible indexed
+quadrants](RENDER_CONTRACT.md#adaptive-pages) in the same GS space. Clean tiles that the
+EE's small cache has to give up are kept aside [while something reads them
+back](EMOTION_POOL.md#who-owns-what).
 
 ### Historical Images experiment
 

@@ -1,6 +1,33 @@
 # Handoff: taking over AC3ext development
 
-## Start here, 1 January 2027 (Claude Opus 5.6)
+## Start here, 1 January 2027: the renderer finished
+
+Same branch, [PR #12](https://github.com/PunishedSnake/ac3ext/pull/12). The owner asked for three things: the
+proven trials permanent, their switches gone, and every stage from S to AJ finished rather than parked. All
+three are done. [What each stage became, what it gained, what was measured and closed](RENDERER_ROADMAP.md).
+
+**No renderer switches are left.** `texcache`, `native_batch`, `render_batch`, `render_recovery`, `layer_rules`,
+`emotion_pool`, `renderer_stages` and `renderer_policy` are ignored in an old `AC3EXT.CFG` and go with the next
+save. With them went the code behind their other halves. To compare, use an older build: `render_ab.py` gives
+it the values that are built in now.
+
+**What to know before changing anything**
+
+* `FAR_VU_MATS` is 16. VU1's memory is full with it: 13 constants, 16 materials, vertices from 141.
+* `land_hide.h` leaves tiles out. If ground is ever missing low in a valley, look there first; the log's `land hides`
+  says how much it hid.
+* A tile that fog bands cut up must name all its materials in `material_mask`. A forgotten `& 7` there took a
+  piece out of a canyon wall for a few hours of this work. It was first taken for a harmless change of order.
+  `gs_cost.py --prims` now answers that question: it compares what two GS dumps draw, whatever the order.
+* Test builds take the steady share of work in a wait (`display_spare`), since PCSX2's waits are not a console's.
+
+**Not tested:** a real console, at all. PCSX2 with its hardware renderers, this time. Full missions from start to end.
+
+**Next:** the console, with `make -f Makefile.native CONSOLE=1 RETAIL_LOG=1`. Everything else waits for its figures.
+
+The entries below are history. Settings and bits they name may be gone.
+
+## Earlier on 1 January 2027 (Claude Opus 5.6)
 
 Same branch, [PR #12](https://github.com/PunishedSnake/ac3ext/pull/12). The entry below it, of 31 December,
 still holds but for the four points here.
@@ -34,10 +61,8 @@ where the report has words.
 
 With everything off or on, RAM differs in a few bytes of some fields. The missed blanks are PCSX2's with a
 build that checks itself, and say nothing about a console. They show no gain that one could see.
-What each trial did is in the [ledger](RENDERER_ROADMAP.md#stage-ledger).
+What each trial did is in the [ledger](RENDERER_ROADMAP.md#stage-by-stage).
 
-**Next**, in this order: the retail console (phase 5), since nothing here can answer for it. Timed mip jobs (AA),
-which scripted builds skip, in a manual log. Then decide about X and AF, below.
 
 ## Start here, 31 December 2026
 
@@ -64,8 +89,8 @@ off routine output for the boot. Fatal messages retain serial output.
 Missing game data remains a separate fatal error. Host fault injection
 passed. The reported boot failure has no on-device retest yet.
 
-**Then run the [five phases](RENDERER_ROADMAP.md#five-phase-plan)** and
-use the [stage ledger](RENDERER_ROADMAP.md#stage-ledger) to choose one
+**Then run the [five phases](https://github.com/PunishedSnake/ac3ext/blob/c2e13f0/docs/RENDERER_ROADMAP.md#five-phase-plan)** and
+use the [stage ledger](RENDERER_ROADMAP.md#stage-by-stage) to choose one
 change per comparison. Hybrid, pool 15, stages 8191 and policy 255 remain
 the enhanced defaults. Keep the queue, the original 30 Hz game clock and
 all experiments, including those without a measurable return. No busy
@@ -79,7 +104,7 @@ Fragile Cargo static investigation closed. The ace name is unrelated.
 | Boot, reports, XA | [glue.c](../game/platform/ps2/glue.c), [main.c](../game/platform/ps2/main.c), [spu2.c](../game/platform/ps2/spu2.c), [Makefile.native](../Makefile.native) |
 | EE storage, counters | [emotion_pool.c](../game/platform/ps2/emotion_pool.c), [emotion_pool.h](../game/include/ac3/emotion_pool.h) |
 | Warmup, deadlines, traces | [gs_mip_cells.c](../runtime/src/gs/gs_mip_cells.c), [gs_imgcache.c](../runtime/src/gs/gs_imgcache.c), [gs_trace.h](../runtime/src/gs/gs_trace.h), [emotion_trace.py](../tools/tests/harness/emotion_trace.py) |
-| Terrain and paired views | [far_mesh.c](../game/logic/ports/exe_a/far_mesh.c), [far_terrain.c](../game/logic/ports/exe_a/far_terrain.c), [terrain_pair.h](../game/logic/ports/exe_a/terrain_pair.h) |
+| Terrain and paired views | [far_mesh.c](../game/logic/ports/exe_a/far_mesh.c), [far_terrain.c](../game/logic/ports/exe_a/far_terrain.c), [terrain_rows.h](../game/logic/ports/exe_a/terrain_rows.h), [land_hide.h](../game/logic/ports/exe_a/land_hide.h) |
 | GS layout, clouds, material packets | [gs_core.c](../runtime/src/gs/gs_core.c), [gs_clouds.c](../runtime/src/gs/gs_clouds.c), [gs_vu1_far.c](../runtime/src/gs/gs_vu1_far.c) |
 | Host tests and A/B procedures | [ps2_runtime_regression.py](../tools/tests/ps2_runtime_regression.py), [RENDER_AB.md](../tools/tests/harness/RENDER_AB.md) |
 
@@ -174,8 +199,8 @@ wingmen, mission 42, replay wrap and save/reload.
 
 **Keep the queued flight swap. Test mip warmup and audio recovery.**
 [PR #12](https://github.com/PunishedSnake/ac3ext/pull/12) defaults to
-Hybrid, Emotion Pool 15, stages 8191 and [policy 255](EMOTION_POOL.md#renderer-policy).
-Saved overrides survive. The [231835 run](RENDERER_ROADMAP.md#flight-timing-and-logging)
+Hybrid, Emotion Pool 15, stages 8191 and [policy 255](https://github.com/PunishedSnake/ac3ext/blob/c2e13f0/docs/EMOTION_POOL.md#renderer-policy).
+Saved overrides survive. The [231835 run](https://github.com/PunishedSnake/ac3ext/blob/c2e13f0/docs/RENDERER_ROADMAP.md#flight-timing-and-logging)
 confirmed all 6,760 reserved swaps landed on the next field. Camera cuts
 and occasional omitted intermediate pictures can still cause two-field
 gaps. Preserve the existing simulation clock and display queue.
@@ -194,7 +219,7 @@ and picture quality for this build are still open.
 | `5d69540` | Independent audit fixes including SDK pins, visible build warnings and checked resource loads. |
 | `1eb02cf` | Pre-audit renderer and audio baseline for comparisons. |
 | `d23fb7c` | First default 255 flight. Warmup had 717 pending requests and zero background cells. Use it as the previous build for an A/B run. |
-| `a5df443` | Control for queued flight swaps. The 193033 combined run used 8191, Hybrid and pool 15. See the [steady windows](RENDERER_ROADMAP.md#flight-timing-and-logging). |
+| `a5df443` | Control for queued flight swaps. The 193033 combined run used 8191, Hybrid and pool 15. See the [steady windows](https://github.com/PunishedSnake/ac3ext/blob/c2e13f0/docs/RENDERER_ROADMAP.md#flight-timing-and-logging). |
 | `d2515b6` | Historical staging and mip comparison. No matching flight log for a speed comparison with `719c67e`. |
 | `719c67e` | Emotion Pool ownership, S eviction trial and T/U observations. The December 30 log has one boot. Captures identify the build. The log has no SHA. |
 | `ccc6de5` | Preserves layer requests when a timed LOD scan stops. Adds independent T through Z trials and comparison checks. |
@@ -206,7 +231,7 @@ passed the PS2 build job and four Windows/Linux self-test jobs. Host
 regressions, focused sanitizer checks, ELF checksums and load ranges passed.
 The 6,912-byte scratchpad section has 352 bytes free in regular builds and
 80 in scripted. Preserve the linker limit. See the [December 30 flight
-results](RENDERER_ROADMAP.md#flight-timing-and-logging) for the manual
+results](https://github.com/PunishedSnake/ac3ext/blob/c2e13f0/docs/RENDERER_ROADMAP.md#flight-timing-and-logging) for the manual
 tests. Scripted picture comparisons and retail timing remain open.
 
 | Historical test file from 63eb3bd | Purpose |
@@ -217,8 +242,8 @@ tests. Scripted picture comparisons and retail timing remain open.
 
 ### Historical findings from earlier builds
 
-Read the [flight measurements](RENDERER_ROADMAP.md#flight-measurements-after-719c67e)
-and [peak wait analysis](RENDERER_ROADMAP.md#evidence-for-the-first-trials).
+Read the [flight measurements](https://github.com/PunishedSnake/ac3ext/blob/c2e13f0/docs/RENDERER_ROADMAP.md#flight-measurements-after-719c67e)
+and [peak wait analysis](https://github.com/PunishedSnake/ac3ext/blob/c2e13f0/docs/RENDERER_ROADMAP.md#evidence-for-the-first-trials).
 The EE heap had 6,340,472 bytes free at its lowest sample and no failed
 allocations. The old level probe paused 5,303 times by field 10200, biasing
 its forecast. Check late requests again using the new counters.
@@ -234,72 +259,6 @@ The reported interference in Fragile Cargo is closed at the owner's
 request. O.S.L. use was possible. Leave mission and weapon behaviour
 unchanged. The earlier isolated black frame still needs a reproduction.
 
-## Next flight tests
-
-Use aircraft 26, shafts on, bloom and motion blur off on the same city
-and canyon routes. Use 8191 with `renderer_policy=255`. Include map
-entry and a restart. Repeat with `251` to isolate the new scheduling
-and ranking together. Neither run changes the audio fixes. Compare
-startup and steady flight separately. Compare the same camera and route.
-
-* Check `terrain mip memo` pending requests, budget deferrals and chain
-  pressure. In `mip work`, paced jobs are a subset of completed jobs.
-  A ready layer can miss the wait or stop at a palette boundary. Look
-  for zero overruns and gate crossings. Scripted builds skip timed jobs.
-* Match gap-2 writes against cuts and held pictures in complete flight
-  windows. At rest the queue's same count should equal next plus late.
-  Require zero late reservations. A pending swap can cross a report.
-* Inspect `audio recovery` per window, especially during loads, and check
-  the two XA starvation paths separately. A stale reply causes a skipped
-  refill. Check the subsequent audio by ear. Preserve zero drops.
-* Use the scripted build for tile and image verification. The manual
-  build counts promotions without a byte comparison.
-
-Keep logging for at least two reports in flight and allow two seconds after the last
-report for output. Check `heartbeat previous` for zero dropped lines,
-snapshot time and worst send time, then compare missed blanks, audio
-poll gaps, intermediate picture holds and visible cadence. The first
-report has no previous costs. Use the same input route where possible.
-A lower average alone cannot establish that the hitch disappeared.
-
-Use [the boot switches](EMOTION_POOL.md#renderer-experiments) in
-`AC3EXT.CFG`. Restart for each mask. Keep `emotion_pool=15`, `texcache=1`,
-`native_batch=31`, `layer_rules=15`, `render_batch=127`, `render_recovery=0`,
-`mipmaps=1`, `ground_detail=1`, `hires=1`, `edge_smoothing=1`, `frame_rate=1`,
-`smooth_sky=1` and `view_distance=1` fixed. Use the same camera, aircraft,
-route and input. Record the actual effects and packs with each log.
-
-| `renderer_stages` | Comparison | Evidence to collect |
-|---:|---|---|
-| 0 then 32 | Y alone. Set `bloom=1`, `light_shafts=1` and `motion_blur=0` on **both** sides, no pack. | Expect 21 → 24 total slots, 20 → 23 available with detail. Require positive post reuse on Y, zero busy conflicts and correct bloom, shafts and HUD. |
-| 0 then 7 | T/U/V together. Isolate with 1, 2 and 4 against 0. | Check near skips, first publication order, bounds hits/scans, late demand and distant shimmer. |
-| 7 then 15 | Add W. Compare 0 with 8 for W alone. | Look for edge hits and unchanged map seams, banks and water. |
-| 0 then 16 | X alone, diagnostic only. | Count candidates, budget stops and peak time. All geometry must still draw. |
-| 0 then 64 | Z alone with `clouds=1` on both sides. | Compare puff counts, qwords saved, replay activity, alpha and silhouettes. |
-
-For the separate bloom test use the [scripted Y comparison](../tools/tests/harness/RENDER_AB.md#stage-y-on-63eb3bd).
-Repeat manually through the late city turn (ID 8), then the canyon river
-in Ghosts of the Past (ID 6) in the same boot. Reverse the order, restart
-a mission, try a high-G reversal and repeat with Pages. Save logs, settings,
-field windows and paired captures. Compare the same pictures for waits
-and uploads. Check invalid handles, draw loss, late pairs and missed
-physical blanks before drawing conclusions about speed.
-
-`renderer_stages=0` disables the rendering trials and all six probes while leaving
-the selected pool and observations active. For full rollback also set
-`renderer_policy=0`, `emotion_pool=0` and `texcache=0` (Pages). Legacy `texcache=2`
-maps to Hybrid. The old Images implementation has been removed.
-
-### Work after validation
-
-The [stage ledger](RENDERER_ROADMAP.md#stage-ledger) tracks T through AJ. Check the queue first. Next compare paired bounds, early
-mip work, borrowed tiles and material deltas independently. Preserve the
-visibility probes even when they produce no candidates. AC still needs
-mixed-owner replay, AG needs safe stream splitting, AH needs independently
-validated alias lifetimes and AJ needs held-out routes. T still lacks partial chains, U lacks camera prediction, V and W
-have first trials only, X never culls and Z still draws at full resolution.
-Follow the [renderer contract](RENDER_CONTRACT.md) before changing any path.
-
 ## Terrain mip residency, 30 December 2026
 
 Historical baseline on `codex/adaptive-pages` after `42b9989` used Pages.
@@ -310,7 +269,7 @@ refusals. At field 33000 the log shows 6 levels lost to base pages and
 zero levels built. The log cannot say how many retries cost a fresh search.
 
 Both caches now gain three slots (96 KiB) in the smoothed 480-line mip
-layout without bloom or shafts. See [the layout and accounting](RENDER_CONTRACT.md#native-batch).
+layout without bloom or shafts. See [the layout and accounting](RENDER_CONTRACT.md#mip-lanes).
 The smaller stage trades extra rectangles on large transfers for residency.
 The EE shares 10,752 bytes of aligned scratch for refreshes and raw chains.
 Map changes cancel stale work, free packing temporaries before requesting

@@ -17,35 +17,18 @@ export AC3_PCSX2=/absolute/path/to/pcsx2
 python3 tools/tests/harness/render_ab.py baseline.elf candidate.elf results
 ```
 
-For [Emotion Pool](../../../docs/EMOTION_POOL.md) compare the same new
-scripted ELF on both sides. Use a fresh directory per run. Both sides
-must log the selected mask. A missing activity log, invalid handle or
-forced eviction fails validation. Run without `--pictures` for full checks.
+The renderer has no switches, so the reference is the last good build, not a
+setting. Builds from before 1 January 2027 still have the switches: the harness gives
+both sides the values that are built in now (`RETIRED` in `render_ab.py`), and a newer
+build ignores them. A setting that the player has can be compared with one build twice:
 
 ```sh
-python3 tools/tests/harness/render_ab.py candidate.elf candidate.elf owners --pool 0 1 --cache 1 1
-python3 tools/tests/harness/render_ab.py candidate.elf candidate.elf eviction --pool 1 3 --cache 1 1 --scene turn
-python3 tools/tests/harness/render_ab.py candidate.elf candidate.elf demand --pool 3 15 --cache 1 1 --scene dive --mips 1 1
+python3 tools/tests/harness/render_ab.py candidate.elf candidate.elf mips --set-base mipmaps=0 --set-candidate mipmaps=1
 ```
 
-Use `--stages BASE CANDIDATE` for the independent [renderer switches](../../../docs/EMOTION_POOL.md#renderer-experiments).
-W and X require allocator ownership on the corresponding side. Test each
-bit independently before combining them.
-
-```sh
-python3 tools/tests/harness/render_ab.py candidate.elf candidate.elf bounds --pool 15 15 --stages 0 4 --cache 1 1 --scene dive --mips 1 1
-python3 tools/tests/harness/render_ab.py candidate.elf candidate.elf bloom --pool 1 1 --stages 0 32 --cache 1 1 --scene turn --require-post-reuse
-```
-
-The second command forces 480 lines, 2× smoothing, detail, bloom and
-shafts. Expect 512×128 staging and 21 slots on the control, 256×64 and
-24 slots on Y. Require at least one successful reuse, zero busy conflicts
-and verified mip memo activity. A pass cannot prove sun visibility. Review
-a separate sun-facing route and the final post-processed framebuffer.
-
-Record low-water free bytes and peak service, ranking and observation
-times. Repeat with Pages and include a mission restart. For timing use
-the same scene and input without dump overhead, then verify on hardware.
+`--set key=value` goes to both sides. A run is rejected before its pictures are compared
+when its log does not confirm the mission, or shows a wrong mip memo, a busy post buffer,
+a bad pool handle, a lost draw or a bad compact texture.
 
 AC3_PCSX2 can also point to an extracted AppImage directory with AppRun.
 `--scene city` is for `--mission-id 8` and `--scene gorge` for `--mission-id 6`, fields 5700 to 6900 and 5700 to
@@ -63,46 +46,14 @@ A difference needs review and may reflect intended changes. A pass cannot
 establish frame pacing or catch everything in the final GS output. Measure
 frame times separately with the regular build on the same flight path.
 
-## Stage Y on 63eb3bd
+## Same primitives, other order
 
-Use the same scripted build twice. Set `ELF` to its path. Run from the
-repository root with the environment above and a fresh output directory.
+When a change of order is what you expect, prove it: `gs_cost.py --prims A B` takes two GS
+dumps of the same picture and compares what was drawn as a set, each primitive with all
+of its state. A difference of order leaves nothing over. Everything else is a finding, however
+few pixels it changes.
 
-```sh
-python3 tools/tests/harness/render_ab.py "$ELF" "$ELF" ab-city-y \
-  --scene city --mission-id 8 --fields 6100,6400,6600 \
-  --pool 15 15 --stages 0 32 --native 31 31 --layers 15 15 \
-  --cache 1 1 --sky 1 1 --recovery 0 0 --require-post-reuse
-```
-
-Check the logged layout after subtracting reservations. With no texture
-pack, motion blur off and ground detail on, expect 20 available slots on
-the control and 23 on Y. A positive reuse count confirms that the borrowed
-pages were exercised. An inactive comparison needs a different scene or
-field window. Do not waive a missing counter or an image difference.
-Repeat for ID 6 and Pages with new directories. For late pressure, visual
-checks and timing follow the [manual flight plan](../../../docs/HANDOFF.md#next-flight-tests).
-
-## Comparing renderer settings with one build
-
-Pass the same new scripted ELF twice. This works independently of the
-pre-migration reference, which predates the switches.
-
-```sh
-python3 tools/tests/harness/render_ab.py ac3native.elf ac3native.elf results4 --batch 0 127
-python3 tools/tests/harness/render_ab.py ac3native.elf ac3native.elf results-normal --batch 0 127 --distance normal
-```
-
-The pair uses Pages and disables the optional sky change. Enhanced scenes
-enable mipmaps, terrain variety, far and ground detail. The legacy
-`terrain_draw` key in the script no longer selects a game setting. Each
-side must log the requested mask and zero sky switch. A missing settings
-line or a nonzero sampled terrain mismatch fails the run. See
-[the rendering contract](../../../docs/RENDER_CONTRACT.md#testing) for current masks. To isolate
-material reuse with the rest enabled, use `--batch 95 127`.
-
-Both `native_batch` and `--native` accept values through 16777215.
-Pairs differing only in unused bits are rejected. Verify activity separately.
+## Scenes
 
 ### Canyon comparison
 
@@ -111,13 +62,12 @@ selects internal mission 6 (`research_mission=7`). Adjust the labels to the
 recorded route. Manual play and scripted startup have different field origins.
 
 ```sh
-python3 tools/tests/harness/render_ab.py base.elf candidate.elf canyon --scene start --mission-id 6 --fields 6800,7200,8396,8400,8404 --native 31 31 --mips 1 1 --cache 0 0 --recovery 0 0
+python3 tools/tests/harness/render_ab.py base.elf candidate.elf canyon --scene start --mission-id 6 --fields 6800,7200,8396,8400,8404
 python3 tools/tests/harness/render_routes.py --terrain AC3LOG.TXT > terrain.csv
 ```
 
-Record a route through the low bends as well as the opening. Use the same
-build on both sides to isolate old banks (`--native 31 287`) or sampling
-(`--mips 1 0`) separately. Changes are reported even when intended.
+Record a route through the low bends as well as the opening. Changes are reported even
+when intended.
 Each requested field needs full RAM, VRAM and at least one valid target.
 Compare successive images *within* a run for flicker. Equal builds can
 both flicker. Check the last camera and phase in each heartbeat. Columns
@@ -125,8 +75,7 @@ ending in `_total` are cumulative, and a blank means unavailable.
 
 ## Emotion Trace
 
-Use `renderer_stages=2175` for the T through Z reference plus AC. Read
-one log stream per run. Wait for the complete report before stopping.
+Test builds and logging builds record it. Read one log stream per run. Wait for the complete report before stopping.
 
 ```sh
 python3 tools/tests/harness/emotion_trace.py AC3LOG.TXT --chains 6
@@ -144,43 +93,11 @@ Observed counts include positive memo hits, builds, resident chains and
 refusals with repeats separated. Model counts assume a cold equal-size
 chain cache per picture, admit every request and compare LRU, LFU with
 LRU ties, farthest future use and unlimited capacity. These are demand
-bounds under that model. Exact Pages, Hybrid and S replay still needs
+bounds under that model. An exact replay still needs
 mixed block placement, pins, retirement, transfer costs and initial state.
 Do not use these estimates to change admission or evict live resources.
 
-### Pinned level comparison
-
-With `6a82df9`, enable trace and level measurement (the defaults suffice).
-From the repository root run
-
-```sh
-python3 tools/tests/harness/emotion_trace.py AC3LOG.TXT --audit --slots 3
-```
-
-An optional `trace levels` record before a v1 sample carries its frame
-and one hexadecimal digit per dictionary key. Bits 0 through 3 indicate
-the base and L1 through L3. Base is implicit in both comparisons. A
-shared layer uses the union of estimated levels in this picture. Unknown
-or paused observations default to F. Missing masks in earlier logs
-produce a full-chain report only. The decoder rejects a mismatched
-frame, count, malformed mask or an orphaned mask at EOF.
-
-`--slots 3` models three initially empty 32 KiB slots. Each has three
-available regions of each size, 32, 8 and 2 GS blocks. A key obtains
-all its required levels together or none. Each admitted region stays
-pinned to picture end. Only the split model can assign the three sizes
-independently. `--chains` is the separate equal-size cache budget.
-Compare payload bytes, refused unique keys and missed events. Unidentified
-early fog requests are counted separately. The model omits live base
-pages, transfer time, GS sample validation and prior residency. Treat
-savings as a candidate for testing, never as observed game performance.
-
-### Policy and offline profiles
-
-Use `--stages 8191 8191 --pool 15 15 --cache 1 1 --policy 0 1` on
-the same new scripted ELF to isolate queued swaps. Repeat with
-`--policy 1 255`. Manual paced runs establish cadence. A scripted run
-checks rendering and tile promotion against GS readback.
+### Offline profiles
 
 From this directory, train and evaluate on separate logs with the same
 mission, map revision and layer ordering. Choose a map identifier that

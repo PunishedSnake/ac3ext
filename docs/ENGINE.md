@@ -159,9 +159,8 @@ cache of what the game reads back. In front of it lies a texture cache of up to
 41 slots of 32 KB, which holds the parts of pages that are in use, in the GS's
 native 4- and 8-bit formats.
 
-[Hybrid](RENDER_CONTRACT.md#adaptive-pages) is the default and can
-admit stable 128×128 indexed quadrants under pressure. Both modes use
-the same terrain mip lanes.
+Under pressure the cache can keep [stable 128×128 quadrants](RENDER_CONTRACT.md#adaptive-pages)
+of pages instead of whole ones. The ground always uses whole pages.
 
 - **Fog.** The original made haze by copying another set of palettes for each
   of 16 depth bands, 40 copies a picture. The port only notes which set is meant
@@ -210,10 +209,9 @@ for two seconds or more (`display_room_between`, gs_display.c).
 
 ## Under the game: memory
 
-[Emotion Pool](EMOTION_POOL.md) optionally manages EE regions and deferred
-release on the main thread. The scheduler, offline simulator and memory
-borrowing described in the [renderer roadmap](RENDERER_ROADMAP.md#proposed-stages-aa-through-aj)
-are proposals.
+[Emotion Pool](EMOTION_POOL.md) hands out the EE memory that is needed for a while
+(mip levels, cliffs, disc records, a movie's buffers) and takes it back when the last
+reader is done.
 
 The game's 2 MB of data keep their PS1 addresses, because its data files,
 saves and tables are full of pointers. Three entries of the EE's TLB map them

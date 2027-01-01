@@ -33,7 +33,7 @@ paths in the environment (see `env.sh`). Nothing here contains game data.
   one at ~870 ft), `canyon` (`research_mission=7`, no
   STARTPOS.TXT: Ghosts of the Past through the river's bends, some 1,490
   ticks from field 6050, down to the water and up again).
-- `path_counters.py LOG [--native N]`: fails a run in which a promoted path
+- `path_counters.py LOG`: fails a run in which a promoted path
   never ran or an error counter moved. Run it on every log: a picture that
   matches because the new path never ran proves nothing.
 - `STARTPOS.TXT` in the game folder (test builds): `x y z` in world units
@@ -42,10 +42,10 @@ paths in the environment (see `env.sh`). Nothing here contains game data.
   ft), so a scripted route reaches any part of a map. Take it out after.
 - `user.cfg` supplies overrides (view distance off for `gold.sh`). Other settings may persist from the copied game configuration. `render_ab.py` sets the distance per scene.
 
-A control with normal distance, Pages and selected enhancements off (use
+A control with normal distance and selected enhancements off (use
 a fresh output path and check the remaining settings in `AC3EXT.CFG`):
 
-    ./gold.sh /tmp/gt OUT --set texcache=0 --set terrain_variety=0 \
+    ./gold.sh /tmp/gt OUT --set terrain_variety=0 \
         --set mipmaps=0 --set far_detail=0
 
 compared with a reference run of the same build config. Legacy mode keeps
@@ -53,41 +53,17 @@ the EE near its field budget, so a speed-up in code it shares (sound, the
 GTE) moves its frames by a field or so: record the reference again after
 such a change, from a build checked by other means.
 
-## Recovery comparisons
+## The harness's own tests
 
-Use the log from **Ghosts of the Past** in Mission Simulator to identify
-the internal number printed as `renderer mission id`. Set MSN to that
-number. The harness adds one for research_mission. An alternative mission
-is only a control. A scripted load still needs the matching route and
-a check of the camera at the radio cue. Ensure the private game folder
-has no stale STARTPOS.TXT when comparing the normal start.
-
-    python3 tools/tests/harness/render_ab.py "$ELF" "$ELF" /tmp/ac3-bank \
-        --scene start --mission-id "$MSN" --native 30 30 --mips 0 0 --recovery 0 1
-
-Use fresh output directories for each experiment. The additional scenes
-start, river and mesa sample fields 6800, 6700 and 6500 respectively.
-The four original scenes remain the default. The new mission and recovery
-options require both builds to print the new log lines. Use the same
-scripted ELF for the two settings. Leave the options out for older ELFs.
-The comparison fails on any changed target, including an intended visual
-change. Inspect the affected coordinates. A match with a zero activity
-counter does not exercise the proposed path.
+The scenes start, river and mesa sample fields 6800, 6700 and 6500. For **Ghosts of the Past**
+take the number printed as `renderer mission id` as `--mission-id`; the harness adds one for
+`research_mission`. See that the private game folder has no stale STARTPOS.TXT. Inspect the
+coordinates of every difference. A match with a zero activity counter does not exercise
+the path in question.
 
     python3 -m unittest discover -s tools/tests/harness
     python3 tools/tests/harness/render_routes.py AC3LOG.TXT > routes.csv
 
-Use `--cache 0 1 --mips 0 0` for Pages versus Images without mip levels.
-Use `--cache 1 1 --native 30 30 --mips 0 0 --recovery 0 4` for the Images budget
-and resident hints. With native masks 31 the budget is already on. Test
-`--cache 1 1 --native 31 31 --mips 1 1 --recovery 0 4` for resident hints
-on the same flight. Select an enhanced scene. The legacy control always
-uses Pages without levels. The log must confirm the cache on each side.
-
-For palette traffic, record upload counts on the same route. Recovery bit 64
-has no consumer at 2517e5f. For the fog palette reuse comparison use
-`--native 31 262175` (31 plus 262144 on the candidate) with the same scripted ELF.
-Verify that the route used fog palettes before interpreting differences.
 A missing counter is unknown, even when no error was reported.
 
 For Ghosts of the Past, capture the bends as well as `--scene start`.
