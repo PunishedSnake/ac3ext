@@ -136,6 +136,19 @@ extern u32 g_map_generation, g_grid_revision;
 void far_grid_changed(u32 x, u32 z);
 void display_retire_geometry(void);
 void display_begin_world(u32 ot, u32 buf);
+void display_begin_ground(u32 arena);
+int display_near_again(u32 ot_entry, const FarVuFrame *frame, const float (*o)[3], u32 n);
+/* The camera of the tick whose picture between is being drawn (smooth.c) */
+typedef struct { int known; s32 pos[3]; s16 ang[3], rot[9]; } TickView;
+extern TickView g_tick_view;
+/* One ground for both pictures of a tick (far_terrain.c). GROUND_TWO: the lists
+ * being made serve this picture and the tick's own; GROUND_AGAIN: they are there. */
+enum { GROUND_ALONE, GROUND_TWO, GROUND_AGAIN };
+extern int g_ground;
+int ground_pair(s32 near_cut, bool can);
+/* (GROUND_TWO) the other camera's outline of the near tiles, and where its grid begins (terrain_draw) */
+typedef struct { u32 outline; s32 origin_x, origin_z; } OtherEye;
+extern OtherEye g_other_eye;
 void terrain_begin_picture(u32 ot, u32 buf);
 
 /* Scenery has 16-bit vertex depths but only 4094 world buckets. Retain

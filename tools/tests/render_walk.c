@@ -252,10 +252,38 @@ static void check_intervals(void)
     }
 }
 
+/* display_near_again: the last list, in its order, at the other camera's places */
+static void list_again(void)
+{
+    const uint32_t a = 0x10000 + 4 * 4093, b = 0x20000 + 4 * 4093;
+    static FarVuTile t[300];
+    static uint16_t slots[300];
+    static float o[300][3];
+    FarVuFrame f = {0}, g = {0};
+    for (int i = 0; i < 300; ++i) {
+        t[i].nv = (uint16_t)(1 + i); t[i].o[2] = (float)i; slots[i] = (uint16_t)((i * 37) % 11 * 300);
+        o[i][0] = (float)(3 * i); o[i][1] = (float)(-i); o[i][2] = (float)(1000 + i);
+    }
+    display_near_vu(a, &f, t, slots, 300);
+    const NearList *first = s_near_last;
+    assert(!display_near_again(a, &g, (const float (*)[3])o, 300));                 /* (the same table: it is being drawn from) */
+    assert(!display_near_again(b, &g, (const float (*)[3])o, 299));
+    assert(display_near_again(b, &g, (const float (*)[3])o, 300));
+    const NearList *again = &s_nears[first == s_nears];
+    assert(again->frame == &g && again->n == 300 && again->base == 0x20000 && !again->next && again->lists == 3);
+    for (int i = 0; i < 300; ++i) {
+        const int k = first->tiles[i].nv - 1;
+        assert(again->tiles[i].nv == k + 1 && again->slot[i] == first->slot[i] && !memcmp(again->tiles[i].o, o[k], sizeof o[k]) && first->tiles[i].o[2] == (float)k);
+    }
+    memset(s_nears, 0, sizeof s_nears); s_near_last = NULL;
+    for (int k = 0; k < 2; ++k) s_np[k].lists = s_np[k].ground = s_np[k].count = 0;
+}
+
 int main(void)
 {
     table_limits();
     tick_links();
+    list_again();
     const uint32_t a = 0x10000, b = 0x20000, top = 4093 * 4;
     FarVuFrame f = {0};
     FarVuTile t[5] = {0};

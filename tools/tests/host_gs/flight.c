@@ -115,7 +115,7 @@ extern int host_chain_kind(const void *at);
 extern void (*g_on_moment)(int);
 static void moment(int what)
 {
-    if (!s_noting) return;
+    if (!s_noting || what == 'C' || what == 'D') return;    /* (the ground's arenas: what the EE waits for there, it waited for before) */
     CALLGRIND_DUMP_STATS;
     const u32 head[4] = { (u32)what, 0, 0, 0 };
     if (s_chain_to) fwrite(head, 4, 4, s_chain_to);
@@ -181,8 +181,8 @@ static u32 s_nlent, s_lent_room, s_moments;
 static uint64_t s_lent_bad;
 static void dcache_moment(int what)
 {
-    if (what != 'A' && what != 'B') return;
-    const int arena = what == 'B' ? 2 : 1;
+    if (what < 'A' || what > 'D') return;
+    const int arena = 1 << (what - 'A');
     u32 keep = 0;
     ++s_moments;
     for (u32 i = 0; i < s_nlent; ++i) {
@@ -260,6 +260,11 @@ int main(int argc, char **argv)
     /* What a mission's load makes of its map (mission_init), and the dump does not hold:
      * without the levels' plan every far page asks for levels of its own, and most get none. */
     { extern void terrain_prepare_levels(void), terrain_prepare_grid(void); terrain_prepare_grid(); terrain_prepare_levels(); }
+    { /* each picture's ground its own, no set of materials kept: what both are checked against */
+        extern int g_ground_pair_off __attribute__((weak)), g_vuf_heads_off __attribute__((weak));
+        if (getenv("GROUND_ALONE") && &g_ground_pair_off) g_ground_pair_off = 1;
+        if (getenv("NO_HEADS") && &g_vuf_heads_off) g_vuf_heads_off = 1;
+    }
     const char *const packets = getenv("PACKETS");
     if (packets) g_on_chain = on_chain;
     const int passes = getenv("PASSES") != NULL;

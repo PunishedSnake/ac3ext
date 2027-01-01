@@ -17,6 +17,7 @@
 /* The map's materials in tables of FAR_VU_MATS: each tile model that has no
  * more of them names those of one table (far_terrain.c, plan_tables) */
 typedef struct { uint32_t key[FAR_VU_MATS]; uint8_t op[FAR_VU_MATS]; } FarVuTable;
+#define GROUND_ARENA 4u                /* FarVuFrame.arena_bit of the ground's first arena; the second's is twice that */
 
 /* Called before model quads acquire indices. Both keys and operations
  * must agree. Each table contains distinct pairs, so a resolved slot
@@ -48,7 +49,7 @@ typedef struct {
     uint32_t nmat;
     uint32_t fog;                  /* 1: GS fog (XYZF2, F = clamp((K0 + K1 * vz) / 16, 0, 255), colours left as they are) */
     uint32_t fogcol;               /* its colour (FOGCOL: r | g << 8 | b << 16) */
-    uint32_t arena_bit;            /* EE source arena, bit 0 or bit 1 */
+    uint32_t arena_bit;            /* EE source arena (GROUND_ARENA << 0 or 1) */
     const FarVuTable *tables;      /* the map's, by FarVuTile.table - 1 */
 } FarVuFrame;
 

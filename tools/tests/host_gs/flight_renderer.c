@@ -5,8 +5,11 @@ extern int g_far_mmi_tags __attribute__((weak));
 #include "runtime/src/gs_backend.c"
 #undef display_present
 #undef gsb_acquire_picture
+#ifndef GROUND_ARENA
+#define GROUND_ARENA 4u                         /* (an older tree: nothing asks for it) */
+#endif
 void (*g_on_moment)(int);                   /* 'A', 'B': the lists of a picture begin, in the first arena or the second, 'P': it is time to show one (chain_cost.py) */
-void gsb_acquire_picture(uint32_t bit) { if (g_on_moment) g_on_moment(bit == 1 ? 'A' : 'B'); acquire_picture_waiting(bit); }
+void gsb_acquire_picture(uint32_t bit) { if (g_on_moment) g_on_moment(bit == 1 ? 'A' : bit == 2 ? 'B' : bit == GROUND_ARENA ? 'C' : 'D'); acquire_picture_waiting(bit); }
 
 int host_gs_start(void)
 {

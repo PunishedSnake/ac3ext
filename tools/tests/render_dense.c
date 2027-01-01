@@ -23,12 +23,14 @@ uint32_t gr_pos(void) { return 0; }
 int display_link_records(uint32_t node, uint32_t run) { assert((node & 0xFFFFFF) == 0x4000 + 16376); return 1; }
 u32 apply_rot_matrix_lv(u32 v, u32 out) { v3_long_put(out, in_view(v3_long_at(v))); return out; }
 #define near_vu_begin tiles_begin
-#define near_vu_tile tiles_tile
+#define near_vu_tile_two tiles_tile
+#define near_vu_again tiles_again
 #define near_vu_end tiles_end
 #define terrain_bound tiles_bound
 #include "logic/ports/exe_c/terrain_tiles.c"
 #undef near_vu_begin
-#undef near_vu_tile
+#undef near_vu_tile_two
+#undef near_vu_again
 #undef near_vu_end
 #undef terrain_bound
 struct ac3_state g_ac3;
@@ -48,17 +50,23 @@ u32 read_geom_screen(void) { return 256; }
 int g_widescreen, g_terrain_fade; s32 g_terrain_near_cut = 28673;
 void display_retire_geometry(void) { ++retired; }
 void display_begin_world(u32 ot, u32 buf) { assert(buf < 2 && ot == 0x1000 + buf * 0x4000); }
+void display_begin_ground(u32 arena) { assert(arena < 2); }
+TickView g_tick_view;
 void display_far_written(void) { ++dirty; }
 void display_far_range(const void *p, u32 bytes) { assert(p && bytes); ++dirty; }
 u32 mem_slow_read(u32 a, u32 n) { abort(); }
 void mem_slow_write(u32 a, u32 v, u32 n) { abort(); }
 
 /* terrain_draw: which cells of the outline's rows become tiles, and where */
-static struct { u32 index, addr; s32 x, y, z; int clip, cell; } tile_seen[16];
+static struct { u32 index, addr; s32 x, y, z; int clip, cell; V3 other; } tile_seen[512];
 static int tiles_seen, tiles_live = 1, tiles_ended, cell_seen;
 int tiles_begin(void) { return tiles_live; }
-int tiles_tile(u32 index, u32 addr, s32 x, s32 y, s32 z, int clip)
+void tiles_again(void) { abort(); }
+int tiles_tile(u32 index, u32 addr, V3 at, const V3 *other, int clip)
 {
+    const s32 x = at.x, y = at.y, z = at.z;
+    assert(tiles_seen < 512 && !other == (g_ground != GROUND_TWO));
+    if (other) tile_seen[tiles_seen].other = *other;
     tile_seen[tiles_seen].index = index; tile_seen[tiles_seen].addr = addr; tile_seen[tiles_seen].cell = cell_seen;
     tile_seen[tiles_seen].x = x; tile_seen[tiles_seen].y = y; tile_seen[tiles_seen].z = z; tile_seen[tiles_seen++].clip = clip;
     return index != 9;
@@ -108,6 +116,71 @@ static void sparse_rows(void)
     tiles_live = 0; tiles_seen = 0;
     terrain_draw(map, outline, 0x80004000u, 0x80005000u);
     assert(!tiles_seen && tiles_ended == 4);
+}
+
+/* One ground for two cameras: of random outlines and cameras, each tile that
+ * either would have drawn alone is there once, where both had it, and goes to
+ * the program that cuts if it did for either */
+static void two_cameras(void)
+{
+    static struct { u32 index; s32 x, y, z; int clip, cell, used; } alone[2][512];
+    const u32 grid = 0x80040000u, map = 0x80031000u, models = 0x80032000u, world = 0x80020000u;
+    const u32 outline[2] = { 0x80030000u, 0x80033000u };
+    u32 rnd = 99, both = 0, one = 0, spare = 0;
+    #define RND(n) ((rnd = rnd * 1664525u + 1013904223u, rnd >> 9) % (n))
+    mem_w32(G_WORLD, world); mem_w32(world + 100, 0); mem_w32(map + 4, grid); mem_w32(map + 8, models);
+    for (u32 i = 0; i < 64 * 1024; ++i) mem_w16(grid + 2 * i, RND(8) ? 1 + RND(511) : 0);
+    tiles_live = 1;
+    for (int run = 0; run < 400; ++run) {
+        s16 rot[2][9]; s32 from[2][2];
+        int n[2];
+        const u32 gx = RND(260), gz = RND(260);
+        for (int e = 0; e < 2; ++e) {
+            const float a = (float)RND(200) / 100.0f + 6.28f * (float)(run % 7) / 7.0f, b = (float)RND(100) / 200.0f;
+            const float m[9] = { cosf(a), 0, -sinf(a), sinf(a) * sinf(b), cosf(b), cosf(a) * sinf(b), sinf(a) * cosf(b), -sinf(b), cosf(a) * cosf(b) };
+            for (int i = 0; i < 9; ++i) rot[e][i] = (s16)(m[i] * 4096.0f);
+            const u32 o = outline[e];
+            mem_w32(o + O_HEIGHT, 700 + 40 * (u32)e); mem_w32(o + O_COLUMNS, 8 + RND(8)); mem_w32(o + O_ROWS, 8 + RND(8));
+            mem_w32(o + O_X, RND(4)); mem_w32(o + O_Z, RND(4));
+            mem_w32(o + O_GRID_X, gx + RND(3)); mem_w32(o + O_GRID_Z, gz - RND(3));
+            mem_w32(o + O_PART_X, RND(2048)); mem_w32(o + O_PART_Z, RND(2048));
+            for (u32 i = 0; i < 16; ++i) mem_w32(o + O_MASKS + 4 * i, RND(65536) | RND(65536));
+            from[e][0] = -31744 - (s32)RND(9000); from[e][1] = -31744 - (s32)RND(9000);
+            mem_w32(K_TILE_ORIGIN_X, (u32)from[e][0]); mem_w32(K_TILE_ORIGIN_Z, (u32)from[e][1]);
+            memcpy(geom.rot, rot[e], sizeof rot[e]);
+            tiles_seen = 0; g_ground = GROUND_ALONE;
+            terrain_draw(map, o, 0x80004000u, 0x80005000u);
+            n[e] = tiles_seen;
+            for (int i = 0; i < n[e]; ++i) {
+                alone[e][i].index = tile_seen[i].index; alone[e][i].x = tile_seen[i].x; alone[e][i].y = tile_seen[i].y; alone[e][i].z = tile_seen[i].z;
+                alone[e][i].clip = tile_seen[i].clip; alone[e][i].cell = tile_seen[i].cell; alone[e][i].used = 0;
+            }
+        }
+        memcpy(geom.rot, rot[0], sizeof rot[0]); memcpy(g_tick_view.rot, rot[1], sizeof rot[1]);
+        mem_w32(K_TILE_ORIGIN_X, (u32)from[0][0]); mem_w32(K_TILE_ORIGIN_Z, (u32)from[0][1]);
+        g_other_eye = (OtherEye){ outline[1], from[1][0], from[1][1] };
+        tiles_seen = 0; g_ground = GROUND_TWO;
+        terrain_draw(map, outline[0], 0x80004000u, 0x80005000u);
+        assert(!memcmp(geom.rot, rot[0], sizeof rot[0]));
+        for (int i = 0; i < tiles_seen; ++i) {
+            int clip = 0, hit = 0;
+            for (int e = 0; e < 2; ++e)
+                for (int k = 0; k < n[e]; ++k) {
+                    const V3 at = e ? tile_seen[i].other : v3(tile_seen[i].x, tile_seen[i].y, tile_seen[i].z);
+                    if (alone[e][k].used || alone[e][k].cell != tile_seen[i].cell || alone[e][k].x != at.x || alone[e][k].y != at.y || alone[e][k].z != at.z) continue;
+                    assert(alone[e][k].index == tile_seen[i].index);
+                    alone[e][k].used = 1; clip |= alone[e][k].clip; hit |= 1 << e;
+                    break;
+                }
+            assert(!clip || tile_seen[i].clip);
+            if (hit == 3) ++both; else if (hit) ++one; else ++spare;          /* (outlined for one, in reach of the other) */
+        }
+        for (int e = 0; e < 2; ++e) for (int k = 0; k < n[e]; ++k) assert(alone[e][k].used);
+    }
+    g_ground = GROUND_ALONE;
+    printf("one ground for two cameras: %u tiles of both, %u of one, each where it was alone (%u spare)\n", both, one, spare);
+    assert(both > 3000 && one > 3000 && spare < one);
+    #undef RND
 }
 
 static void packed_refs(void)
@@ -182,7 +255,8 @@ static void bands(void)
     assert(band_entry(3599) == 3599 && band_entry(3300) == 3399);
     s_near_limit = 4093;
     s_nlive = 1;
-    s_nframe[0].r[2][2] = 1;
+    s_nbuf = 0; s_nfr = &s_nframe[0];
+    s_nfr->r[2][2] = 1;
     s_model[0] = (FtModel){ .addr = 1, .nv = 3, .nq = 64, .reach = 512 };
     for (int i = 0; i < 64; ++i) {
         s_qc[i][2] = 8 * i;
@@ -785,21 +859,22 @@ static void land_hides(void)
             const float right[3] = { cy, 0, -sy }, down[3] = { sy * sp, cp, cy * sp }, ahead[3] = { sy * cp, -sp, cy * cp };
             float r[3][3];
             for (int i = 0; i < 3; ++i) { r[0][i] = cr * right[i] + sr * down[i]; r[1][i] = cr * down[i] - sr * right[i]; r[2][i] = ahead[i]; }
-            hide_begin(grid, r, cam[0], cam[1], cam[2], 0, 0.62f, 0.47f, highest);
-            if (!s_hide.on) continue;
+            Hide *const h = &s_hides[view & 1];
+            hide_begin(h, grid, r, cam[0], cam[1], cam[2], 0, 0.62f, 0.47f, highest);
+            if (!h->on) continue;
             const float eye[3] = { (float)cam[0], (float)cam[1], (float)cam[2] };
             for (s32 tz = -40; tz < 40; ++tz) for (s32 tx = -40; tx < 40; ++tx) {
                 const u32 model = grid[256 * (tz + 128) + tx + 128];
                 const float mx = ((float)tx + 0.5f) * FT_TILE, mz = ((float)tz + 0.5f) * FT_TILE;
-                const float w = (mx - eye[0]) * s_hide.fx + (mz - eye[2]) * s_hide.fz;
+                const float w = (mx - eye[0]) * h->fx + (mz - eye[2]) * h->fz;
                 if (!model || w < FT_TILE) continue;
                 ++asked;
-                if (!hidden(mx - eye[0], mz - eye[2], top[model], 1449.0f)) continue;
+                if (!hidden(h, mx - eye[0], mz - eye[2], top[model], 1449.0f)) continue;
                 ++hid;
                 for (int i = 0; i < 25; ++i) {
                     const float to[3] = { mx + (float)(i % 5 - 2) * 512.0f, top[model], mz + (float)(i / 5 - 2) * 512.0f };
-                    const float tw = (to[0] - eye[0]) * s_hide.fx + (to[2] - eye[2]) * s_hide.fz, tv = (to[2] - eye[2]) * s_hide.fx - (to[0] - eye[0]) * s_hide.fz;
-                    if (fabsf(tv) > s_hide.side * tw) continue;    /* (beside the picture) */
+                    const float tw = (to[0] - eye[0]) * h->fx + (to[2] - eye[2]) * h->fz, tv = (to[2] - eye[2]) * h->fx - (to[0] - eye[0]) * h->fz;
+                    if (fabsf(tv) > h->side * tw) continue;    /* (beside the picture) */
                     assert(under_ground(grid, eye, to));
                 }
             }
@@ -845,12 +920,12 @@ int main(void)
     land_hides();
     s_nvc_pins[0][7] = 0x80000001u;
     s_nvc_pins[1][7] = 0x80000000u;
-    terrain_begin_picture(0x1000,0);
-    assert(!cache_pinned(224) && cache_pinned(255));
-    terrain_begin_picture(0x1000,0);
-    assert(cache_pinned(255));
-    terrain_begin_picture(0x5000,1);
-    assert(!cache_pinned(255));
+    terrain_begin_picture(0x5000,1);                     /* (a picture alone gives nothing back: new lists do) */
+    assert(cache_pinned(224) && cache_pinned(255));
+    s_nbuf = 1; ground_arena_next();
+    assert(!s_nbuf && !cache_pinned(224) && cache_pinned(255));
+    ground_arena_next();
+    assert(s_nbuf == 1 && !cache_pinned(255));
     terrain_begin_picture(0x1000,0);
     assert(AC3_CTZ32(0)==32 && AC3_CLZ32(0)==32 && AC3_CTO32(~0u)==32);
     for (unsigned i=0; i<64; ++i) {
@@ -925,6 +1000,7 @@ int main(void)
     models_sync(1,2,3);
     assert(!s_model[1].addr && retired == 1);
     sparse_rows();
+    two_cameras();
     mem_w32(0x70004,0x70100);
     mem_w32(0x70100,2);
     mem_w32(0x70104,3000u | (4000u<<16));

@@ -364,8 +364,9 @@ static u16 s_nslot[2][NT_MAX];
 u32 g_near_quad_peak, g_detail_quad_peak, g_quad_peak, g_quad_spills;
 static u32 s_nquad[2][NQ_MAX][FAR_VU_QUAD_WORDS] __attribute__((aligned(16)));   /* the tiles' quads, grouped by palette band (each group from a group of four: 16 bytes) */
 static u32 s_near_written[2]; /* high water since each arena's preceding far pass */
-static FarVuFrame s_nframe[2];
-static u32 s_nn, s_nq, s_nbuf, s_nlive;
+static float s_nother[NT_MAX][3];        /* GROUND_TWO: each one's origin for the tick's own picture */
+static FarVuFrame s_nframe[2], *s_nfr = s_nframe;     /* (a picture's: by its buffer, not by the lists' arena) */
+static u32 s_nn, s_nq, s_nbuf, s_nlive;  /* s_nbuf: the arena */
 /* The second terrain view (world flag 8: the other half of the map drawn
  * 3072 lower, Ghosts of the Past's walls mirrored in the river) goes the
  * same way: the same rotation, projection, palettes and fade, its tiles
@@ -427,9 +428,14 @@ static u32 s_nvc_pins[2][NVC / 32];
 void terrain_begin_picture(u32 ot, u32 buf)
 {
     display_begin_world(ot, buf);
-    memset(s_nvc_pins[buf], 0, sizeof s_nvc_pins[buf]);
+}
+/* New lists: in the ground's other arena, once nothing reads it any more */
+static void ground_arena_next(void)
+{
+    s_nbuf ^= 1u;
+    display_begin_ground(s_nbuf);
+    memset(s_nvc_pins[s_nbuf], 0, sizeof s_nvc_pins[s_nbuf]);
     s_nq = 0;
-    s_nbuf = buf;
 }
 
 static inline int cache_pinned(u32 cell)
@@ -503,6 +509,65 @@ static void index_bands(void)
     }
 }
 
+/* ---- one ground for both pictures of a tick ----
+ * FRAME RATE 60 draws two pictures a tick from two cameras that are both known
+ * when the first is begun. 97 to 99 % of the ground's tiles are in both. So
+ * the first picks the tiles that either sees and works out their origins for
+ * both, and the tick's own takes the lists as they are. What the lists decide
+ * by depth is decided so that it holds for both (what is cut, what fades),
+ * but for one thing: the fog's palette band is the first picture's, half a
+ * tick old in the other, as it is a whole one without FRAME RATE 60.
+ *
+ * The lists are for one camera only if anything they come from is not as it
+ * was: everything goes into a key. */
+int g_ground;
+u32 g_ground_two, g_ground_again, g_ground_missed;       /* (cumulative: lists for two, taken again, made again) */
+int g_ground_pair_off;                                   /* tests: every picture its own */
+typedef struct {
+    u32 world, tick, map, grid, revision, models, settings, generation;
+    s32 near_cut, h, squeeze, lift, haze;
+    s32 pos[3]; s16 rot[9], bands[17];
+} GroundKey;
+static struct { GroundKey key; int near, far; u32 near_n, far_n; float gap; } s_pair;
+static void ground_key(GroundKey *k, const s32 pos[3], const s16 rot[9], s32 near_cut)
+{
+    const u32 world = mem_r32(G_WORLD), buckets = mem_r32(world + 648);
+    memset(k, 0, sizeof *k);
+    k->world = world; k->tick = mem_r32(world + 12); k->map = g_map_generation;
+    k->grid = mem_r32(world + 584); k->revision = g_grid_revision; k->models = mem_r32(world + 588);
+    k->settings = (u32)g_setting[SET_FAR_DETAIL] | (u32)g_terrain_fade << 8 | (u32)tv_level() << 16; k->generation = s_nvc_gen;
+    k->near_cut = near_cut; k->h = (s32)read_geom_screen(); k->squeeze = g_view_squeeze;
+    k->lift = mem_r32s(world + 100); k->haze = g_haze_shift;
+    memcpy(k->pos, pos, sizeof k->pos); memcpy(k->rot, rot, sizeof k->rot);
+    for (u32 i = 0; buckets && i < 17; ++i) k->bands[i] = mem_r16s(buckets + 2 * i);
+}
+/* What the ground of this picture is (g_ground). can: the far tiles are asked
+ * for, and the map has nothing that forbids it. */
+int ground_pair(s32 near_cut, bool can)
+{
+    if (!can || g_ground_pair_off) { s_pair.near = s_pair.far = 0; return GROUND_ALONE; }
+    if (g_smooth_now) {
+        s_pair.near = s_pair.far = 0;
+        if (!g_tick_view.known) return GROUND_ALONE;
+        ground_key(&s_pair.key, g_tick_view.pos, g_tick_view.rot, near_cut);
+        return GROUND_TWO;
+    }
+    if (!s_pair.near || !s_pair.far) return GROUND_ALONE;
+    s_pair.near = s_pair.far = 0;
+    const u32 world = mem_r32(G_WORLD), view = mem_r32(world + 40);
+    s32 pos[3]; s16 rot[9];
+    for (u32 k = 0; k < 3; ++k) pos[k] = mem_r32s(view + 4 + 4 * k);
+    for (u32 k = 0; k < 9; ++k) rot[k] = mem_r16s(world + 76 + 2 * k);
+    GroundKey now;
+    ground_key(&now, pos, rot, near_cut);
+    if (!memcmp(&now, &s_pair.key, sizeof now)) { ++g_ground_again; return GROUND_AGAIN; }
+    ++g_ground_missed;
+    return GROUND_ALONE;
+}
+
+/* the ground's numbers for this picture (not its lists') */
+static void near_frame(void);
+
 /* the ground's start (terrain_draw): 0 if there is no map */
 int near_vu_begin(void)
 {
@@ -516,9 +581,18 @@ int near_vu_begin(void)
     const u32 grid = mem_r32(map + 4), models = mem_r32(map + 8);
     if (!grid || !models) return 0;
     models_sync(grid, models, mem_r32(world + 600));
-    s_nbuf = mem_r32(mem_r32(G_SCENE) + 4) & 1u;
-    FarVuFrame *fr = &s_nframe[s_nbuf];
-    fr->arena_bit = 1u << s_nbuf;
+    ground_arena_next();
+    near_frame();
+    s_nlive = 1;
+    s_nview_ot = mem_r32(world + 16); s_nview_tick = mem_r32(world + 12);
+    return 1;
+}
+
+static void near_frame(void)
+{
+    const u32 world = mem_r32(G_WORLD);
+    FarVuFrame *fr = s_nfr = &s_nframe[mem_r32(mem_r32(G_SCENE) + 4) & 1u];
+    fr->arena_bit = GROUND_ARENA << s_nbuf;
     for (u32 i = 0; i < 3; ++i)
         for (u32 j = 0; j < 3; ++j) fr->r[i][j] = (float)mem_r16s(world + 76 + 2 * (3 * i + j)) / 4096.0f;
     float h = (float)(s32)read_geom_screen();
@@ -549,9 +623,6 @@ int near_vu_begin(void)
             if (b[i] > 0 && b[i] < 4096 && (!s_nbands || b[i] != s_band_slot[s_nbands - 1])) s_band_slot[s_nbands++] = b[i];
     }
     index_bands();
-    s_nlive = 1;
-    s_nview_ot = mem_r32(world + 16); s_nview_tick = mem_r32(world + 12);
-    return 1;
 }
 
 static void vary_quad(const FtModel *m, u32 *dst)
@@ -580,17 +651,28 @@ static inline u32 band_entry(s32 s)
 
 /* A tile all in one band: its quads read by the DMA where they lie, in the
  * model or in the variety cache */
+static const V3 *s_other;                /* (GROUND_TWO: where the tile is for the tick's own picture) */
+static inline void other_origin(u32 i)
+{
+    if (!s_other) return;
+    s_nother[i][0] = (float)s_other->x; s_nother[i][1] = (float)s_other->y; s_nother[i][2] = (float)s_other->z;
+}
+static inline u8 near_fade(s32 oz, int clip)
+{
+    const float z = (float)(s_other ? AC3_MAX(oz, s_other->z) : oz);
+    return !clip && z + FT_TILE_REACH > s_nfr->fade_from ? far_vu_fade(z, s_nfr->farthest) : 0;
+}
 static void near_tile_whole(const FtModel *m, const u32 (*quads)[FAR_VU_QUAD_WORDS], s32 ox, s32 oy, s32 oz, u32 slot, u32 mask, int clip)
 {
-    const FarVuFrame *fr = &s_nframe[s_nbuf];
     FarVuTile *t = &s_ntile[s_nbuf][s_nn];
+    other_origin(s_nn);
     t->local_mats = m->mat_over;
     t->table = m->table; t->clip = (u8)clip;
     t->material_mask = (u16)mask;
     g_near_local_tiles += m->mat_over;
     s_nslot[s_nbuf][s_nn++] = (u16)slot;
     t->o[0] = (float)ox; t->o[1] = (float)oy; t->o[2] = (float)oz;
-    t->fade = !clip && (float)oz + FT_TILE_REACH > fr->fade_from ? far_vu_fade((float)oz, fr->farthest) : 0;
+    t->fade = near_fade(oz, clip);
     t->packed = 0;
     t->verts = &s_vpool[m->v0].x; t->nv = m->nv; t->radius = (u16)m->radius256 << 8;
     t->quads = (const uint32_t *)quads[0]; t->nq = m->nq;
@@ -600,13 +682,12 @@ static void near_tile_whole(const FtModel *m, const u32 (*quads)[FAR_VU_QUAD_WOR
  * (gs_core.c, Z_MEET) and some farther: its quads are cut there, by the
  * program that cuts. That one does not fade, so a tile in the fog's last
  * stretch stays with the plain one. */
-static inline int across_meet(const FtModel *m, float oz)
+static inline int across_meet(const FtModel *m, float oz, const float r[3])
 {
     enum { MEET = 2048 };
     if (AC3_ABS(oz - MEET) >= 2 * FT_TILE_REACH) return 0;
-    const FarVuFrame *fr = &s_nframe[s_nbuf];
-    const float *r = fr->r[2], half = 1024.0f * (fabsf(r[0]) + fabsf(r[2])) + fabsf(r[1]) * m->reach;
-    return oz - half < MEET && oz + half > MEET && oz + FT_TILE_REACH <= fr->fade_from;
+    const float half = 1024.0f * (fabsf(r[0]) + fabsf(r[2])) + fabsf(r[1]) * m->reach;
+    return oz - half < MEET && oz + half > MEET && oz + FT_TILE_REACH <= s_nfr->fade_from;
 }
 
 /* A tile (its model's grid index and address, its origin in view space):
@@ -621,13 +702,16 @@ int near_vu_tile(u32 index, u32 addr, s32 ox, s32 oy, s32 oz, int clip)
         ++g_near_retry;
         return 0;
     }
-    if (!clip) clip = across_meet(m, (float)oz);
+    if (!clip) clip = across_meet(m, (float)oz, s_nfr->r[2]);
+    if (!clip && s_other) {
+        const float r[3] = { (float)g_tick_view.rot[6] / 4096.0f, (float)g_tick_view.rot[7] / 4096.0f, (float)g_tick_view.rot[8] / 4096.0f };
+        clip = across_meet(m, (float)s_other->z, r);
+    }
     /* The two source lists can each have 4096 quads. Never overrun qe. */
     static u16 qe[4096];
     if (m->nq > sizeof qe / sizeof qe[0]) return 0;
     const u32 plain = g_second_view ? NEAR_PLAIN : 0u;
-    const FarVuFrame *fr = &s_nframe[s_nbuf];
-    const float r20 = fr->r[2][0], r21 = fr->r[2][1], r22 = fr->r[2][2];
+    const float r20 = s_nfr->r[2][0], r21 = s_nfr->r[2][1], r22 = s_nfr->r[2][2];
     /* the tile's quads as TERRAIN VARIETY changes them, kept (NvCache) */
     const u32 (*quads)[FAR_VU_QUAD_WORDS] = &s_vq[m->q0];
     int tv = g_tv_tile;
@@ -725,12 +809,13 @@ int near_vu_tile(u32 index, u32 addr, s32 ox, s32 oy, s32 oz, int clip)
     s_nq = end;
     for (u32 k = 0; k < ne; ++k) {
         FarVuTile *t = &s_ntile[s_nbuf][s_nn];
+        other_origin(s_nn);
         t->local_mats = m->mat_over;
         t->table = m->table; t->clip = (u8)clip;
         t->material_mask = m->mat_over ? 0 : masks[k];
         s_nslot[s_nbuf][s_nn++] = (u16)(entries[k] | plain);
         t->o[0] = (float)ox; t->o[1] = (float)oy; t->o[2] = (float)oz;
-        t->fade = !clip && (float)oz + FT_TILE_REACH > fr->fade_from ? far_vu_fade((float)oz, fr->farthest) : 0;
+        t->fade = near_fade(oz, clip);
         t->packed = 0;
         t->verts = &s_vpool[m->v0].x; t->nv = m->nv; t->radius = (u16)m->radius256 << 8;
         t->quads = direct[k] ? (const uint32_t *)quads[first[k]]
@@ -761,19 +846,43 @@ one_band:       /* no room for its quads apart: all of it in its centre's band, 
     return 1;
 }
 
+/* the same for both pictures of a tick: where it lies in the other one */
+int near_vu_tile_two(u32 index, u32 addr, V3 at, const V3 *other, int clip)
+{
+    s_other = other;
+    const int taken = near_vu_tile(index, addr, at.x, at.y, at.z, clip);
+    s_other = NULL;
+    return taken;
+}
+
+static void near_materials(void)
+{
+    FarVuFrame *fr = s_nfr;
+    for (u32 i = 0; i < s_nmat; ++i) { fr->mat_key[i] = s_mat_key[i]; fr->mat_op[i] = s_mat_op[i]; }
+    fr->nmat = s_nmat;
+    fr->tables = s_table;
+}
+static inline u32 near_entry(void) { return (mem_r32(mem_r32(G_WORLD) + 16) + 4 + 4 * 4093) & 0x00FFFFFFu; }
+
+/* the near ground of the tick's own picture: the lists of the one before it */
+void near_vu_again(void)
+{
+    near_frame();
+    near_materials();
+    if (s_pair.near_n) display_near_again(near_entry(), s_nfr, (const float (*)[3])s_nother, s_pair.near_n);
+    else display_near_vu(near_entry(), NULL, NULL, NULL, 0);
+}
+
 /* the frame's end: the tiles to the renderer (the materials are the map's) */
 void near_vu_end(int main)
 {
     if (!s_nlive) {   /* (nothing this frame: the renderer forgets the last list) */
-        if (main) display_near_vu((mem_r32(mem_r32(G_WORLD) + 16) + 4 + 4 * 4093) & 0x00FFFFFFu, NULL, NULL, NULL, 0);
+        if (main) display_near_vu(near_entry(), NULL, NULL, NULL, 0);
         return;
     }
-    FarVuFrame *fr = &s_nframe[s_nbuf];
-    for (u32 i = 0; i < s_nmat; ++i) { fr->mat_key[i] = s_mat_key[i]; fr->mat_op[i] = s_mat_op[i]; }
-    fr->nmat = s_nmat;
-    fr->tables = s_table;
-    const u32 world = mem_r32(G_WORLD);
-    display_near_vu((mem_r32(world + 16) + 4 + 4 * 4093) & 0x00FFFFFFu, fr, s_ntile[s_nbuf], s_nslot[s_nbuf], s_nn);
+    near_materials();
+    display_near_vu(near_entry(), s_nfr, s_ntile[s_nbuf], s_nslot[s_nbuf], s_nn);
+    if (g_ground == GROUND_TWO) { s_pair.near = 1; s_pair.near_n = s_nn; }
     s_nlive = 0;
 }
 
@@ -938,7 +1047,7 @@ static void vary_detail(FarVuTile *tile, const FtModel *m, s32 x, s32 z, u32 buf
     else ++g_tail_large;
     if (n > *end) { ++g_quad_spills; return; }
     const u32 start = (*end - n) & ~3u;
-    if (buf == s_nbuf && start < s_nq) { ++g_quad_spills; return; }
+    if (start < s_nq) { ++g_quad_spills; return; }
     u32 (*out)[FAR_VU_QUAD_WORDS] = &s_nquad[buf][start];
     if (!tv_tile(x, z, index, m->addr)) return;
     if (n <= 255) {
@@ -968,7 +1077,7 @@ static void vary_detail(FarVuTile *tile, const FtModel *m, s32 x, s32 z, u32 buf
     *end = start;
 }
 
-static FarVuTile s_vsorted[2][FT_VTILES];
+static FarVuTile s_vsorted[2][FT_VTILES];       /* (by the picture's buffer: GROUND_TWO fills both) */
 static FarVuFrame s_vframe[2];
 
 /* Empty lists use the address only to identify the owning frame. */
@@ -1050,6 +1159,39 @@ static inline void clip_run(float *lo, float *hi, float k, float c, float bound)
     if (k > 1e-6f) { const float x = (bound - c) / k; if (x < *hi) *hi = x; }
     else if (k < -1e-6f) { const float x = (bound - c) / k; if (x > *lo) *lo = x; }
     else if (c > bound) { *lo = 1.0f; *hi = 0.0f; }
+}
+
+#include "land_hide.h"
+
+/* A camera the far tiles are picked for: its axes and place, and what one row
+ * of the grid makes of them. */
+typedef struct {
+    float r[3][3];
+    s32 x, y, z;
+    float ry, my;                        /* the ground's height, and a tile's middle's, from it */
+    FtVertex bias, slope;
+    float rz, rz2, rz_x, rz_y, rz_z, ry_z, my_x, my_y, my_z;
+    float rx, depth, gap;                /* the tile looked at; the nearest one missing */
+    Hide *hide;
+    int row;                             /* some of the row can be seen */
+} FarEye;
+static void far_eye(FarEye *e, const float r[3][3], const s32 at[3], s32 lift, float gap, Hide *hide)
+{
+    memcpy(e->r, r, sizeof e->r);
+    e->x = at[0]; e->y = at[1]; e->z = at[2];
+    e->ry = (float)(lift - at[1]); e->my = e->ry - FT_TILE_MIDDLE;
+    /* X, Y, Z of the tile middle and depth of the origin. Keep
+     * per-tile edge tests and the projection on the original scalar path. */
+    e->bias = (FtVertex){r[0][1]*e->my, r[1][1]*e->my, r[2][1]*e->my, r[2][1]*e->ry};
+    e->slope = (FtVertex){r[0][2], r[1][2], r[2][2], r[2][2]};
+    e->ry_z = r[2][1] * e->ry; e->my_x = r[0][1] * e->my; e->my_y = r[1][1] * e->my; e->my_z = r[2][1] * e->my;
+    e->gap = gap; e->hide = hide;
+}
+
+static inline void tile_origin(const FarEye *e, s32 x, s32 z, float o[3])
+{
+    const float rx = (float)((x - 128) * FT_TILE + FT_TILE / 2 - e->x), rz = (float)((z - 128) * FT_TILE + FT_TILE / 2 - e->z);
+    for (u32 i = 0; i < 3; ++i) o[i] = e->r[i][0] * rx + e->r[i][1] * e->ry + e->r[i][2] * rz;
 }
 
 static u32 s_last_interval;
@@ -1156,8 +1298,6 @@ void terrain_prepare_grid(void)
     g_pre_ticks += ft_cycles() - t;
 }
 
-#include "land_hide.h"
-
 void far_terrain(u32 position, bool on, s32 near_cut)
 {
     const u32 t_start = ft_cycles();
@@ -1254,7 +1394,26 @@ void far_terrain(u32 position, bool on, s32 near_cut)
     const float reach = pick_to + FT_TILE_REACH;
     const float fog_k = (float)(1 << g_haze_shift);
 
-    float first_gap = farthest;
+    const int again = g_ground == GROUND_AGAIN;
+    const u32 eyes = g_ground == GROUND_TWO ? 2 : 1;
+    static FarEye eye[2];
+    float apart = 0.0f;                          /* how much a tile's depth can differ between the two, within reach */
+    {
+        const s32 at[3] = {camX, camY, camZ};
+        far_eye(&eye[0], r, at, lift, farthest, &s_hides[0]);
+    }
+    if (eyes == 2) {
+        float other[3][3];
+        for (u32 i = 0; i < 9; ++i) other[i / 3][i % 3] = (float)g_tick_view.rot[i] / 4096.0f;
+        const s32 at[3] = {g_tick_view.pos[0] >> 12, g_tick_view.pos[1] >> 12, g_tick_view.pos[2] >> 12};
+        far_eye(&eye[1], other, at, lift, farthest, &s_hides[1]);
+        float turn = 0.0f, way = 0.0f;
+        for (u32 i = 0; i < 3; ++i) {
+            const float d = other[2][i] - r[2][i], m = (float)(at[i] - (i == 0 ? camX : i == 1 ? camY : camZ));
+            turn += d * d; way += m * m;
+        }
+        apart = sqrtf(turn) * (reach + fabsf(eye[0].ry)) + sqrtf(way);
+    }
     u32 st_verts = 0, st_quads = 0;
     /* VU1: the tiles as they are, far to near by their centre's depth */
     FtPick pick = { 0, 0, FT_VBANDS };
@@ -1265,22 +1424,22 @@ void far_terrain(u32 position, bool on, s32 near_cut)
     const s32 cx = floor_div(camX, FT_TILE) + 128, cz = floor_div(camZ, FT_TILE) + 128;
     const int clusters = gidx != NULL;
     extern u32 g_land_grid_epoch;
+    if (!again) {
     if (clusters) cluster_begin(gidx, g_map_generation, g_grid_revision, grid, g_land_grid_epoch);
     start_votes(gidx, cx, cz);
-    hide_begin(gidx, r, camX, camY, camZ, lift, tan_x, tan_y, s_top_all);
+    for (u32 k = 0; k < eyes; ++k) hide_begin(eye[k].hide, gidx, eye[k].r, eye[k].x, eye[k].y, eye[k].z, lift, tan_x, tan_y, s_top_all);
     const s32 span = (s32)reach / FT_TILE + 2;
-    const float ry = (float)(lift - camY), my = ry - FT_TILE_MIDDLE;
-    /* X, Y, Z of the tile middle and depth of the origin. Keep
-     * per-tile edge tests and the projection on the original scalar path. */
-    const FtVertex bias = {r[0][1]*my, r[1][1]*my, r[2][1]*my, r[2][1]*ry};
-    const FtVertex slope = {r[0][2], r[1][2], r[2][2], r[2][2]};
+    const float reach2 = reach * reach;
     /* Row by row: each test below is linear in the tile's X offset, so the
      * tiles that can pass them form one run per row; only that run is
      * visited (the square around the camera is mostly behind or beside it). */
     for (s32 tz = cz - span; tz <= cz + span; ++tz) {
-        {
-            const float rz = (float)((tz - 128) * FT_TILE + FT_TILE / 2 - camZ);
-            const float half = reach * reach - rz * rz;
+        s32 tx0 = cx + span + 1, tx1 = cx - span - 1;
+        for (u32 k = 0; k < eyes; ++k) {
+            FarEye *const e = &eye[k];
+            e->row = 0;
+            const float rz = (float)((tz - 128) * FT_TILE + FT_TILE / 2 - e->z);
+            const float half = reach2 - rz * rz;
             if (half <= 0.0f) continue;
             float lo = -sqrtf(half), hi = -lo;
             /* depth: nearest - margin <= r20 rx + (r21 ry + r22 rz) < farthest */
@@ -1295,12 +1454,13 @@ void far_terrain(u32 position, bool on, s32 near_cut)
                     "vmulx.xyzw $vf4, $vf2, $vf3x\n"
                     "vadd.xyzw $vf4, $vf4, $vf1\n"
                     "sqc2 $vf4, 0(%0)\n"
-                    : : "r"(&row), "r"(&bias), "r"(&slope), "r"(z.u) : "memory");
+                    : : "r"(&row), "r"(&e->bias), "r"(&e->slope), "r"(z.u) : "memory");
             }
 #else
-            row = (FtVertex){bias.x + slope.x*rz, bias.y + slope.y*rz,
-                             bias.z + slope.z*rz, bias.w + slope.w*rz};
+            row = (FtVertex){e->bias.x + e->slope.x*rz, e->bias.y + e->slope.y*rz,
+                             e->bias.z + e->slope.z*rz, e->bias.w + e->slope.w*rz};
 #endif
+            const float (*const r)[3] = e->r;
             const float d0 = row.w;
             clip_run(&lo, &hi, r[2][0], d0, pick_to);
             clip_run(&lo, &hi, -r[2][0], -d0, -pick_from);
@@ -1317,25 +1477,37 @@ void far_terrain(u32 position, bool on, s32 near_cut)
             clip_run(&lo, &hi, r[1][0] - tan_y * r[2][0], y0 - tan_y * z0, margin);
             clip_run(&lo, &hi, -r[1][0] - tan_y * r[2][0], -y0 - tan_y * z0, margin);
             if (lo > hi) continue;
-            const s32 tx0 = AC3_MAX(cx - span, floor_div((s32)lo + camX - FT_TILE / 2, FT_TILE) + 128 - 1);
-            const s32 tx1 = AC3_MIN(cx + span, floor_div((s32)hi + camX - FT_TILE / 2, FT_TILE) + 128 + 1);
-            const u16 *const row_models = gidx ? gidx + 256 * (u32)border(tz) : NULL;
-            const float ry_z = r[2][1] * ry, my_x = r[0][1] * my, my_y = r[1][1] * my, my_z = r[2][1] * my;
-            const float rz_x = r[0][2] * rz, rz_y = r[1][2] * rz, rz_z = r[2][2] * rz, rz2 = rz * rz, reach2 = reach * reach;
-            const u32 occupied=clusters && tx0<=tx1 ? cluster_row((u32)border(tz)) : ~0u;
-            for (s32 tx = tx0; tx <= tx1; ++tx) {
-                if (occupied!=~0u && !(occupied & (1u<<((u32)border(tx)>>3)))) {
-                    const s32 last=AC3_MIN(tx1,tx|7);
-                    ep_stats.cluster_tiles+=(u32)(last-tx+1);
-                    tx=last;
-                    continue;
-                }
-                const float rx = (float)((tx - 128) * FT_TILE + FT_TILE / 2 - camX);
-                if (rx * rx + rz2 > reach2) continue;
-                const float depth = r[2][0] * rx + ry_z + rz_z;
-                if (depth < pick_from || depth >= pick_to) continue;
-                const u32 index = row_models ? row_models[border(tx)] : (u32)mem_r16s(grid + (u32)(512 * border(tz) + 2 * border(tx))) & g_tile_mask;
-                if (!index) continue;
+            const s32 a = AC3_MAX(cx - span, floor_div((s32)lo + e->x - FT_TILE / 2, FT_TILE) + 128 - 1);
+            const s32 b = AC3_MIN(cx + span, floor_div((s32)hi + e->x - FT_TILE / 2, FT_TILE) + 128 + 1);
+            if (a > b) continue;
+            tx0 = AC3_MIN(tx0, a); tx1 = AC3_MAX(tx1, b);
+            e->row = 1;
+            e->rz = rz; e->rz2 = rz * rz;
+            e->rz_x = r[0][2] * rz; e->rz_y = r[1][2] * rz; e->rz_z = r[2][2] * rz;
+        }
+        if (tx0 > tx1) continue;
+        const u16 *const row_models = gidx ? gidx + 256 * (u32)border(tz) : NULL;
+        const u32 occupied=clusters ? cluster_row((u32)border(tz)) : ~0u;
+        for (s32 tx = tx0; tx <= tx1; ++tx) {
+            if (occupied!=~0u && !(occupied & (1u<<((u32)border(tx)>>3)))) {
+                const s32 last=AC3_MIN(tx1,tx|7);
+                ep_stats.cluster_tiles+=(u32)(last-tx+1);
+                tx=last;
+                continue;
+            }
+            /* The first eye that sees it takes it: the other is asked only
+             * about what the first does not see. */
+            const FarEye *by = NULL;
+            u32 index = 0;
+            for (u32 k = 0; k < eyes; ++k) {
+                FarEye *const e = &eye[k];
+                if (!e->row) continue;
+                e->rx = (float)((tx - 128) * FT_TILE + FT_TILE / 2 - e->x);
+                if (e->rx * e->rx + e->rz2 > reach2) continue;
+                e->depth = e->r[2][0] * e->rx + e->ry_z + e->rz_z;
+                if (e->depth < pick_from || e->depth >= pick_to) continue;
+                if (!index) index = row_models ? row_models[border(tx)] : (u32)mem_r16s(grid + (u32)(512 * border(tz) + 2 * border(tx))) & g_tile_mask;
+                if (!index) break;
                 if (s_use[index].frame != s_frame) {
                     const float extent = s_bounds[index].side > FT_TILE_REACH ? s_bounds[index].side : FT_TILE_REACH;
                     s_use[index].ex = extent * sec_x; s_use[index].ey = extent * sec_y;
@@ -1343,36 +1515,41 @@ void far_terrain(u32 position, bool on, s32 near_cut)
                      * tile. A near draw may have replaced it in the meantime. */
                     s_use[index].frame = s_frame; s_use[index].known = 0;
                 }
-                const float vx = r[0][0] * rx + my_x + rz_x;
-                const float vy = r[1][0] * rx + my_y + rz_y;
-                const float vz = r[2][0] * rx + my_z + rz_z;
+                const float vx = e->r[0][0] * e->rx + e->my_x + e->rz_x;
+                const float vy = e->r[1][0] * e->rx + e->my_y + e->rz_y;
+                const float vz = e->r[2][0] * e->rx + e->my_z + e->rz_z;
                 if (fabsf(vx) > vz * tan_x + s_use[index].ex || fabsf(vy) > vz * tan_y + s_use[index].ey) continue;
-                if (s_hide.on && hidden(rx, rz, s_bounds[index].top, s_bounds[index].around)) continue;
-                if (s_use[index].known != 1) {
-                    /* (decoded when first in view; asked again if there was no room) */
-                    const FtModel *m = s_use[index].known ? NULL : model_of(index, mem_r32(models + 4 * index));
-                    if (!m || m->nv > 256 || !m->nq) {
-                        if (m) s_use[index].known = 2;
-                        if (depth < first_gap) first_gap = depth;
-                        continue;
-                    }
-                    s_use[index].known = 1;
-                }
-                const u32 band = AC3_MIN((u32)((depth - pick_from) * band_scale), FT_VBANDS - 1u);
-                const int slot = pick_slot(&pick, band);
-                if (slot < 0) continue;
-                s_cell[slot].x = (s16)tx;
-                s_cell[slot].z = (s16)tz;
-                s_cell[slot].model = (u16)index;
-                if (depth + FT_TILE_REACH > fade_from) s_vnext[slot] |= (u16)(far_vu_fade(depth, farthest) << 11);
+                if (e->hide->on && hidden(e->hide, e->rx, e->rz, s_bounds[index].top, s_bounds[index].around)) continue;
+                by = e;
+                break;
             }
+            if (!by) continue;
+            if (s_use[index].known != 1) {
+                /* (decoded when first in view; asked again if there was no room) */
+                const FtModel *m = s_use[index].known ? NULL : model_of(index, mem_r32(models + 4 * index));
+                if (!m || m->nv > 256 || !m->nq) {
+                    if (m) s_use[index].known = 2;
+                    for (u32 k = 0; k < eyes; ++k) eye[k].gap = AC3_MIN(eye[k].gap, by->depth - (float)k * apart);
+                    continue;
+                }
+                s_use[index].known = 1;
+            }
+            const float depth = by->depth, deepest = depth + apart;     /* (in either view: apart is the most they differ) */
+            const u32 band = AC3_MIN((u32)((depth - pick_from) * band_scale), FT_VBANDS - 1u);
+            const int slot = pick_slot(&pick, band);
+            if (slot < 0) continue;
+            s_cell[slot].x = (s16)tx;
+            s_cell[slot].z = (s16)tz;
+            s_cell[slot].model = (u16)index;
+            if (deepest + FT_TILE_REACH > fade_from) s_vnext[slot] |= (u16)(far_vu_fade(deepest, farthest) << 11);
         }
+    }
     }
 
     const u32 t_out = ft_cycles();
     u32 n_out = 0;
     {   /* VU1 draws them (gs_vu1_far.c): the frame's constants, the tiles far to near */
-        const int lost = pick.first_missing < FT_VBANDS;    /* (the fades are of another edge then) */
+        const int lost = !again && pick.first_missing < FT_VBANDS;    /* (the fades are of another edge then: one picture's alone) */
         if (lost) {
             /* The nearest corner of any missing tile must already be
              * inside the coarse cover. Leave a nonzero blend interval. */
@@ -1380,7 +1557,7 @@ void far_terrain(u32 position, bool on, s32 near_cut)
             fade_from = AC3_MAX(nearest, farthest - 6000.0f);
         }
         FarVuFrame *fr = &s_vframe[buf];
-        fr->arena_bit = 1u << buf;
+        fr->arena_bit = GROUND_ARENA << s_nbuf;
         for (u32 i = 0; i < 3; ++i) for (u32 j = 0; j < 3; ++j) fr->r[i][j] = r[i][j];
         fr->h = h; fr->squeeze = squeeze; fr->ofx = ofx; fr->ofy = ofy;
         fr->A = h * 65536.0f; fr->qmax = 131071.0f; fr->K1 = dqa * fog_k / 4096.0f; fr->K0 = dqb / 4096.0f;
@@ -1421,26 +1598,25 @@ void far_terrain(u32 position, bool on, s32 near_cut)
         fr->tables = s_table;
         if (lost) for (u32 i = 0; i < pick.count; ++i) {
             const float rx = (float)((s_cell[i].x - 128) * FT_TILE + FT_TILE / 2 - camX), rz = (float)((s_cell[i].z - 128) * FT_TILE + FT_TILE / 2 - camZ);
-            const float depth = r[2][0] * rx + r[2][1] * ry + r[2][2] * rz;
+            const float depth = r[2][0] * rx + r[2][1] * eye[0].ry + r[2][2] * rz;
             s_vnext[i] = (u16)((s_vnext[i] & FT_NONE) | (depth + FT_TILE_REACH > fade_from ? far_vu_fade(depth, farthest) << 11 : 0));
         }
         /* Every tile is written once, at its place, the nearest band first:
          * variation has room for so many, and the nearest get it. */
-        const int varied = tv_level();
-        if (varied) { ++s_detail_frame; tail_begin(buf); }
+        const int varied = again ? 0 : tv_level();
+        if (varied) { ++s_detail_frame; tail_begin(s_nbuf); }
         u32 end = NQ_MAX;
         static u16 at[FAR_VU_ORDERS];
-        n_out = tile_places(pick.first_missing, at);
-        for (u32 b = 0; b < pick.first_missing; ++b)
+        n_out = again ? s_pair.far_n : tile_places(pick.first_missing, at);
+        if (again) eye[0].gap = s_pair.gap;
+        for (u32 b = 0; b < (again ? 0 : pick.first_missing); ++b)
             for (u32 i = s_vband[b]; i != FT_NONE; i = s_vnext[i] & FT_NONE) {
                 const s32 x = s_cell[i].x, z = s_cell[i].z;
                 const FtModel *m = &s_model[s_cell[i].model];
                 const u32 fade = s_vnext[i] >> 11;
-                FarVuTile *dst = &s_vsorted[buf][--at[far_vu_place(fade, m->table)]];
-                const float rx = (float)((x - 128) * FT_TILE + FT_TILE / 2 - camX), rz = (float)((z - 128) * FT_TILE + FT_TILE / 2 - camZ);
-                dst->o[0] = r[0][0] * rx + r[0][1] * ry + r[0][2] * rz;
-                dst->o[1] = r[1][0] * rx + r[1][1] * ry + r[1][2] * rz;
-                dst->o[2] = r[2][0] * rx + r[2][1] * ry + r[2][2] * rz;
+                const u32 place = --at[far_vu_place(fade, m->table)];
+                FarVuTile *dst = &s_vsorted[buf][place];
+                tile_origin(&eye[0], x, z, dst->o);
                 dst->local_mats = m->mat_over;
                 dst->material_mask = m->mat_over ? 0 : m->material_mask;
                 dst->packed = m->packed != 0;            /* (a place in the pool, into one bit) */
@@ -1449,16 +1625,21 @@ void far_terrain(u32 position, bool on, s32 near_cut)
                 dst->nv = m->nv; dst->radius = (u16)m->radius256 << 8; dst->table = m->table; dst->clip = 0;
                 dst->quads = (const uint32_t *)s_vq[m->q0]; dst->nq = m->nq;
                 st_verts += m->nv; st_quads += m->nq;
-                if (varied) vary_detail(dst, m, x, z, buf, &end);
+                if (varied) vary_detail(dst, m, x, z, s_nbuf, &end);
+                if (eyes == 2) { FarVuTile *two = &s_vsorted[buf ^ 1u][place]; *two = *dst; tile_origin(&eye[1], x, z, two->o); }
             }
         if (varied) {
-            if (buf == s_nbuf) s_nq_end = end & ~3u;
-            const u32 detail = NQ_MAX - end, total = detail + (buf == s_nbuf ? s_nq : 0);
+            s_nq_end = end & ~3u;
+            const u32 detail = NQ_MAX - end, total = detail + s_nq;
             if (detail > g_detail_quad_peak) g_detail_quad_peak = detail;
             if (total > g_quad_peak) g_quad_peak = total;
             if (s_tail_dirty < NQ_MAX)
-                display_far_range(&s_nquad[buf][s_tail_dirty], (NQ_MAX-s_tail_dirty) * sizeof s_nquad[0][0]);
-            s_near_written[buf] = 0;
+                display_far_range(&s_nquad[s_nbuf][s_tail_dirty], (NQ_MAX-s_tail_dirty) * sizeof s_nquad[0][0]);
+            s_near_written[s_nbuf] = 0;
+        }
+        if (eyes == 2) {
+            s_pair.far = !lost; s_pair.far_n = n_out; s_pair.gap = eye[1].gap;
+            ++g_ground_two;
         }
         display_far_list(ot_entry, &s_owner[buf]);   /* (the mesh's) */
         const u32 base = (mem_r32(world + 16) + 4) & 0xFFFFFFu;
@@ -1468,12 +1649,12 @@ void far_terrain(u32 position, bool on, s32 near_cut)
         if (tile_entry != ot_entry) display_far_list(tile_entry, &s_owner[buf]);
         display_far_vu(base, tile_entry, fr, s_vsorted[buf], n_out);
     }
-    /* (first_gap: a model without room needs coarse ground behind it) */
+    /* (gap: a model without room needs coarse ground behind it) */
     /* A circular tile search ends sooner in view depth at the screen
      * corners. Keep the coarse mesh underneath that boundary at any roll. */
     const float safe_depth = (reach - FT_TILE_REACH) /
         sqrtf(1.0f + tan_x * tan_x + tan_y * tan_y);
-    const float cover = AC3_MIN(safe_depth, AC3_MIN(fade_from, first_gap - FT_TILE_REACH));
+    const float cover = AC3_MIN(safe_depth, AC3_MIN(fade_from, eye[0].gap - FT_TILE_REACH));
     const u32 t_mesh = ft_cycles();   /* (the mesh is not the tiles' budget) */
     far_mesh(ot_entry, buf, r, camX, camY, camZ, lift, h, ofx, ofy, squeeze, dqa, dqb, fog_k, far_colour,
              cover - 2048.0f, (float)FT_CUT * FT_REACH, tan_x, tan_y);

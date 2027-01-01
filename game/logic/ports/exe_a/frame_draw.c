@@ -81,14 +81,26 @@ void world_pass(void)
     const u32 view = mem_r32(mem_r32(G_WORLD) + 40);
     for (u32 k = 0; k < 3; ++k) mem_w16(half + 2 * k, ((u32)(mem_r16s(view + 20 + 2 * k) >> 2)));
     u32 world(void) { return mem_r32(G_WORLD); }
+    int ground = GROUND_ALONE;                          /* (the second view goes as the first did) */
     void terrain(u32 pos, bool main) {
-        g_terrain_widen = main && g_view_distance ? TERRAIN_GUARD_SCALE : 1.0f;
-        terrain_outline(pos, half, view + 28, tiles);
-        const u32 w = world();
-        geom_view_at(w + 76);
         /* view distance (option): far_terrain draws the tiles past the cut */
         const bool beyond = main && g_view_distance;
         const s32 cut = beyond ? AC3_MIN(28673, g_terrain_far - 2048) : 28673;
+        const u32 w = world();
+        g_terrain_widen = main && g_view_distance ? TERRAIN_GUARD_SCALE : 1.0f;
+        if (main) ground = ground_pair(cut, beyond && g_setting[SET_FAR_DETAIL] && !(mem_r32(w) & 0x200u));
+        g_ground = ground;
+        /* FRAME RATE 60: the tick's own picture needs its tiles too, and then takes the lists as they are */
+        GUEST_FRAME(two, 320);
+        if (g_ground == GROUND_TWO) {
+            const u32 at = FRAME_AT(two, 0x120), turn = FRAME_AT(two, 0x130);
+            for (u32 k = 0; k < 3; ++k) { mem_w32(at + 4 * k, (u32)g_tick_view.pos[k] + mem_r32(pos + 4 * k) - mem_r32(view + 4 + 4 * k)); mem_w16(turn + 2 * k, (u32)(g_tick_view.ang[k] >> 2)); }
+            g_other_eye.outline = FRAME_AT(two, 0x8);
+            terrain_outline(at, turn, view + 28, g_other_eye.outline);
+            g_other_eye.origin_x = mem_r32s(0x800BD068u); g_other_eye.origin_z = mem_r32s(0x800BD06Cu);      /* (terrain_tiles.c) */
+        }
+        if (g_ground != GROUND_AGAIN) terrain_outline(pos, half, view + 28, tiles);
+        geom_view_at(w + 76);
         g_terrain_widen = 1.0f;
         g_terrain_near_cut = cut;
         extern int g_second_view;
@@ -98,6 +110,7 @@ void world_pass(void)
         g_terrain_near_cut = 28673;
         if (main) WORLD_MARK(0);
         if (beyond) { ZONE(Z_FAR); far_terrain(pos, true, cut); }
+        g_ground = GROUND_ALONE;
     }
     fog_table_refresh();   /* (VIEW DISTANCE: the fog bands move out with it) */
     if (!(mem_r32(world()) & 0x100u)) terrain(view + 4, true);

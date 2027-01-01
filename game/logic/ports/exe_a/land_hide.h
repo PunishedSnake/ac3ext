@@ -23,13 +23,14 @@
 #define AC3_LAND_HIDE_H
 enum { HIDE_COLS = 128, HIDE_TILES = 10 };   /* (tiles around the eye) */
 #define HIDE_DEPTH ((float)(11 * FT_TILE))   /* what hides lies nearer than this, what is asked for farther */
-static struct { float fx, fz, x, z, y, scale, side, stretch, rise[HIDE_COLS]; int on; } s_hide;
+typedef struct { float fx, fz, x, z, y, scale, side, stretch, rise[HIDE_COLS]; int on; } Hide;
+static Hide s_hides[2];                  /* (two: the ground for both pictures of a tick) */
 u32 g_hide_views, g_hide_walls, g_hide_asked, g_hide_tiles;      /* (cumulative: pictures with walls about, tiles that hide, tiles asked for, tiles hidden) */
 int far_land_floor(u32 index, int whole);
 
-static void hide_begin(const u16 *grid, const float r[3][3], s32 cam_x, s32 cam_y, s32 cam_z, s32 lift, float tan_x, float tan_y, s32 top)
+static void hide_begin(Hide *h, const u16 *grid, const float r[3][3], s32 cam_x, s32 cam_y, s32 cam_z, s32 lift, float tan_x, float tan_y, s32 top)
 {
-    s_hide.on = 0;
+    h->on = 0;
     const float eye = (float)(cam_y - lift);                     /* (y down: the ground at 0, the eye below 0) */
     if (!grid || !(eye > (float)top + 16.0f)) return;            /* (over everything) */
     const float ahead = sqrtf(r[2][0] * r[2][0] + r[2][2] * r[2][2]);
@@ -43,9 +44,9 @@ static void hide_begin(const u16 *grid, const float r[3][3], s32 cam_x, s32 cam_
         if (w < 0.25f) return;
         if (v > side * w) side = v / w;
     }
-    s_hide.fx = fx; s_hide.fz = fz; s_hide.x = (float)cam_x; s_hide.z = (float)cam_z; s_hide.y = eye;
-    s_hide.side = side; s_hide.scale = (float)HIDE_COLS / (2.0f * side); s_hide.stretch = sqrtf(1.0f + side * side);
-    for (int i = 0; i < HIDE_COLS; ++i) s_hide.rise[i] = -1e9f;
+    h->fx = fx; h->fz = fz; h->x = (float)cam_x; h->z = (float)cam_z; h->y = eye;
+    h->side = side; h->scale = (float)HIDE_COLS / (2.0f * side); h->stretch = sqrtf(1.0f + side * side);
+    for (int i = 0; i < HIDE_COLS; ++i) h->rise[i] = -1e9f;
     const s32 cx = floor_div(cam_x, FT_TILE) + 128, cz = floor_div(cam_z, FT_TILE) + 128;
     u32 walls = 0;
     for (s32 tz = cz - HIDE_TILES; tz <= cz + HIDE_TILES; ++tz) {
@@ -55,36 +56,36 @@ static void hide_begin(const u16 *grid, const float r[3][3], s32 cam_x, s32 cam_
             const float x = (float)((tx - 128) * FT_TILE + FT_TILE / 2 - cam_x);
             const float w = x * fx + z * fz, v = z * fx - x * fz;
             if (w < (float)FT_TILE || w > HIDE_DEPTH - (float)(FT_TILE / 2) || fabsf(v) > side * w + (float)(FT_TILE / 2)) continue;
-            const float inv = s_hide.scale / w;
+            const float inv = h->scale / w;
             for (int whole = 0; whole < 2; ++whole) {            /* its middle, and all of it: the circle inside either */
                 const s32 floor_y = far_land_floor(row[border(tx)], whole);
                 if (!((float)floor_y < eye - 16.0f)) continue;   /* (open, or no higher than the eye) */
                 const float in = whole ? (float)(FT_TILE / 2) : 512.0f, rise = (eye - (float)floor_y) / (w + in);
                 s32 a = (s32)ceilf((v - in) * inv + 0.5f * HIDE_COLS), b = (s32)floorf((v + in) * inv + 0.5f * HIDE_COLS);
                 a = AC3_MAX(a, 0); b = AC3_MIN(b, HIDE_COLS);
-                for (; a < b; ++a) if (rise > s_hide.rise[a]) s_hide.rise[a] = rise;
+                for (; a < b; ++a) if (rise > h->rise[a]) h->rise[a] = rise;
                 ++walls;
             }
         }
     }
-    s_hide.on = walls != 0;
+    h->on = walls != 0;
     g_hide_views += walls != 0; g_hide_walls += walls;
 }
 
 /* x, z: the tile's centre from the eye; top: its highest point; around: how
  * far its corners reach from the centre, flat */
-static int hidden(float x, float z, s32 top, float around)
+static int hidden(const Hide *h, float x, float z, s32 top, float around)
 {
-    const float w = x * s_hide.fx + z * s_hide.fz, v = z * s_hide.fx - x * s_hide.fz;
+    const float w = x * h->fx + z * h->fz, v = z * h->fx - x * h->fz;
     const float near_edge = w - around;
     if (near_edge < HIDE_DEPTH) return 0;
     ++g_hide_asked;
-    const float up = s_hide.y - (float)top, rise = up > 0.0f ? up / near_edge : up / (w + around);
+    const float up = h->y - (float)top, rise = up > 0.0f ? up / near_edge : up / (w + around);
     /* (its corners: (v + dv) / (w + dw) is off v / w by no more than around * stretch / near_edge) */
-    const float at = v * s_hide.scale / w + 0.5f * HIDE_COLS, half = around * s_hide.stretch * s_hide.scale / near_edge;
+    const float at = v * h->scale / w + 0.5f * HIDE_COLS, half = around * h->stretch * h->scale / near_edge;
     const s32 a = AC3_MAX((s32)floorf(at - half), 0), b = AC3_MIN((s32)floorf(at + half), HIDE_COLS - 1);
     if (a > b) return 0;                                         /* (beside the picture: others say so) */
-    for (s32 i = a; i <= b; ++i) if (!(s_hide.rise[i] > rise)) return 0;
+    for (s32 i = a; i <= b; ++i) if (!(h->rise[i] > rise)) return 0;
     ++g_hide_tiles;
     return 1;
 }

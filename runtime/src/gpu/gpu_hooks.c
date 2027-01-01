@@ -164,24 +164,30 @@ typedef struct {
     uint32_t base;                      /* the world table (its entry 0) */
     const FarVuFrame *frame;
     FarVuTile tiles[NEAR_MAX];          /* far to near */
-    uint16_t slot[NEAR_MAX];
+    uint16_t slot[NEAR_MAX], from[NEAR_MAX];    /* (from: its place as it came) */
     uint32_t n, next, glass;
     int lists;
 } NearList;
 static void register_ground(uint32_t base);
-static NearList s_nears[2];             /* one per ordering-table buffer */
+static NearList s_nears[2], *s_near_last;       /* one per ordering-table buffer; the last one sorted */
 /* a slot's top bit: a tile without GROUND DETAIL (the terrain's second view) */
 #define NEAR_SLOT 0x7FFFu
 #define NEAR_PLAIN 0x8000u
 static inline uint32_t near_slot(uint32_t s) { return (s & NEAR_SLOT) > 4093u ? 4093u : s & NEAR_SLOT; }
 
+static NearList *near_list(uint32_t base)
+{
+    const int k = s_nears[0].base == base ? 0 : s_nears[1].base == base ? 1 : (s_nears[0].lists <= s_nears[1].lists ? 0 : 1);
+    s_nears[k].base = base;
+    return &s_nears[k];
+}
+
 void display_near_vu(uint32_t ot_entry, const FarVuFrame *frame, const FarVuTile *tiles, const uint16_t *slots, uint32_t n)
 {
     const uint32_t base = (ot_entry - 4 * 4093) & 0xFFFFFF;
-    const int k = s_nears[0].base == base ? 0 : s_nears[1].base == base ? 1 : (s_nears[0].lists <= s_nears[1].lists ? 0 : 1);
-    NearList *nl = &s_nears[k];
-    nl->base = base;
+    NearList *nl = near_list(base);
     nl->frame = frame; nl->n = 0; nl->next = 0; nl->lists = n ? 3 : 0;
+    s_near_last = nl;
     if (n > NEAR_MAX) { g_near_overflow += n - NEAR_MAX; n = NEAR_MAX; }
     if (!n) return;
     register_ground(base);
@@ -198,7 +204,7 @@ void display_near_vu(uint32_t ot_entry, const FarVuFrame *frame, const FarVuTile
     while (prefix < n && NEAR_KEY(prefix) <= NEAR_KEY(prefix - 1)) ++prefix;
     if (prefix == n) {
         memcpy(nl->tiles, tiles, n * sizeof *tiles);
-        for (uint32_t i = 0; i < n; ++i) nl->slot[i] = (uint16_t)(near_slot(slots[i]) | (slots[i] & NEAR_PLAIN));
+        for (uint32_t i = 0; i < n; ++i) { nl->slot[i] = (uint16_t)(near_slot(slots[i]) | (slots[i] & NEAR_PLAIN)); nl->from[i] = (uint16_t)i; }
         nl->n = n;
         return;
     }
@@ -225,9 +231,30 @@ void display_near_vu(uint32_t ot_entry, const FarVuFrame *frame, const FarVuTile
     for (uint32_t j = n; j-- > 0;) {
         const uint32_t i = order[j], sl = near_slot(slots[i]);
         const uint32_t at = --high[63 - (sl >> 6)];
-        nl->tiles[at] = tiles[i]; nl->slot[at] = (uint16_t)(sl | (slots[i] & NEAR_PLAIN));
+        nl->tiles[at] = tiles[i]; nl->slot[at] = (uint16_t)(sl | (slots[i] & NEAR_PLAIN)); nl->from[at] = (uint16_t)i;
     }
     nl->n = n;
+}
+
+/* The last list once more, for the tick's other picture: its n tiles in the
+ * same order, tile i's origin at o[i] in this one's view. 0: not that list. */
+int display_near_again(uint32_t ot_entry, const FarVuFrame *frame, const float (*o)[3], uint32_t n)
+{
+    const uint32_t base = (ot_entry - 4 * 4093) & 0xFFFFFF;
+    const NearList *const last = s_near_last;
+    if (!last || !n || last->n != n || last->base == base) return 0;
+    NearList *nl = near_list(base);
+    if (nl == last) return 0;
+    register_ground(base);
+    nl->frame = frame; nl->next = 0; nl->lists = 3; nl->glass = last->glass;
+    memcpy(nl->slot, last->slot, n * sizeof *nl->slot);
+    for (uint32_t i = 0; i < n; ++i) {
+        const float *const at = o[last->from[i]];
+        nl->tiles[i] = last->tiles[i];
+        nl->tiles[i].o[0] = at[0]; nl->tiles[i].o[1] = at[1]; nl->tiles[i].o[2] = at[2];
+    }
+    nl->n = n;
+    return 1;
 }
 
 /* ---- the near ground in as few calls as its order allows (layers.c) ----
@@ -594,6 +621,14 @@ static void forget_world(uint32_t ot)
     for (int k = 0; k < FAR_SLOTS; ++k)
         if (((s_far[k].node - ot) & 0xFFFFFFu) < 4096u * 4u)
             s_far[k].lists = 0;
+}
+
+/* The ground's own lists lie in arenas 2 and 3: two pictures may read one
+ * (far_terrain.c, ground_pair), so they do not go by the picture's buffer. */
+void display_begin_ground(uint32_t arena)
+{
+    void gsb_acquire_picture(uint32_t);
+    gsb_acquire_picture(GROUND_ARENA << arena);
 }
 
 void display_begin_world(uint32_t ot, uint32_t buf)

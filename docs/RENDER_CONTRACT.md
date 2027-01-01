@@ -313,6 +313,22 @@ what a look-up would have said: its slots, pages and levels are of this picture
 sets with all their levels are kept, or one that was made too early would stay blurred
 or sharp. `materials.py` draws every kept set a second time without them and compares.
 
+**One ground for both pictures of a tick (`g_ground`, far_terrain.c).** With FRAME RATE 60
+the picture between is made first, and the tick's own camera is known by then
+(`g_tick_view`). The picture between picks the tiles that either camera sees and works out
+both sets of places; the tick's own takes the lists as they are. So:
+
+- what is decided once holds for both cameras: whole or cut, faded or not, where a tile
+  changes from the near program's depth to the far one's. The one thing that is the
+  picture between's alone is the palette band of a near tile's quads (half a tick's flight);
+- the lists are only taken if everything they came from is the same (`GroundKey`: camera,
+  map, models, settings, haze, bands). Whoever adds something that chooses or changes
+  tiles adds it there;
+- the lists live in arenas of their own (`GROUND_ARENA`, two, in turn by list and not by
+  picture buffer). `display_begin_ground` waits until nothing reads the older one;
+- a tile's place for the other camera is exact, to the word, with what that camera would
+  have worked out alone (`render_dense.c`, `two_cameras`).
+
 **What the GS can be given.** A vertex register holds 4096 texels with the
 window's offset (2048) in the middle, and what goes past its end comes in at
 the other side: a line to a point 600 texels left of the screen ended on the

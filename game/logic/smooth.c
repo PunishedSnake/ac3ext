@@ -398,9 +398,21 @@ bool smooth_keep(void)
 }
 void smooth_back(void) { keep(1); whole_check(); }
 
+/* The tick's own camera, as its picture will have it: the ground of both
+ * pictures is chosen with the first (far_terrain.c, ground_pair). */
+TickView g_tick_view;
+static void view_note(void)
+{
+    const u32 world = mem_r32(G_WORLD), v = mem_r32(world + 40);
+    g_tick_view.known = s_parts == 2 && !g_smooth_same;
+    for (u32 k = 0; k < 3; ++k) { g_tick_view.pos[k] = mem_r32s(v + 4 + 4 * k); g_tick_view.ang[k] = mem_r16s(v + 20 + 2 * k); }
+    for (u32 k = 0; k < 9; ++k) g_tick_view.rot[k] = mem_r16s(world + 76 + 2 * k);
+}
+
 /* from here to smooth_leave the game's RAM is half a tick back */
 void smooth_enter(void)
 {
+    view_note();
     whole_note();
     keep(0);
     put_between(&s_pose[s_now ^ 1], &s_pose[s_now]);
