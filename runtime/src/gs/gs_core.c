@@ -37,8 +37,8 @@
  *   targets and Z buffer as in the plain map (0..239)
  *   W        240..319 CT16
  *   staging 320..335, palettes 336..339, textures 340..423 (21 slots)
- *   with mip lanes and no stage-sized post effect (or Y borrowing W
- *   after the resolve), tile transfers instead:
+ *   with MIPMAPS a smaller staging buffer (the post effects borrow W once the
+ *   passes are added up, post_scratch):
  *   staging 320..323, palettes 324..327, textures 328..423 (24 slots)
  */
 #define IMG_PAGE 424
@@ -55,12 +55,11 @@ static GsMap s_map AC3_HOT_INIT = { 80, 160, 240 * 32, 256 * 32, 260 * 32, 41, 5
  * with the installed layout even while a settings change is pending. */
 static inline int stage_w(const GsMap *m) { return 512 >> m->stage_shift; }
 static inline int stage_h(const GsMap *m) { return 128 >> m->stage_shift; }
-static const GsMap *gs_layout(int hd, int fy, int samples, int mip_lanes, int bloom, int shafts)
+static const GsMap *gs_layout(int hd, int fy, int samples, int mipmaps)
 {
     if (hd) return &k_map1080;
     if (fy != (2 << 16) || samples <= 1) return &k_map480;
-    if (mip_lanes) return &k_map480m;
-    return mip_lanes && !bloom && !shafts ? &k_map480m : &k_map480s;
+    return mipmaps ? &k_map480m : &k_map480s;
 }
 
 /* The last resolve reads W before the next TEXFLUSH and post write on
@@ -778,15 +777,6 @@ static void z_apply(int mode)
  * see-through) and the heat haze over the plane's own body; the PS1 got
  * this from the order alone. */
 static int s_entry = -1;
-/* Screen copies in the world (the heat haze copies a row of the screen
- * into a palette, then draws through it): the copy must see only what the
- * PS1 had drawn by then, the entries beyond its own. The opaque batch drawn
- * at the start of the world would put nearer polygons
- * (the plane itself) into it, so it keeps to the entries beyond the
- * nearest copy of the frame before (with a margin: things move); the rest
- * draws in its own entries, in order. -1: no copy, everything batched. */
-static int s_copy_slot = -1, s_copy_thr = -1, s_copy_age;
-int gsb_copy_threshold(void) { return s_copy_thr; }
 void gsb_set_entry(int slot) { s_entry = slot; }
 #include "gs_depth.h"
 uint32_t g_stands_cut;

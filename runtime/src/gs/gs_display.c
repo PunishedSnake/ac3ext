@@ -195,8 +195,7 @@ static void display_fb(uint64_t dispfb)
     if (dispfb == s_dispfb) return;
 #ifdef AC3_NATIVE_PS2
     /* Only the completed, double-buffered flight swap can overlap EE
-     * packet preparation. The first send or end of the walk commits it. */
-    /* Only the queued flight path has a VBlank consumer. Reserve a
+     * packet preparation, and only it has a VBlank consumer. Reserve a
      * second swap for the next physical blank. Publish the target and
      * the VIF1 gate atomically, so a racing ISR cannot lose a field. */
     if (s_flight_window) {
@@ -218,12 +217,6 @@ static void display_fb(uint64_t dispfb)
             ++hw_stats.deferred_flips;
         }
         EIntr();
-        return;
-    }
-    if (s_flight_window && !in_vblank()) {
-        s_pending_fb = dispfb;
-        s_flip_pending = 1;
-        ++hw_stats.deferred_flips;
         return;
     }
 #endif
@@ -805,8 +798,7 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
         else if (g_gs_hires && w <= 320 && h <= 240) fx = fy = 2 << 16;
         else fx = fy = 1 << 16;
         /* (EDGE SMOOTHING has a third buffer) */
-        const GsMap *map = gs_layout(hd, fy, g_gs_samples,
-                                     g_gs_mipmaps, g_gs_bloom, g_gs_shafts);
+        const GsMap *map = gs_layout(hd, fy, g_gs_samples, g_gs_mipmaps);
         if (fx != s_sfx || fy != s_sfy || beside != s_beside || memcmp(map, &s_map, sizeof s_map)) {
             targets_drop();
             s_beside = beside;

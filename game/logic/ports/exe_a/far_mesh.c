@@ -63,7 +63,7 @@ u32 display_spare(u32 steady, u32 least, u32 most);
 /* corners: (-x,-z) (+x,-z) (-x,+z) (+x,+z); edge: the same from the nearest
  * vertex alone; top, foot: the model's height extremes (y down); middle: the
  * lowest point of its middle (land_hide.h) */
-typedef struct { u32 addr; s16 corner[4], edge[4]; u32 rgb; s16 top, foot, middle; u8 state, cliff; } FmModel;
+typedef struct { u32 addr; s16 corner[4], edge[4]; u32 rgb; s16 top, foot, middle; u8 state, cliff, solid; } FmModel;
 static FmModel s_fm[MAP_TILES];
 u32 g_land_lower, g_land_hidden;
 s32 g_land_view[6];
@@ -197,7 +197,7 @@ static int summarize(FmModel *m, u32 addr)
         vx[3 * g + 2] = (s16)w2; vy[3 * g + 2] = (s16)(w2 >> 16); vz[3 * g + 2] = (s16)w4;
     }
     /* colour: texels sampled over each quad, times its colour, by area */
-    float sum[3] = { 0, 0, 0 }, weight = 0, cover = 0, low = -32768.0f;   /* (cover, low: of the tile's middle, middle_part) */
+    float sum[3] = { 0, 0, 0 }, weight = 0, all = 0, cover = 0, low = -32768.0f;   /* (all: what opaque faces fill of the tile, from above; cover, low: of its middle, middle_part) */
     static u8 seen[258];
     memset(seen, 0, sizeof seen);
     for (u32 gouraud = 0; gouraud < 2; ++gouraud) {
@@ -218,6 +218,7 @@ static int summarize(FmModel *m, u32 addr)
             const u32 hits = quad_colour(p, gouraud, qs);
             if (!hits) continue;
             for (u32 j = 0; j < 4; ++j) seen[k[j]] = 1;
+            if (hits == 16 && !(mem_r32(p + 32) >> 24 & 2u)) all += area - 1.0f;
             if (hits == 16 && !(mem_r32(p + 32) >> 24 & 2u))
                 for (u32 j = 0; j < 2; ++j) cover += middle_part((const s16[3][3]){ { vx[k[j]], vy[k[j]], vz[k[j]] },
                     { vx[k[j + 1]], vy[k[j + 1]], vz[k[j + 1]] }, { vx[k[j + 2]], vy[k[j + 2]], vz[k[j + 2]] } }, &low);
@@ -302,6 +303,7 @@ static int summarize(FmModel *m, u32 addr)
     m->top = 0x7FFF; m->foot = -0x8000;
     for (s32 i = 0; i < nv; ++i) { if (vy[i] < m->top) m->top = vy[i]; if (vy[i] > m->foot) m->foot = vy[i]; }
     if (weight <= 0) return 0;
+    m->solid = !m->cliff && fabsf(all - (float)FM_TILE * FM_TILE) < 4.0f * FM_TILE;
     m->middle = fabsf(cover - 4.0f * FM_MIDDLE * FM_MIDDLE) < 2.0f * FM_MIDDLE ? (s16)ceilf(low) : 0x7FFF;   /* (none of it open, none twice) */
     m->rgb = clampu8((s32)(sum[0] / weight)) | clampu8((s32)(sum[1] / weight)) << 8 | clampu8((s32)(sum[2] / weight)) << 16;
     return 1;
@@ -355,12 +357,14 @@ static inline const FmModel *tile(s32 tx, s32 tz, int *ready)
     return m->state == 1 ? m : NULL;
 }
 
-/* The lowest point of a model's middle (y down), FM_MIDDLE to each side; below
- * everything if opaque faces do not fill it, or it is not summed up yet. */
-int far_land_floor(u32 index)
+/* The lowest point (y down) of a model that is solid ground all over its tile
+ * (whole), and of its middle alone, FM_MIDDLE to each side; below everything if
+ * opaque faces do not fill it, or it is not summed up yet. */
+int far_land_floor(u32 index, int whole)
 {
     const FmModel *m = &s_fm[index & (MAP_TILES - 1)];
-    return index && m->state == 1 ? m->middle : 0x7FFF;
+    if (!index || m->state != 1) return 0x7FFF;
+    return !whole ? m->middle : m->solid ? m->foot : 0x7FFF;
 }
 
 /* The mesh's vertices, one per tile corner, worked out once per map: the
@@ -462,12 +466,7 @@ static u16 s_strips[2][FM_MAX_STRIPS];
 typedef struct { s32 x16, y16; u32 rgba; u8 ok; float rx, ry, rz; } FmPoint;   /* (VU1: rx, ry, rz and the colour in rgba) */
 
 /* VU1 projects and hazes the mesh (runtime/src/vu/vu1_mesh.vsm) when the
- * renderer can: the EE only finds the land's corners. 0: the EE does it all,
- * as before. */
-#ifndef FAR_MESH_VU
-#define FAR_MESH_VU 1
-#endif
-int g_far_mesh_vu = FAR_MESH_VU;
+ * renderer can: the EE only finds the land's corners. */
 static int s_vu;
 int display_far_mesh_vu_ok(void);
 void display_far_mesh_frame(u32 ot_entry, const FarMeshFrame *f);
@@ -492,11 +491,6 @@ typedef struct {
  * per vertex, haze += (warm - haze) x cos^2 (angle to the sun) x the haze
  * amount, warm being the haze moved 80% of the way to the sun's colour.
  * effects_draw.c hands over the sun each frame (sun_flare's record). */
-#ifdef NO_AERIAL_SUN
-int g_aerial_sun = 0;   /* (test builds: A/B) */
-#else
-int g_aerial_sun = 1;                 /* (0: one haze colour everywhere, as before) */
-#endif
 static s32 s_sun_dir[3], s_sun_rgb, s_sun_ok;
 void far_mesh_sun(s32 dx, s32 dy, s32 dz, u32 rgb, int ok)
 {
@@ -507,7 +501,7 @@ void far_mesh_sun(s32 dx, s32 dy, s32 dz, u32 rgb, int ok)
 static void sun_frame(FmFrame *f)
 {
     for (u32 c = 0; c < 3; ++c) f->sun[c] = f->tint[c] = 0.0f;
-    if (!g_aerial_sun || !s_sun_ok) return;
+    if (!s_sun_ok) return;
     const float x = (float)s_sun_dir[0], y = (float)s_sun_dir[1], z = (float)s_sun_dir[2];
     const float len = sqrtf(x * x + y * y + z * z);
     if (len <= 0.0f) return;
@@ -571,11 +565,6 @@ static void vu0_frame(const FmFrame *f)
  * and the change of cell size no longer pops. Per ring: where the morph
  * starts and its inverse length (view depth), and the coarser step (0: the
  * outermost ring, no morph). */
-#ifdef NO_RING_MORPH
-int g_ring_morph = 0;   /* (test builds: A/B) */
-#else
-int g_ring_morph = 1;   /* (0: rings switch cell size outright, as before) */
-#endif
 static float s_morph0, s_morph_inv, s_morph_inv2;
 static s32 s_morph_step2;   /* (a power of two) */
 
@@ -849,9 +838,8 @@ static void class_row(s32 step, s32 zc, s32 x0, s32 x1, u8 *out)   /* cells x0..
  * a bay entering from one side), and the quad bridged it with land. Empty
  * tiles are rare in the game's maps (a few cells on missions 13 and 14;
  * none in 1, 8, 9-12, 28), but the Mission Builder paints EMPTY (all sea)
- * maps and shores. Such a cell is mixed: no quad; with LAND TOPOLOGY
- * fl_patch draws its tiles instead, and without it the sky's ground band
- * (the sea's colour) shows through. */
+ * maps and shores. Such a cell is mixed: no quad,
+ * fl_patch draws its tiles instead. */
 static inline int cell_covered(s32 x, s32 z, s32 step)
 {
     for (s32 j = 0; j < step; ++j) {
@@ -1421,7 +1409,7 @@ static int fl_tiles(const FlRows *w, s32 b, int dir)
     else {
         FarLandStrip *s = &s_fl_strip[w->buf][s_fl_ns++];
         s->cols = 0; s->skip = (u16)(4 * quads);
-        s->patch = NULL; s->runs = &to->run[s_fl_runs]; s->nruns = runs - s_fl_runs;
+        s->runs = &to->run[s_fl_runs]; s->nruns = runs - s_fl_runs;
     }
     s_fl_runs = runs; s_fl_made = made; s_patch_used += 4 * quads;
     g_land_patch_quads += quads;
@@ -1868,7 +1856,7 @@ void far_mesh(u32 ot_entry, u32 buf, const float r[3][3], s32 cam_x, s32 cam_y, 
         for (u32 c = 0; c < 3; ++c) f.fc8i[c] = (haze >> (8 * c)) & 255u;
     }
     sun_frame(&f);
-    s_vu = g_far_mesh_vu && display_far_mesh_vu_ok();
+    s_vu = display_far_mesh_vu_ok();
     static FarMeshFrame s_mf[2];
     if (s_vu) {
         FarMeshFrame *m = &s_mf[buf];
@@ -1949,7 +1937,7 @@ restart_land:
          * before the edge (none for the outermost ring, or if hi_d is the
          * horizon) */
         s_morph_step2 = 0;
-        if (g_ring_morph && ring < 3 && hi_d == ring_in[ring + 1]) {
+        if (ring < 3 && hi_d == ring_in[ring + 1]) {
             const float end = hi_d - (float)(step * FM_TILE), len = 0.3f * (hi_d - ring_in[ring]);
             if (len > 0.0f && end > ring_in[ring]) {
                 s_morph0 = end - len; s_morph_inv = 1.0f / len; s_morph_step2 = ring_step[ring + 1];

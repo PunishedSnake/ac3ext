@@ -219,8 +219,7 @@ void gsb_far_land(RasterState *rs, const FarLandStrip *st, uint32_t n, const Far
         if (!s->cols) {
             /* The two programs share projection and haze constants.
              * The next land strip restores all of its per-strip data. */
-            if (s->nruns) far_patch_runs(f, s);
-            else far_mesh_vu(rs, s->patch, s->skip, &s->skip, 1, NULL, FAR_MESH_PRIM);
+            far_patch_runs(f, s);
             continue;
         }
         float col[3];

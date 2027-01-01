@@ -31,7 +31,6 @@ extern const uint8_t vu1_far_code[], vu1_far_code_end[], vu1_mesh_code[], vu1_me
 #define VU_MESH_PROG    1024
 #define VU_LAND_PROG    1152
 #define VU_CLIP_PROG    1288                  /* (to 1889 of 2048) */
-int g_gs_vu1 = 0;                             /* (development switch: 0 = EE-built packets) */
 
 #define VIF_STCYCL(cl, wl) (0x01000000u | (wl) << 8 | (cl))
 #define VIF_UNPACK(cmd, n, usn, a) ((uint32_t)(cmd) << 24 | ((uint32_t)(n) & 0xFF) << 16 | (usn) << 14 | (a))

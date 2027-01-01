@@ -212,16 +212,19 @@ static void start_votes(const u16 *grid, s32 cx, s32 cz)
     static u32 generation;
     if (generation == g_map_generation || !gsb_mip_map_vote || !grid) return;
     generation = g_map_generation;
+    /* (each material once, as the draws will ask for it: once a picture and table, however many tiles show it) */
     enum { ABOUT = 24 };
+    static u32 uses[FT_TABLES];
+    memset(uses, 0, sizeof uses);
     for (s32 tz = cz - ABOUT; tz <= cz + ABOUT; ++tz) for (s32 tx = cx - ABOUT; tx <= cx + ABOUT; ++tx) {
         const u32 model = grid[256 * ((u32)tz & 255u) + ((u32)tx & 255u)];
-        if (!model || !s_table_of[model]) continue;
-        const FarVuTable *t = &s_table[s_table_of[model] - 1];
-        for (u32 bits = s_table_uses[model]; bits; bits &= bits - 1) {
-            const u32 key = t->key[ac3_low_bit(bits)];
+        if (model && s_table_of[model]) uses[s_table_of[model] - 1] |= s_table_uses[model];
+    }
+    for (u32 t = 0; t < g_tables; ++t)
+        for (u32 bits = uses[t]; bits; bits &= bits - 1) {
+            const u32 key = s_table[t].key[ac3_low_bit(bits)];
             gsb_mip_map_vote(key & 0xFFFFu, key >> 16, 1);
         }
-    }
 }
 
 static const FtModel *model_of(u32 index, u32 addr)
@@ -378,7 +381,6 @@ static u32 s_nn, s_nq, s_nbuf, s_nlive;
 int g_second_view;            /* (frame_draw.c) the tiles being drawn are that view's */
 static u32 s_nq_end = NQ_MAX;
 static u32 s_nview_ot, s_nview_tick;   /* the frame the list belongs to */
-u32 g_second_tiles;           /* (cumulative) */
 #define NEAR_PLAIN 0x8000u    /* in a tile's slot (runtime/src/gpu/gpu_hooks.c) */
 static s32 s_band_slot[17];                         /* the palette bands' entries, far to near */
 static u32 s_nbands;
@@ -624,7 +626,6 @@ int near_vu_tile(u32 index, u32 addr, s32 ox, s32 oy, s32 oz, int clip)
     static u16 qe[4096];
     if (m->nq > sizeof qe / sizeof qe[0]) return 0;
     const u32 plain = g_second_view ? NEAR_PLAIN : 0u;
-    g_second_tiles += plain != 0;
     const FarVuFrame *fr = &s_nframe[s_nbuf];
     const float r20 = fr->r[2][0], r21 = fr->r[2][1], r22 = fr->r[2][2];
     /* the tile's quads as TERRAIN VARIETY changes them, kept (NvCache) */

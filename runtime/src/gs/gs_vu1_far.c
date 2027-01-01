@@ -796,8 +796,8 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
 
 
 /* Extend an existing local table only at the exact IDs already stored in
- * the tile. On a conflict, unpublished suffix entries are ignored. A
- * ninth distinct key necessarily disagrees with some occupied slot. */
+ * the tile. On a conflict, unpublished suffix entries are ignored. One
+ * distinct key too many necessarily disagrees with some occupied slot. */
 static int vuf_join(FarVuFrame *local, const FarVuTile *next)
 {
     if (!next->nq || next->nq > VUF_CHUNK) return 0;

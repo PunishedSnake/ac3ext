@@ -250,7 +250,7 @@ static int fogpal_clut(int y, uint64_t *texclut)
     return CLUT_BLK;
 }
 
-/* The rows as they stand at another band's turn (gpu_hooks.c, near_all): set
+/* The rows as they stand at another band's turn (layers.c, near_interval): set
  * n's and the lights of its shade, each place << 16 | colour, place = row << 4
  * | x. 0: that set has not been seen yet. fogpal_keep/back: as they were. */
 static uint16_t s_fr_kept[64], s_fr_own_kept[64][16] __attribute__((aligned(16)));

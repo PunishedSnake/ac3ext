@@ -308,7 +308,7 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
          * (texture cache on) goes too: its coordinates moved to its corner
          * (scale 1, so they stay bytes) and its own S and T per texel; HD
          * replacements (coordinates scaled past a byte) stay on the EE, as
-         * do framebuffers and decals. g_vu_images 0: images on the EE. */
+         * do framebuffers and decals. */
         uint32_t vu_uv[4];
         int vu_image = 0;
         if (rep && s_tex_src == 2 && ru.scale == 1) {
@@ -319,7 +319,7 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
             }
         }
         const int stream = tex && persp && !p.semi && zmode == 1;
-        if ((g_gs_vu1 || stream) && (!rep || vu_image) && s_fb_t < 0 && !g_gs_drawpath) {
+        if (stream && (!rep || vu_image) && s_fb_t < 0 && !g_gs_drawpath) {
 #ifdef AC3_NATIVE_PS2
             ++hw_stats.model_vu;
             hw_stats.strip_quads += quad;

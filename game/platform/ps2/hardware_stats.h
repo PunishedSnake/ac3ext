@@ -33,10 +33,6 @@ struct hardware_stats {
     uint32_t vuf_ticks, vif_ticks, send_ticks, packet_waits;
     uint32_t arena_conflicts, arena_drains, arena_ticks, arena_max;
     uint32_t detail_setups, detail_reuse, detail_neutral;
-    uint32_t remap_joins, remap_splits;
-#ifdef AC3_TEST_SCRIPT
-    uint32_t remap_checked, remap_bad;
-#endif
     uint32_t mip_priority_wait, mip_pressure, mixed_joins, wide_joins, local_joins, material_unchanged;
     uint32_t material_sent, material_saved, far_groups, far_tiles, snapshots;
     uint32_t fb_changes, fb_same_blank;
@@ -54,7 +50,7 @@ struct hardware_stats {
     uint32_t model_ee, strip_quads, palette_moves, page_hits, page_misses;
     uint32_t model_vu, native_peak, native_in, native_drawn;
     uint32_t mip_memo_hits, mip_pressure_repeats, mip_pending, mip_pinned, mip_early, mip_conv_wide;
-    uint32_t mip_asks, mip_builds[3], mip_pairs, mip_pages, mip_kept_lost, mip_missing, mip_deferred;
+    uint32_t mip_asks, mip_builds[3], mip_pairs, mip_pages, mip_missing, mip_deferred;
     /* (Stage M attribution, gs_imgcache.c: why mip levels went; readbacks and
      * raw image tile reads made while building levels, by the read that made
      * them; base pages turned into mip slots) */

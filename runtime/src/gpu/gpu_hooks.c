@@ -230,16 +230,16 @@ void display_near_vu(uint32_t ot_entry, const FarVuFrame *frame, const FarVuTile
     nl->n = n;
 }
 
-/* ---- the whole near ground at once (legacy path, near_all) ----
+/* ---- the near ground in as few calls as its order allows (layers.c) ----
  * Its tiles waited for their band's palettes: a call to VU1 a band and table,
  * each between other drawing, all of the drawing state set up again and the
  * EE's code cache started over. The palettes of every band are known before
- * the first is drawn (gs_fogpal.c), so the opaque tiles all go when the first
- * is due, far to near, under everything else of the world: the depth buffer
- * settles the rest. The game's producers say which set belongs to which entry
+ * the first is drawn (gs_fogpal.c), so the opaque tiles go with the first that
+ * is due, far to near, up to the next thing of the world that must see the
+ * picture as it stands (near_interval): the depth buffer settles the rest.
+ * The game's producers say which set belongs to which entry
  * and what the blinking lights are (display_fog_light, display_fog_bands).
- * In their place stay: tiles with a half transparent material, and what lies
- * nearer than a copy of the screen (s_copy_thr). */
+ * Tiles with a half transparent material stay in their place. */
 #define FOG_LIGHTS 32
 uint32_t g_near_once_tiles, g_near_once_left;
 static struct { uint32_t base; int begun, ready, full; int16_t slot[16]; uint8_t n[16]; uint32_t light[16][FOG_LIGHTS]; } s_bands[2];
@@ -279,44 +279,6 @@ static int near_set(int k, int slot)
     return set;
 }
 #include "layers.c"
-
-/* Legacy comparison only. */
-static int near_all(NearList *nl)
-{
-    int gsb_fog_use(int set, const uint32_t *lights, int n), gsb_copy_threshold(void);
-    void gsb_fog_keep(void), gsb_fog_back(void), gsb_vu_far_near(int near);
-    const int k = bands_of(nl->base);
-    if (k < 0 || !s_bands[k].ready) return 0;
-    s_bands[k].ready = 0;
-    const int stop = gsb_copy_threshold();
-    uint32_t left = 0, at = 0;
-    int bad = 0;
-    gsb_fog_keep();
-    while (at < nl->n) {
-        const int slot = (int)near_slot(nl->slot[at]);
-        const int set = near_set(k, slot);
-        uint32_t end = at;
-        while (end < nl->n && (int)near_slot(nl->slot[end]) == slot) ++end;
-        if (slot <= stop || set < 0 || bad || !gsb_fog_use(set, s_bands[k].light[set], s_bands[k].n[set])) {
-            bad |= slot <= stop;
-            for (; at < end; ++at, ++left) { nl->tiles[left] = nl->tiles[at]; nl->slot[left] = nl->slot[at]; }
-            continue;
-        }
-        while (at < end) {
-            if (!near_eligible(nl, &nl->tiles[at])) { nl->tiles[left] = nl->tiles[at]; nl->slot[left++] = nl->slot[at++]; continue; }
-            const uint32_t plain = nl->slot[at] & NEAR_PLAIN, from = at;
-            while (at < end && (nl->slot[at] & NEAR_PLAIN) == plain && near_eligible(nl, &nl->tiles[at])) ++at;
-            gsb_vu_far_near(plain ? 2 : 1);
-            gsb_vu_far(&s_rs, nl->frame, &nl->tiles[from], (int)(at - from));
-            g_near_once_tiles += at - from;
-        }
-    }
-    gsb_vu_far_near(0);
-    gsb_fog_back();
-    nl->n = left;
-    g_near_once_left += left;
-    return 1;
-}
 
 /* the waiting tiles of list nl at entries >= slot */
 static void near_flush(NearList *nl, int slot)

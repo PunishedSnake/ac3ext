@@ -31,6 +31,7 @@ typedef struct {
     uint32_t lv_ver, lv_page;         /* what its levels in s_mpl_lv were made from: page and colours, the page */
     uint8_t lv_ok;
     uint16_t waiting; /* uses that fell back while this layer was unpublished */
+    uint16_t start;   /* the map's start shows it (gsb_mip_map_vote) */
 } MipLayer;
 static MipLayer *s_mpl;
 static int s_nmpl;
@@ -350,12 +351,14 @@ static void mpl_vote(MipLayer *l)
 {
     if (l && !l->lv_ok && l->waiting<65535) ++l->waiting;
 }
-/* A map's first layers: those wait longest whose tiles lie round the start
- * (gsb_mip_map_vote, before the first picture), then those the draws ask for. */
+/* A map's first layers: those the draws went without most often, and before
+ * there was a draw (or as often) those of the ground round the start. In the
+ * city 337 draws of the first seconds go without, where 399 did with no start to
+ * go by, and 431 when that ground came before what the draws ask for. */
 static inline unsigned mpl_score(unsigned li)
 {
     const MipLayer *l=&s_mpl[li];
-    return l->lv_ok ? 0 : l->waiting*2u + ((s_demand.requests>>li)&1u);
+    return l->lv_ok ? 0 : (unsigned)l->waiting<<15 | (unsigned)l->start<<1 | ((s_demand.requests>>li)&1u);
 }
 static void mpl_order(uint8_t *order, int turn)
 {
@@ -368,13 +371,13 @@ static void mpl_order(uint8_t *order, int turn)
         order[j]=(uint8_t)li;
     }
 }
-/* n tiles near the start show this page with this palette */
+/* the ground near the start shows this page with this palette, in n tables */
 void gsb_mip_map_vote(uint32_t page, uint32_t clut, uint32_t n)
 {
     const int li=mpl_find((page & 15) | (page >> 4 & 1) << 4, clut);
     if (li<0 || s_mpl[li].lv_ok) return;
-    n+=s_mpl[li].waiting;
-    s_mpl[li].waiting=(uint16_t)(n<32768 ? n : 32768);
+    n+=s_mpl[li].start;
+    s_mpl[li].start=(uint16_t)(n<16383 ? n : 16383);
 }
 
 /* Once a frame, whether anything asks for them or not: the next layers

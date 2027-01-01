@@ -60,8 +60,7 @@ typedef struct {
 typedef struct {
     const uint32_t *h[2], *c[2], *cc[2];   /* rows A and B (A first in the strip) */
     uint16_t skip, cols;                   /* the first vertex drawn in the rows, columns drawn (>= 2) */
-    const FarMeshVertV *patch;            /* cols == 0: tile faces, skip is their vertex count: a strip of quads of four */
-    const FarPatchRun *runs;               /* with two repeats between, copied into the stream, or (nruns) runs of faces read in place */
+    const FarPatchRun *runs;               /* cols == 0: tile faces in runs, read where they lie; skip is their vertex count */
     uint32_t nruns;
     float org[4];                          /* the first A vertex at height 0: relative to the camera (x, ground y, z), - */
     float ab[4];                           /* from an A vertex to its B vertex (world axes), - */

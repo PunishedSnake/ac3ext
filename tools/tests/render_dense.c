@@ -32,6 +32,7 @@ u32 apply_rot_matrix_lv(u32 v, u32 out) { v3_long_put(out, in_view(v3_long_at(v)
 #undef near_vu_end
 #undef terrain_bound
 struct ac3_state g_ac3;
+EpStats ep_stats;
 #include "logic/settings.c"
 Corner g_corner_beside[256];
 s32 g_view_squeeze = 65536, g_haze_shift;
@@ -226,10 +227,25 @@ static void bands(void)
         assert(t->local_mats && !t->material_mask);
         for (u32 j = 0; j < t->nq; ++j) {
             const uint32_t *q = t->quads + j * FAR_VU_QUAD_WORDS;
-            assert(q[8] == (0x100 | (j & 7)));
+            assert(q[8] == (0x100 | (j & (FAR_VU_MATS - 1))));
             assert(s_vq[q[0]][8] == (0x100 | (q[0] & 7)));
         }
     }
+    /* with the map's numbers: each piece says exactly the materials its quads name (up to FAR_VU_MATS) */
+    s_model[0].mat_over = 0; s_model[0].table = 1;
+    for (u32 i = 0; i < 64; ++i) s_vq[i][8] = 0x100 | (i * 5 + i / 9) % FAR_VU_MATS;
+    s_nn = s_nq = 0;
+    assert(near_vu_tile(0, 1, 0, 0, 7872, 0) && s_nn == 18);
+    u32 all = 0;
+    for (u32 i = 0; i < s_nn; ++i) {
+        const FarVuTile *t = &s_ntile[0][i];
+        u32 mask = 0;
+        for (u32 j = 0; j < t->nq; ++j) mask |= 1u << (t->quads[j * FAR_VU_QUAD_WORDS + 8] & 255);
+        assert(!t->local_mats && t->table == 1 && t->material_mask == mask);
+        all |= mask;
+    }
+    assert(all == (1u << FAR_VU_MATS) - 1);
+    s_model[0].mat_over = 1; s_model[0].table = 0;
     s_nn = s_nq = 0;
     assert(near_vu_tile(0, 1, 0, 0, 12000, 0) && s_ntile[0][0].local_mats);
     s_model[0].nq = 4097;
@@ -299,12 +315,10 @@ static void tables(void)
         }
     }
     assert(most > 10 && shared > 1000 && alone > 20);
-    /* the order: by table, in each those that fade by their depth, equal ones as they came;
-     * or (native_batch +4194304) those that fade of every table first */
+    /* the order: by table, in each those that fade by their depth, equal ones as they came */
     for (int t = 0; t < 50; ++t) {
         const u32 n = 1 + RND(FT_VTILES);
         static struct { u32 key, band, n; } to[FT_VTILES];
-        g_vu_table_order = t & 1;
         FtPick p = { 0, 0, FT_VBANDS };
         for (u32 b = 0; b < FT_VBANDS; ++b) { s_vband[b] = FT_NONE; s_sizes[b] = 0; }
         for (u32 i = 0; i < n; ++i) {
@@ -330,7 +344,6 @@ static void tables(void)
         }
     }
     #undef RND
-    g_vu_table_order = 1;
     memset(map_models, 0, sizeof map_models);
     ++g_map_generation;
 }
@@ -351,7 +364,6 @@ static void setting_values(void)
         }
         g_setting[i] = def;
     }
-    assert(k_settings[SET_NATIVE_BATCH].count == 1 << 24);
 }
 
 /* The second terrain view (g_second_view): on in the first one's list and
@@ -552,10 +564,6 @@ static void thin_faces(void)
     mem_w32(work + 12, 1);
     for (int i = 0; i < 4; ++i) mem_w16(work + 676 + 2*i, i < 2 ? 32760 : 32776);
     collected = 0;
-    g_layer_quads = 0;
-    model_stored_quads(work);
-    assert(!collected);
-    g_layer_quads = 1;
     model_stored_quads(work);
     assert(collected == 1 && s_got[0].slot == 2048);
     collected = -1;
@@ -564,19 +572,20 @@ static void thin_faces(void)
 static void colours(void)
 {
     FarVuFrame f;
-    u32 q[18 * FAR_VU_QUAD_WORDS] = {0};
-    for (u32 i = 0; i < 18; ++i) {
+    enum { M = FAR_VU_MATS, Q = 2 * M + 2 };
+    u32 q[Q * FAR_VU_QUAD_WORDS] = {0};
+    for (u32 i = 0; i < Q; ++i) {
         u32 *at = q + i * FAR_VU_QUAD_WORDS;
         at[1] = (i / 2) << 16;
         at[2] = 9u << 16;
         at[4] = i << 24;
         at[8] = 0xab00;
     }
-    for (u32 i = 0; i < 18;) {
+    for (u32 i = 0; i < Q;) {
         u32 *at = q + i * FAR_VU_QUAD_WORDS;
-        const u32 n = far_material_run(&f, at, at, 18 - i);
-        assert(n == (i == 16 ? 2 : 8));
-        assert(far_material_run(&f, at, NULL, 18 - i) == n);
+        const u32 n = far_material_run(&f, at, at, Q - i);
+        assert(n == (i == 2 * M ? 2 : M));
+        assert(far_material_run(&f, at, NULL, Q - i) == n);
         for (u32 j = 0; j < n; ++j) {
             assert(at[j * FAR_VU_QUAD_WORDS + 8] == (0xab00 | j));
             assert(f.mat_key[j] == (((i + j) / 2) << 16 | 9));
@@ -611,20 +620,6 @@ static void colours(void)
     mem_w16(w + 54, (u16)-1535);
     dark_sky_ramp(w, 256, 2);
     assert(mem_r16s(w + 54)==-1535);
-    g_setting[SET_RENDER_RECOVERY]=32;
-    mem_w16(w + 54,(u16)-4096);
-    dark_sky_ramp(w,256,2);
-    assert(mem_r16s(w+54)==-2560 && mem_r16s(w+46)==-8192 && !mem_r16(w+62));
-    mem_w32(w+248,0x303030);
-    dark_sky_ramp(w,256,2);
-    assert(mem_r16s(w+54)==-2560);
-    /* Equal RGB distance. Green below deserves more height than blue above. */
-    mem_w32(w+248,0); mem_w32(w+252,0x200000); mem_w32(w+256,0x202000);
-    mem_w16(w+54,(u16)-4096);
-    dark_sky_ramp(w,256,2);
-    assert(mem_r16s(w+54)==-5632 && mem_r32(w+252)==0x200000);
-    mem_w32(w+256,0x303030);
-    g_setting[SET_RENDER_RECOVERY]=0;
     mem_w32(w + 252, 0x202020);
     g_setting[SET_SMOOTH_SKY] = 0;
     s32 prev = -1535;
@@ -647,10 +642,9 @@ static void colours(void)
 /* A patch of three quarters of the lines, 24 tiles wide, four quads per tile. The first list stays
  * live while the second replays every key. No victim may touch it. */
 #define PATCH (NVC * 3 / 4)
-static int dense_patch(int wide)
+static int dense_patch(void)
 {
     int slots[PATCH], held = 0;
-    g_near_wide = wide;
     memset(s_nvc, 0, sizeof s_nvc);
     memset(s_nvc_pins, 0, sizeof s_nvc_pins);
     for (int list = 0; list < 2; ++list) {
@@ -682,11 +676,8 @@ static void detail_lifetime(void)
 {
     const NvCache tile = {-3, 7, 42, 1};
     int cached;
-    u32 rounded = 0, packed = 0;
+    u32 packed = 0;
     for (u32 n = 1; n <= 64; ++n) {
-        g_compact_spans = 0;
-        rounded += cache_span(n);
-        g_compact_spans = 1;
         const u32 span = cache_span(n);
         packed += span;
         for (u32 h = 0; h < NVC; ++h)
@@ -698,19 +689,17 @@ static void detail_lifetime(void)
             }
         assert(span * NVC_Q >= n && span <= 16 && span * NVC_Q - n < 4);
     }
-    printf("1..64 quad requests in four-quad cells %u -> %u\n",rounded,packed);
-    assert(packed == 544 && packed < rounded);
+    assert(packed == 544);
     for (u32 span = 1; span <= 16; span *= 2) {
         memset(s_nvc, 0, sizeof s_nvc);
         memset(s_nvc_pins, 0, sizeof s_nvc_pins);
-        g_near_wide = 0;
-        for (int i = 0; i < 4; ++i) {
+        for (int i = 0; i < 8; ++i) {
             int id = near_cache_slot(tile, span, &cached);
             assert(id >= 0 && !cached && !(id & (span - 1)));
             s_nvc_pins[i & 1][id >> 5] |= 1u << ((id + span - 1) & 31);
         }
-        assert(near_cache_slot(tile, span, &cached) < 0);
-        g_near_wide = 1;
+        assert(near_cache_slot(tile, span, &cached) < 0);          /* (eight places, all in use) */
+        memset(s_nvc_pins, 0, sizeof s_nvc_pins);
         int id = near_cache_slot(tile, span, &cached);
         assert(id >= 0 && !cached);
         for (u32 j = 0; j < span; ++j) s_nvc[id + j] = tile;
@@ -729,51 +718,7 @@ static void detail_lifetime(void)
     assert(near_cache_slot(tile, 8, &cached) < 0 && !cached);
     memset(s_nvc_pins, 0, sizeof s_nvc_pins);
 
-    /* Competing one-quad tiles. A tag hit in a later probe beats a
-     * reusable but stale primary once this arena has retired. */
-    s_detail_frame = 1;
-    g_detail_wide = 0;
-    DetailCell *first = detail_single(0, -32, 16, 42, 3, 2);
-    assert(first);
-    first->frame = 1;
-    assert(!detail_single(0, -32, 16, 42, 3, 2));
-    g_detail_wide = 1;
-    DetailCell *alt = detail_single(0, -32, 16, 42, 3, 2);
-    assert(alt && alt != first);
-    *alt = (DetailCell){.x=-32, .z=16, .addr=42, .gen=s_nvc_gen, .frame=1, .index=3, .level=2};
-    for (int i = 0; i < 2; ++i) {
-        DetailCell *other = detail_single(0, -32, 16, 42, 3, 2);
-        assert(other && other != first && other != alt);
-        other->frame = 1;
-    }
-    assert(!detail_single(0, -32, 16, 42, 3, 2));
-    g_cache_rescue = 1;
-    assert(detail_single(0,-32,16,42,3,2) && g_rescue_detail);
-    g_cache_rescue = 0;
-    assert(detail_single(1, -32, 16, 42, 3, 2));
-    ++s_detail_frame;
-    assert(detail_single(0, -32, 16, 42, 3, 2) == alt);
-    assert(detail_single(0, -32, 16, 42, 4, 2) == first);
-
-    DetailTag tags[NVC] = {0}, key = {1, 1, 42, 3, 2, 37, -5, 6};
-    int hit;
-    int id = detail_slot(tags, key, 16, &hit);
-    assert(id >= 0 && !(id & 15) && !hit);
-    for (int i = 0; i < 16; ++i) tags[id+i] = key;
-    assert(detail_slot(tags, key, 16, &hit) != id && !hit);
-    ++key.frame;
-    assert(detail_slot(tags, key, 16, &hit) == id && hit);
-    ++tags[id+6].gen;
-    detail_slot(tags, key, 16, &hit);
-    assert(!hit);
-    for (int i = 0; i < NVC; ++i) tags[i].frame = key.frame;
-    assert(detail_slot(tags, key, 16, &hit) == -1 && !hit);
-    g_cache_rescue=1;
-    assert(detail_slot(tags,key,16,&hit)==-1 && !hit);
-    u32 free_id=cache_probe((u32)key.x*17u+(u32)key.z*61u,8,16,16);
-    for (u32 j=0;j<16;++j) tags[free_id+j]=(DetailTag){0};
-    assert(detail_slot(tags,key,16,&hit)==(int)free_id && !hit);
-    g_cache_rescue=0;
+    DetailTag key = {1, 1, 42, 3, 2, 37, -5, 6};
     for (u32 pass=1;pass<=6;pass++) {
         tail_begin(0);
         key.frame=s_tail_pass[0];
@@ -797,6 +742,73 @@ static void detail_lifetime(void)
     memset(s_near_written,0,sizeof s_near_written);
 }
 
+/* land_hide.h: whatever it hides, no ray from the eye reaches. Random land of
+ * plateaus (all of a tile solid, or its middle alone), random cameras; each tile
+ * that is hidden is looked at again with rays to its highest point, which must
+ * all pass somewhere under the lowest point of something solid. */
+static s16 hide_foot[256], hide_middle[256];
+int far_land_floor(u32 index, int whole) { return whole ? hide_foot[index] : hide_middle[index]; }
+static u32 hide_rand(void) { static u32 r = 4711; r = r * 1664525u + 1013904223u; return r >> 8; }
+static int under_ground(const u16 *grid, const float eye[3], const float to[3])
+{
+    for (int i = 1; i < 2000; ++i) {
+        const float k = (float)i / 2000.0f, x = eye[0] + (to[0] - eye[0]) * k, y = eye[1] + (to[1] - eye[1]) * k, z = eye[2] + (to[2] - eye[2]) * k;
+        const s32 tx = (s32)floorf(x / FT_TILE), tz = (s32)floorf(z / FT_TILE);
+        const u32 model = grid[256 * (tz + 128) + tx + 128];
+        if (y > hide_foot[model]) return 1;
+        if (fabsf(x - ((float)tx + 0.5f) * FT_TILE) <= 512.0f && fabsf(z - ((float)tz + 0.5f) * FT_TILE) <= 512.0f && y > hide_middle[model]) return 1;
+    }
+    return 0;
+}
+static void land_hides(void)
+{
+    static u16 grid[256 * 256];
+    static s16 top[256];
+    u32 hid = 0, asked = 0;
+    for (int world = 0; world < 120; ++world) {
+        s32 highest = 0;
+        hide_foot[0] = hide_middle[0] = 0x7FFF; top[0] = 0;
+        for (int m = 1; m < 256; ++m) {
+            const int kind = (int)(hide_rand() % 4);              /* open, its middle alone, solid */
+            const s16 foot = (s16)-(s32)(hide_rand() % 9000);
+            hide_foot[m] = kind > 1 ? foot : 0x7FFF;
+            hide_middle[m] = kind ? (s16)(foot - (s32)(hide_rand() % 800)) : 0x7FFF;
+            top[m] = (s16)(foot - 800 - (s32)(hide_rand() % 3000));
+            if (top[m] < highest) highest = top[m];
+        }
+        const u32 dense = 2 + hide_rand() % 6;
+        for (u32 i = 0; i < 256 * 256; ++i) grid[i] = hide_rand() % dense ? 0 : (u16)(1 + hide_rand() % 255);
+        for (int view = 0; view < 12; ++view) {
+            const s32 cam[3] = { (s32)(hide_rand() % 40000) - 20000, -(s32)(100 + hide_rand() % 7000), (s32)(hide_rand() % 40000) - 20000 };
+            const float yaw = (float)(hide_rand() % 6283) / 1000.0f, pitch = (float)((s32)(hide_rand() % 1200) - 600) / 1000.0f, roll = (float)(hide_rand() % 6283) / 1000.0f;
+            const float cy = cosf(yaw), sy = sinf(yaw), cp = cosf(pitch), sp = sinf(pitch), cr = cosf(roll), sr = sinf(roll);
+            const float right[3] = { cy, 0, -sy }, down[3] = { sy * sp, cp, cy * sp }, ahead[3] = { sy * cp, -sp, cy * cp };
+            float r[3][3];
+            for (int i = 0; i < 3; ++i) { r[0][i] = cr * right[i] + sr * down[i]; r[1][i] = cr * down[i] - sr * right[i]; r[2][i] = ahead[i]; }
+            hide_begin(grid, r, cam[0], cam[1], cam[2], 0, 0.62f, 0.47f, highest);
+            if (!s_hide.on) continue;
+            const float eye[3] = { (float)cam[0], (float)cam[1], (float)cam[2] };
+            for (s32 tz = -40; tz < 40; ++tz) for (s32 tx = -40; tx < 40; ++tx) {
+                const u32 model = grid[256 * (tz + 128) + tx + 128];
+                const float mx = ((float)tx + 0.5f) * FT_TILE, mz = ((float)tz + 0.5f) * FT_TILE;
+                const float w = (mx - eye[0]) * s_hide.fx + (mz - eye[2]) * s_hide.fz;
+                if (!model || w < FT_TILE) continue;
+                ++asked;
+                if (!hidden(mx - eye[0], mz - eye[2], top[model], 1449.0f)) continue;
+                ++hid;
+                for (int i = 0; i < 25; ++i) {
+                    const float to[3] = { mx + (float)(i % 5 - 2) * 512.0f, top[model], mz + (float)(i / 5 - 2) * 512.0f };
+                    const float tw = (to[0] - eye[0]) * s_hide.fx + (to[2] - eye[2]) * s_hide.fz, tv = (to[2] - eye[2]) * s_hide.fx - (to[0] - eye[0]) * s_hide.fz;
+                    if (fabsf(tv) > s_hide.side * tw) continue;    /* (beside the picture) */
+                    assert(under_ground(grid, eye, to));
+                }
+            }
+        }
+    }
+    printf("land that hides land: %u of %u tiles, none of them in sight\n", hid, asked);
+    assert(hid > 2000 && hid < asked);
+}
+
 int main(void)
 {
     dr_trail_line(0x302010, (Corner){.xy=21, .z=1234, .zs=3},
@@ -813,30 +825,24 @@ int main(void)
     assert(!drawn_state.line.trail && !drawn_state.line.z[0] && !drawn_state.line.z[1]);
     setting_values();
     settings_defaults();
-    assert(g_setting[SET_RENDER_BATCH] == 127 && settings_graphics() == GRAPHICS_ENHANCED);
+    assert(settings_graphics() == GRAPHICS_ENHANCED);
     settings_graphics_set(GRAPHICS_ORIGINAL);
     assert(settings_graphics() == GRAPHICS_ORIGINAL && !g_setting[SET_SMOOTH_SKY] && !g_setting[SET_VIEW_DISTANCE] && g_setting[SET_DITHER]);
-    assert(g_setting[SET_RENDER_BATCH] == 127 && g_setting[SET_FRAME_RATE] == k_settings[SET_FRAME_RATE].def);       /* (none of its business) */
+    assert(g_setting[SET_FRAME_RATE] == k_settings[SET_FRAME_RATE].def);       /* (none of its business) */
     settings_set(SET_SMOOTH_SKY, 1);
     assert(settings_graphics() == GRAPHICS_CUSTOM);
     settings_graphics_set(GRAPHICS_ENHANCED);
     for (int i = 0; i < SETTING_COUNT; ++i) assert(g_setting[i] == k_settings[i].def);
-    assert(settings_parse_line("render_batch=0") && !g_setting[SET_RENDER_BATCH]);
     assert(settings_parse_line("smooth_sky=0") && !g_setting[SET_SMOOTH_SKY]);
     char cfg[1024];
     assert(settings_format(cfg, sizeof cfg) < sizeof cfg - 1);
-    assert(strstr(cfg, "render_batch=0\n") && strstr(cfg, "smooth_sky=0\n"));
+    assert(strstr(cfg, "smooth_sky=0\n"));
     settings_defaults();
-    const int base = dense_patch(0);
-    const int wide = dense_patch(1);
-    g_cache_rescue = 1;
-    const int rescue = dense_patch(1);
-    printf("4-quad patch, pressure probes %d -> %d of %d\n",wide,rescue,PATCH);
-    assert(rescue >= wide && g_rescue_near);
-    g_cache_rescue = 0;
-    assert(base <= NVC / 2 && wide > base);
-    printf("4-quad patch, pinned on replay out of %d: baseline %d, wide %d\n", PATCH, base, wide);
+    const int held = dense_patch();
+    printf("4-quad patch, pinned on replay: %d of %d\n", held, PATCH);
+    assert(held > PATCH * 9 / 10);
     detail_lifetime();
+    land_hides();
     s_nvc_pins[0][7] = 0x80000001u;
     s_nvc_pins[1][7] = 0x80000000u;
     terrain_begin_picture(0x1000,0);

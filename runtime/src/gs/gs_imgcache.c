@@ -466,11 +466,6 @@ static int tex_bind(const RasterState *rs, const PrimState *p, const int *u, con
  * the palette's colours, not which index is which). Made again when the
  * page's VRAM changes. Levels 1-3 of the page, or 2-3 under an HD page
  * (whose level 1 is the page itself). */
-/* 1: the levels' texels by table (mip_down4); 0: mip_down (the old path) */
-#ifndef AC3_MIP_TABLE
-#define AC3_MIP_TABLE 1
-#endif
-int g_mip_table = AC3_MIP_TABLE;
 #include "gs_mip_cells.c"
 static int pmip_find(int tpx, int tpy, int ckey, uint32_t ver, int e[3])
 {
@@ -712,9 +707,7 @@ static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *sl
         int w = 256;
         for (int l = 0; l < 3; l++) {
             uint8_t *dst = (layer ? mpl_levels(li) : s_mp_lv) + (l == 0 ? 0 : l == 1 ? 8192 : 8192 + 2048);
-            if (layer) { }   /* (above, all three) */
-            else if (g_mip_table) mip_down4(src, w, w, dst, pal);   /* (mip_down's bytes by table, gs_mip.h) */
-            else mip_down(2, src, w, w, dst, pal);
+            if (!layer) mip_down4(src, w, w, dst, pal);   /* (mip_down's bytes by table, gs_mip.h) */
 #if defined(AC3_TEST_SCRIPT) && !defined(AC3_NO_MIP_CHECK)
             if (!layer) {   /* the check: the rule itself on the same page, compared */
                 static uint32_t checked, differ;
