@@ -1107,22 +1107,23 @@ static int fl_strip(const FlRows *w, s32 start, u32 ncol)
  *   frame, which cost about 1,800 EE cycles a face: 4.3 ms a frame over the
  *   mesa map (mission 28) for a picture all but equal to the coarse one. */
 static u32 s_patch_used;
-/* (the patch rules) a cliff model's faces, baked on first use per map:
- * model-space vertices and, per face, its four vertex numbers and plane
- * (n from the diagonals, d = n.v0), so a frame's patch tests n.o + d > 0
- * for a tile at o (relative to the camera) and adds o to four vertices:
- * no guest reads, no divisions. */
-typedef struct { float n[3], d; u16 k[4]; u32 rgb; } FlFace;
-typedef struct { float x, y, z, w; } __attribute__((aligned(16))) FlVert;   /* (whole numbers; a VU0 vector) */
+/* (the patch rules) a cliff model's faces, baked on first use per map. What
+ * stays is what a picture asks for: each face's plane (n from the diagonals,
+ * d = n.v0; it faces a tile's place o if n.o + d > 0), and its corners and
+ * colours as the VIF takes them. Vertices and numbers are for the bake alone,
+ * one model at a time. */
+typedef struct { float n[3], d; } FlPlane;
+typedef struct { FlPlane at; u16 k[4]; u32 rgb; } FlFace;
+typedef struct { float x, y, z, w; } FlVert;   /* (whole numbers) */
 #define FL_FACES 4096
-#define FL_FVERTS 4096
+enum { FL_ONE_FACES = 512, FL_ONE_VERTS = 768 };   /* (of one model, its cuts with it) */
 u32 g_land_unseen;    /* faces left out of the bake: every texel transparent */
 
-/* (allocated on the first patch, 370 KB: the debug build sits at the EE's
- * memory limit, and only LAND TOPOLOGY needs them; without the memory
- * patches give their cells up to the coarse land, counted) */
-static FlFace *s_fl_face;
-static FlVert *s_fl_fv;
+/* (from Emotion Pool on the first patch, 256 KB; without the memory patches
+ * give their cells up to the coarse land, counted) */
+static FlPlane *s_fl_plane;
+static FlFace s_fl_face[FL_ONE_FACES];
+static FlVert s_fl_fv[FL_ONE_VERTS];
 /* The same faces as the VIF takes them (FarPatchRun): the corners' places in
  * the model, 2048 beside the first two of a face, and its colour for each. A
  * picture names the runs of them that face the camera and touches no corner. */
@@ -1130,15 +1131,14 @@ typedef struct { s16 v[4][4]; } __attribute__((aligned(16))) FlQuad;
 typedef struct { uint32_t c[4]; } __attribute__((aligned(16))) FlQuadRgb;
 static FlQuad *s_fl_quad;
 static FlQuadRgb *s_fl_rgb;
-static EpHandle s_cliff_owner[4];
+enum { CLIFF_PARTS = 3 };
+static EpHandle s_cliff_owner[CLIFF_PARTS];
 static int fl_pool_open(void)
 {
-    const uint32_t sizes[] = { FL_FACES * sizeof *s_fl_face, FL_FVERTS * sizeof *s_fl_fv,
-                               FL_FACES * sizeof *s_fl_quad, FL_FACES * sizeof *s_fl_rgb };
-    void *parts[4];
-    if (!ep_group(s_cliff_owner, parts, sizes, 4, EP_LAND)) return 0;
-    s_fl_face = parts[0]; s_fl_fv = parts[1];
-    s_fl_quad = parts[2]; s_fl_rgb = parts[3];
+    const uint32_t sizes[CLIFF_PARTS] = { FL_FACES * sizeof *s_fl_plane, FL_FACES * sizeof *s_fl_quad, FL_FACES * sizeof *s_fl_rgb };
+    void *parts[CLIFF_PARTS];
+    if (!ep_group(s_cliff_owner, parts, sizes, CLIFF_PARTS, EP_LAND)) return 0;
+    s_fl_plane = parts[0]; s_fl_quad = parts[1]; s_fl_rgb = parts[2];
     return 1;
 }
 
@@ -1148,23 +1148,23 @@ static int fl_pool_open(void)
  * after the drain. */
 static void fl_pool_retire(void)
 {
-    EpHandle tickets[4] = {0};
-    for (int i = 0; i < 4; ++i)
+    EpHandle tickets[CLIFF_PARTS] = {0};
+    for (int i = 0; i < CLIFF_PARTS; ++i)
         if (s_cliff_owner[i] && ep_pin(s_cliff_owner[i])) {
             tickets[i] = s_cliff_owner[i];
             ep_release(&s_cliff_owner[i]);
         }
     display_retire_geometry();
-    for (int i = 0; i < 4; ++i)
+    for (int i = 0; i < CLIFF_PARTS; ++i)
         if (tickets[i]) ep_unpin(tickets[i]);
-    ep_group_release(s_cliff_owner, 4);
-    s_fl_face = NULL; s_fl_fv = NULL; s_fl_quad = NULL; s_fl_rgb = NULL;
+    ep_group_release(s_cliff_owner, CLIFF_PARTS);
+    s_fl_plane = NULL; s_fl_quad = NULL; s_fl_rgb = NULL;
 }
 static int s_fl_nomem;
 static u32 s_fl_nface, s_fl_nfv;
 static u16 s_fl_model[MAP_TILES][3];   /* first face, faces, 1 baked / 2 cannot (0: not yet) */
 u32 g_land_bake_full, g_land_faces_baked;
-static void fl_faces_reset(void) { s_fl_nomem = 0; s_fl_nface = s_fl_nfv = 0; g_land_faces_baked = 0; memset(s_fl_model, 0, sizeof s_fl_model); }
+static void fl_faces_reset(void) { s_fl_nomem = 0; s_fl_nface = 0; g_land_faces_baked = 0; memset(s_fl_model, 0, sizeof s_fl_model); }
 /* A face that goes under the waterline ends there. Its under
  * vertices used to be raised to it where they stood: a wall that leans out
  * to a skirt 4,096 down put its foot where the skirt ended, hundreds of
@@ -1173,7 +1173,7 @@ static void fl_faces_reset(void) { s_fl_nomem = 0; s_fl_nface = s_fl_nfv = 0; g_
  * faces that share an edge end it at the same point. */
 static s32 fl_cut_vertex(u32 above, u32 below)
 {
-    if (s_fl_nfv >= FL_FVERTS) return -1;
+    if (s_fl_nfv >= FL_ONE_VERTS) return -1;
     const FlVert a = s_fl_fv[above], b = s_fl_fv[below];
     const float t = ((float)FM_UNDER - a.y) / (b.y - a.y);
     s_fl_fv[s_fl_nfv] = (FlVert){ floorf(a.x + (b.x - a.x) * t + 0.5f), (float)FM_UNDER, floorf(a.z + (b.z - a.z) * t + 0.5f), 0.0f };
@@ -1234,21 +1234,20 @@ static int fl_faces(const FmModel *m, u32 id)
 {
     u16 *e = s_fl_model[id];
     if (e[2]) return e[2] == 1;
-    if (!s_fl_face) {
+    if (!s_fl_plane) {
         if (s_fl_nomem) { ++g_land_bake_full; return 0; }
         if (!fl_pool_open()) { s_fl_nomem = 1; ++g_land_bake_full; return 0; }
     }
     e[2] = 2;
     const u32 stream = mem_r32(m->addr + 4), count = mem_r32(stream);
     if (!count || count > 255) return 0;
-    const u32 nverts = 3 * ((count + 2) / 3), v0 = s_fl_nfv, f0 = s_fl_nface;
-    if (v0 + nverts > FL_FVERTS) { ++g_land_bake_full; return 0; }
-    s_fl_nfv += nverts;   /* (the cuts' own vertices follow) */
+    const u32 nverts = 3 * ((count + 2) / 3), f0 = s_fl_nface;
+    s_fl_nfv = nverts;   /* (the cuts' own vertices follow) */
     for (u32 g = 0; 3 * g < nverts; ++g) {
         const u32 p = stream + 4 + 20 * g;
         for (u32 k = 0; k < 3; ++k) {
             const u32 xy = mem_r32(p + 4 * k);
-            s_fl_fv[v0 + 3 * g + k] = (FlVert){ (float)(s16)xy, (float)(s16)(xy >> 16), (float)mem_r16s(p + 12 + 2 * k), 0.0f };
+            s_fl_fv[3 * g + k] = (FlVert){ (float)(s16)xy, (float)(s16)(xy >> 16), (float)mem_r16s(p + 12 + 2 * k), 0.0f };
         }
     }
     u32 nf = 0;
@@ -1256,9 +1255,9 @@ static int fl_faces(const FmModel *m, u32 id)
         const u32 list = mem_r32(m->addr + 12 + 4 * kind), nq = mem_r32(list);
         if (nq > 4096) return 0;
         for (u32 q = 0; q < nq; ++q) {
-            if (f0 + nf >= FL_FACES) { ++g_land_bake_full; return 0; }
+            if (f0 + nf >= FL_FACES || nf >= FL_ONE_FACES) { ++g_land_bake_full; return 0; }
             const u32 idx = mem_r32(list + 20 + q * (kind ? 48 : 36));
-            FlFace *f = &s_fl_face[f0 + nf];
+            FlFace *f = &s_fl_face[nf];
             f->rgb = m->rgb;
             {   /* its own colour, and nothing for a face that never shows */
                 float qs[3];
@@ -1270,25 +1269,26 @@ static int fl_faces(const FmModel *m, u32 id)
             for (u32 k = 0; k < 4; ++k) {
                 const u32 vi = (idx >> (8 * k)) & 255;
                 if (vi >= nverts) return 0;   /* (as the guest walk: a bad index gives the cell up) */
-                f->k[k] = (u16)(v0 + vi);
+                f->k[k] = (u16)vi;
             }
             const FlVert *p0 = &s_fl_fv[f->k[0]], *p1 = &s_fl_fv[f->k[1]], *p2 = &s_fl_fv[f->k[2]], *p3 = &s_fl_fv[f->k[3]];
             if (p0->y > FM_UNDER && p1->y > FM_UNDER && p2->y > FM_UNDER && p3->y > FM_UNDER)
                 continue;   /* (a skirt face wholly under the ground level: summarize) */
             const float d0[3] = { p3->x - p0->x, p3->y - p0->y, p3->z - p0->z };
             const float d1[3] = { p2->x - p1->x, p2->y - p1->y, p2->z - p1->z };
-            f->n[0] = d0[1] * d1[2] - d0[2] * d1[1]; f->n[1] = d0[2] * d1[0] - d0[0] * d1[2]; f->n[2] = d0[0] * d1[1] - d0[1] * d1[0];
-            f->d = f->n[0] * p0->x + f->n[1] * p0->y + f->n[2] * p0->z;
-            const u32 made = fl_cut(f, f0 + nf + 1 < FL_FACES);
+            f->at.n[0] = d0[1] * d1[2] - d0[2] * d1[1]; f->at.n[1] = d0[2] * d1[0] - d0[0] * d1[2]; f->at.n[2] = d0[0] * d1[1] - d0[1] * d1[0];
+            f->at.d = f->at.n[0] * p0->x + f->at.n[1] * p0->y + f->at.n[2] * p0->z;
+            const u32 made = fl_cut(f, f0 + nf + 1 < FL_FACES && nf + 1 < FL_ONE_FACES);
             if (!made) { ++g_land_bake_full; return 0; }
             nf += made;
         }
     }
     /* (planes above from the model as it is; what fl_cut did not cut, clamped as summarize's) */
-    for (u32 i = 0; i < nverts; ++i) if (s_fl_fv[v0 + i].y > FM_UNDER) s_fl_fv[v0 + i].y = FM_UNDER;
-    for (u32 i = f0; i < f0 + nf; ++i) {
+    for (u32 i = 0; i < nverts; ++i) if (s_fl_fv[i].y > FM_UNDER) s_fl_fv[i].y = FM_UNDER;
+    for (u32 i = 0; i < nf; ++i) {
         const FlFace *f = &s_fl_face[i];
-        fl_corners(&s_fl_quad[i], &s_fl_rgb[i], (const u16[4]){ f->k[0], f->k[1], f->k[2], f->k[3] }, f->rgb);
+        s_fl_plane[f0 + i] = f->at;
+        fl_corners(&s_fl_quad[f0 + i], &s_fl_rgb[f0 + i], f->k, f->rgb);
     }
     if (nf) { display_far_range(&s_fl_quad[f0], nf * sizeof *s_fl_quad); display_far_range(&s_fl_rgb[f0], nf * sizeof *s_fl_rgb); }
     s_fl_nface += nf; g_land_faces_baked = s_fl_nface;
@@ -1365,7 +1365,7 @@ static int fl_tiles(const FlRows *w, s32 b, int dir)
         }
         if (!fl_faces(m, id)) { ++g_land_nodata; return 0; }
         const u16 *e = s_fl_model[id];
-        const FlFace *f = &s_fl_face[e[0]];
+        const FlPlane *f = &s_fl_plane[e[0]];
         FarPatchRun *open = NULL;                    /* the run the face before ended */
         for (u32 q = 0; q < e[1]; ++q, ++f) {
             const float facing = f->n[0] * ox + f->n[1] * w->ry + f->n[2] * oz + f->d;

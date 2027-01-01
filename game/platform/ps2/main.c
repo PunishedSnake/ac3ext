@@ -344,10 +344,6 @@ static void on_field(void)
                ep_stats.job_voted, ep_stats.job_cancelled);
         rt_log("display cadence: gap 0/1/2/3+ %u/%u/%u/%u same-blank identical %u\n",
                ep_stats.fb_delta[0], ep_stats.fb_delta[1], ep_stats.fb_delta[2], ep_stats.fb_delta[3], ep_stats.fb_repeat);
-        rt_log("terrain pair: pairs %u both %u interpolated/current only %u/%u rejected %u\n",
-                   ep_stats.pairs, ep_stats.both, ep_stats.first_only, ep_stats.second_only, ep_stats.pair_reject);
-        rt_log("terrain sharing: models %u tiles %u fresh %u\n",
-                   ep_stats.paired_models, ep_stats.paired_tiles, ep_stats.pair_refresh);
         {
             extern u32 g_hide_views, g_hide_walls, g_hide_asked, g_hide_tiles;
             rt_log("land hides: views %u walls %u asked %u hidden %u\n", g_hide_views, g_hide_walls, g_hide_asked, g_hide_tiles);

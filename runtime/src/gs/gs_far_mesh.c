@@ -163,21 +163,36 @@ static void far_patch_runs(const FarMeshFrame *f, const FarLandStrip *s)
         h[2].lo = GIF_TAG(k, 1, 1, FAR_MESH_PRIM & 0x7FF, 0, 2); h[2].hi = 0x51;   /* RGBAQ, XYZ2 */
         vif_qword(&h[3], VIF_NOP, VIF_NOP, VIF_NOP, VIF_STCYCL(2, 1));
         s_n += 4;
+        /* room() has made place for six quadwords a piece: a CNT for the
+         * tile's place, where it is another (the ground is one height), and a
+         * REF each for the corners and the colours. s_cnt: the CNT left open. */
+        qword *const pkt = s_pkt[s_cur];
+        int q = s_n, open = s_cnt;
+        uint32_t sum = 0;
         for (uint32_t at = 0; at < k;) {
             uint32_t n = run->n - done;
             if (n > k - at) n = k - at;
-            if (!place || place[0] != run->at[0] || place[2] != run->at[2]) {   /* (another tile; the ground is one height) */
-                qword *q = &s_pkt[s_cur][s_n];
-                vif_qword(&q[0], VIF_NOP, VIF_NOP, VIF_NOP, VIF_STROW);
-                vif_qword(&q[1], (uint32_t)run->at[0], (uint32_t)run->at[1], (uint32_t)run->at[2], 0);
-                s_n += 2;
+            if (!place || place[0] != run->at[0] || place[2] != run->at[2]) {
+                vif_qword(&pkt[q], VIF_NOP, VIF_NOP, VIF_NOP, VIF_STROW);
+                vif_qword(&pkt[q + 1], (uint32_t)run->at[0], (uint32_t)run->at[1], (uint32_t)run->at[2], 0);
+                q += 2;
                 place = run->at;
             }
-            dma_ref(f->arena_bit, run->corners + 4 * done, (int)(n / 2), VIF_STMOD(1), VIF_UNPACK(0x6D, n, 0, 16 + 2 * at));
-            dma_ref(f->arena_bit, run->rgb + done, (int)(n / 4), VIF_STMOD(0), VIF_UNPACK(0x6E, n, 1, 17 + 2 * at));
+            if (q == open + 1) --q;              /* (nothing in it) */
+            else { pkt[open].lo = DMA_TAG(DMA_CNT, q - open - 1, 0); pkt[open].hi = 0; }
+            pkt[q].lo = DMA_TAG(DMA_REF, n / 2, (uint32_t)(uintptr_t)(run->corners + 4 * done) & 0x7FFFFFF0u);
+            pkt[q].hi = (uint64_t)VIF_STMOD(1) | (uint64_t)VIF_UNPACK(0x6D, n, 0, 16 + 2 * at) << 32;
+            pkt[q + 1].lo = DMA_TAG(DMA_REF, n / 4, (uint32_t)(uintptr_t)(run->rgb + done) & 0x7FFFFFF0u);
+            pkt[q + 1].hi = (uint64_t)VIF_STMOD(0) | (uint64_t)VIF_UNPACK(0x6E, n, 1, 17 + 2 * at) << 32;
+            q += 2;
+            open = q++;
+            sum += n / 2 + n / 4;
             at += n; done += n;
             if (done == run->n) { ++run; done = 0; }
         }
+        s_n = q; s_cnt = open;
+        s_ref_pending |= f->arena_bit;
+        s_ref_qw += sum;
         vif_qword(&s_pkt[s_cur][s_n++], VIF_NOP, VIF_NOP, VIF_NOP, VIF_MSCAL(VU_MESH_PROG));
     }
 }

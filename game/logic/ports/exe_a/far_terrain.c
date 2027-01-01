@@ -38,8 +38,7 @@
 #include "logic/split.h"
 #include <stdlib.h>
 #include <string.h>
-#include "terrain_pair.h"
-extern int g_smooth_now, g_smooth_same;
+#include "terrain_rows.h"
 #include "logic/terrain_variety.h"
 extern int g_tv_tile;   /* (terrain_tiles.c) */
 
@@ -1154,7 +1153,7 @@ void far_terrain(u32 position, bool on, s32 near_cut)
     const float row_bound = s_side_max;
     /* what the walk needs of a model, looked up once a frame: its sides'
      * reach, whether VU1 can draw it, its table */
-    static struct { u32 frame; float ex, ey; u8 known, shared; } s_use[MAP_TILES];
+    static struct { u32 frame; float ex, ey; u8 known; } s_use[MAP_TILES];
     static u32 s_frame;
     ++s_frame;
 
@@ -1238,15 +1237,9 @@ void far_terrain(u32 position, bool on, s32 near_cut)
     for (u32 i = 0; i < FT_VBANDS; ++i) { s_vband[i] = FT_NONE; s_sizes[i] = 0; }
 
     const s32 cx = floor_div(camX, FT_TILE) + 128, cz = floor_div(camZ, FT_TILE) + 128;
-#ifdef AC3_TERRAIN_PAIR_H
-    const PairView pv={s_frame, tick, world, grid, g_map_generation, g_grid_revision,
-                       cx, cz, {r[2][0],r[2][1],r[2][2]}, sec_x, sec_y, s_nvc_gen};
-    pair_begin(pv, g_smooth_now, g_smooth_same || g_half != HALF_NONE || g_setting[SET_SPLIT_SCREEN]);
-    const int reuse_bounds = pair_share(pv);
-    const int clusters=gidx!=NULL;
+    const int clusters = gidx != NULL;
     extern u32 g_land_grid_epoch;
-    if (clusters) cluster_begin(gidx,pv,g_land_grid_epoch);
-#endif
+    if (clusters) cluster_begin(gidx, g_map_generation, g_grid_revision, grid, g_land_grid_epoch);
     hide_begin(gidx, r, camX, camY, camZ, lift, tan_x, tan_y, s_top_all);
     const s32 span = (s32)reach / FT_TILE + 2;
     const float ry = (float)(lift - camY), my = ry - FT_TILE_MIDDLE;
@@ -1302,18 +1295,14 @@ void far_terrain(u32 position, bool on, s32 near_cut)
             const u16 *const row_models = gidx ? gidx + 256 * (u32)border(tz) : NULL;
             const float ry_z = r[2][1] * ry, my_x = r[0][1] * my, my_y = r[1][1] * my, my_z = r[2][1] * my;
             const float rz_x = r[0][2] * rz, rz_y = r[1][2] * rz, rz_z = r[2][2] * rz, rz2 = rz * rz, reach2 = reach * reach;
-#ifdef AC3_TERRAIN_PAIR_H
             const u32 occupied=clusters && tx0<=tx1 ? cluster_row((u32)border(tz)) : ~0u;
-#endif
             for (s32 tx = tx0; tx <= tx1; ++tx) {
-#ifdef AC3_TERRAIN_PAIR_H
                 if (occupied!=~0u && !(occupied & (1u<<((u32)border(tx)>>3)))) {
                     const s32 last=AC3_MIN(tx1,tx|7);
                     ep_stats.cluster_tiles+=(u32)(last-tx+1);
                     tx=last;
                     continue;
                 }
-#endif
                 const float rx = (float)((tx - 128) * FT_TILE + FT_TILE / 2 - camX);
                 if (rx * rx + rz2 > reach2) continue;
                 const float depth = r[2][0] * rx + ry_z + rz_z;
@@ -1321,17 +1310,8 @@ void far_terrain(u32 position, bool on, s32 near_cut)
                 const u32 index = row_models ? row_models[border(tx)] : (u32)mem_r16s(grid + (u32)(512 * border(tz) + 2 * border(tx))) & g_tile_mask;
                 if (!index) continue;
                 if (s_use[index].frame != s_frame) {
-#ifdef AC3_TERRAIN_PAIR_H
-                    if (reuse_bounds && s_use[index].frame+1 == s_frame) {
-                        ++ep_stats.paired_models;
-                        s_use[index].shared = 1;
-                    } else
-#endif
-                    {
-                        const float extent = s_bounds[index].side > FT_TILE_REACH ? s_bounds[index].side : FT_TILE_REACH;
-                        s_use[index].ex = extent * sec_x; s_use[index].ey = extent * sec_y;
-                        s_use[index].shared = 0;
-                    }
+                    const float extent = s_bounds[index].side > FT_TILE_REACH ? s_bounds[index].side : FT_TILE_REACH;
+                    s_use[index].ex = extent * sec_x; s_use[index].ey = extent * sec_y;
                     /* Revalidate the model address lazily on the first visible
                      * tile. A near draw may have replaced it in the meantime. */
                     s_use[index].frame = s_frame; s_use[index].known = 0;
@@ -1341,10 +1321,6 @@ void far_terrain(u32 position, bool on, s32 near_cut)
                 const float vz = r[2][0] * rx + my_z + rz_z;
                 if (fabsf(vx) > vz * tan_x + s_use[index].ex || fabsf(vy) > vz * tan_y + s_use[index].ey) continue;
                 if (s_hide.on && hidden(rx, rz, s_bounds[index].top, s_bounds[index].around)) continue;
-#ifdef AC3_TERRAIN_PAIR_H
-                if (s_use[index].shared) ++ep_stats.paired_tiles;
-                else if (reuse_bounds && !s_use[index].known) ++ep_stats.pair_refresh;
-#endif
                 if (s_use[index].known != 1) {
                     /* (decoded when first in view; asked again if there was no room) */
                     const FtModel *m = s_use[index].known ? NULL : model_of(index, mem_r32(models + 4 * index));
@@ -1431,9 +1407,6 @@ void far_terrain(u32 position, bool on, s32 near_cut)
         for (u32 b = 0; b < pick.first_missing; ++b)
             for (u32 i = s_vband[b]; i != FT_NONE; i = s_vnext[i] & FT_NONE) {
                 const s32 x = s_cell[i].x, z = s_cell[i].z;
-#ifdef AC3_TERRAIN_PAIR_H
-                if (s_pair.mode) pair_cell(x, z);
-#endif
                 const FtModel *m = &s_model[s_cell[i].model];
                 const u32 fade = s_vnext[i] >> 11;
                 FarVuTile *dst = &s_vsorted[buf][--at[far_vu_place(fade, m->table)]];
@@ -1466,9 +1439,6 @@ void far_terrain(u32 position, bool on, s32 near_cut)
             ? detail_entry(mem_r32(world + 648), near_cut) : 4093;
         const u32 tile_entry = (base + 4 * slot) & 0xFFFFFFu;
         if (tile_entry != ot_entry) display_far_list(tile_entry, &s_owner[buf]);
-#ifdef AC3_TERRAIN_PAIR_H
-        if (s_pair.mode) pair_end(n_out);
-#endif
         display_far_vu(base, tile_entry, fr, s_vsorted[buf], n_out);
     }
     /* (first_gap: a model without room needs coarse ground behind it) */

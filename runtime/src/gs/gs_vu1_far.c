@@ -40,24 +40,20 @@ _Static_assert(VUF_VTX + 256 <= VUF_QUADS, "vertex overlap");
 _Static_assert(VUF_QUADS + ((VUF_CHUNK * FAR_VU_QUAD_WORDS + 3) & ~3) <= 613, "quad overlap");
 _Static_assert(VUF_QUADS + ((VUF_CHUNK_D * FAR_VU_QUAD_WORDS + 3) & ~3) <= 600, "detail overlap");
 _Static_assert(613 + VUF_CHUNK * 14 <= 1024 && 613 + VUF_CHUNK_D * 27 <= 1024, "strip overflow");
-/* Keep VU IDs stable while skipping unused page, palette and mip work. */
-static inline unsigned vuf_used(const FarVuTile *tiles, int n, unsigned nm)
+/* What a batch's tiles have in common, in one look at each: the materials they
+ * name (all of them if one doesn't say), whether some are solid (1) and some
+ * fade (2), and whether some are cut. VU ids stay as they are: the unused ones'
+ * pages, palettes and levels are not looked for. */
+typedef struct { unsigned mask, tables, clips, all; } VufRun;
+static inline void vuf_tile(VufRun *r, const FarVuTile *t)
+{
+    r->mask |= t->material_mask; r->all |= !t->material_mask;
+    r->tables |= t->fade ? 2u : 1u; r->clips |= t->clip;
+}
+static inline unsigned vuf_used(const VufRun *r, unsigned nm)
 {
     const unsigned all = (1u << nm) - 1u;
-    unsigned mask = 0;
-    for (int i = 0; i < n && mask != all; ++i) {
-        if (!tiles[i].material_mask) return all;
-        mask |= tiles[i].material_mask;
-    }
-    return mask && !(mask & ~all) ? mask : all;
-}
-/* For a fade-only batch the fading table lives at offset zero. */
-static inline unsigned vuf_tables(const FarVuTile *tiles, int n, int *clips)
-{
-    unsigned mask = 0, clip = 0;
-    for (int i = 0; i < n; ++i) { mask |= tiles[i].fade ? 2u : 1u; clip |= tiles[i].clip; }
-    *clips = (int)clip;
-    return mask;
+    return r->mask && !r->all && !(r->mask & ~all) ? r->mask : all;
 }
 static inline int vuf_shared(unsigned live, unsigned tables, const uint8_t *op,
                              const uint64_t *mip, const uint64_t *tex1)
@@ -269,8 +265,10 @@ static int vuf_keep_at(uint32_t key)
     return h;
 }
 
-static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, int n)
+static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, int n, const VufRun *run)
 {
+    VufRun own_run = { 0 };
+    if (!run) { for (int i = 0; i < n; ++i) vuf_tile(&own_run, &tiles[i]); run = &own_run; }
     if (n <= 0 || !gsb_vu_far_ready()) return;
     DBG_TRACE("far tiles %d (VU1)", n);
     ZONE(Z_G_VUF);
@@ -279,7 +277,7 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
     const uint32_t *key = f->mat_key;
     const uint8_t *op = f->mat_op;
     if (!nm) return;
-    const unsigned live = vuf_used(tiles, n, nm);
+    const unsigned live = vuf_used(run, nm);
     while (!(live & (1u << (nm - 1)))) --nm;
     gsb_vu_close();
     s_in_native = 1;
@@ -513,8 +511,8 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
     /* the frame's constants and materials (opaque m, fading nm + m) */
     pinned_slots = 0;
     if (f->fog) ad(GS_REG_FOGCOL, f->fogcol);   /* (only these quads set FGE) */
-    int clips;
-    unsigned tables = vuf_tables(tiles, n, &clips);
+    const int clips = (int)run->clips;
+    unsigned tables = run->tables;
     s_vuf_blend = tables == 3;
     if (s_vuf_blend) tables = 2;
     /* A single opaque family can share the depth, blend and mip state.
@@ -852,16 +850,17 @@ void gsb_vu_far(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, in
     int start = 0;
     for (int i = 0; i < n; ++i) {
         if (tiles[i].table && f->tables) {   /* a run of tiles with one of the map's tables */
-            if (i > start) vuf_batch(rs, f, tiles + start, i - start);
+            if (i > start) vuf_batch(rs, f, tiles + start, i - start, NULL);
             static FarVuFrame shared;   /* per-group frame copy, no scratchpad residency needed */
             const FarVuTable *t = &f->tables[tiles[i].table - 1];
-            int end = i + 1;
-            while (end < n && tiles[end].table == tiles[i].table) ++end;
+            int end = i;
+            VufRun all = { 0 };
+            do vuf_tile(&all, &tiles[end]); while (++end < n && tiles[end].table == tiles[i].table);
             shared = *f;
             memcpy(shared.mat_key, t->key, sizeof shared.mat_key);
             memcpy(shared.mat_op, t->op, sizeof shared.mat_op);
             shared.nmat = FAR_VU_MATS;           /* (those no tile here names are left out: vuf_used) */
-            vuf_batch(rs, &shared, tiles + i, end - i);
+            vuf_batch(rs, &shared, tiles + i, end - i, &all);
 #ifdef AC3_NATIVE_PS2
             ++hw_stats.table_calls;
             hw_stats.table_tiles += end - i;
@@ -871,7 +870,7 @@ void gsb_vu_far(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, in
             continue;
         }
         if (!tiles[i].local_mats) continue;
-        if (i > start) vuf_batch(rs, f, tiles + start, i - start);
+        if (i > start) vuf_batch(rs, f, tiles + start, i - start, NULL);
         /* One vertex slice identifies a decoded model for this list.
          * Per-cell colour and UV copies keep its material sequence intact.
          * Replay the plan in tile order, including translucent overlays. */
@@ -900,11 +899,11 @@ void gsb_vu_far(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, in
 #endif
                         ++end;
                     }
-                    vuf_batch(rs, local, tiles + i, end - i);
+                    vuf_batch(rs, local, tiles + i, end - i, NULL);
                     j = end;
                     break;
                 }
-                vuf_batch(rs, local, &part, 1);
+                vuf_batch(rs, local, &part, 1, NULL);
                 left -= part.nq;
                 part.quads += FAR_VU_QUAD_WORDS * part.nq;
             }
@@ -912,7 +911,7 @@ void gsb_vu_far(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, in
         i = end - 1;
         start = i + 1;
     }
-    if (n > start) vuf_batch(rs, f, tiles + start, n - start);
+    if (n > start) vuf_batch(rs, f, tiles + start, n - start, NULL);
 #ifdef AC3_NATIVE_PS2
     hw_stats.vuf_ticks += prof_now() - began;
 #endif

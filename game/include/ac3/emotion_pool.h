@@ -30,11 +30,9 @@ typedef struct {
     uint32_t clouds, clouds_empty, clouds_qw, cloud_pending, cloud_replayed;
     uint32_t owner_peak[EP_OWNERS], owner_sets, largest_open;
     uint32_t loans, returns, ghost_reads, ghost_hits[4], ghost_stale;
-    uint32_t pairs, both, first_only, second_only, pair_reject;
     uint32_t fb_delta[4], fb_repeat, waits, gated, released, gate_peak, gate_slices;
     uint32_t dma_stamps, dma_peak, resume_peak;
     uint32_t policy, queued_same, presented_next, queued_late, queued_pending;
-    uint32_t paired_models, paired_tiles, pair_refresh;
     uint32_t jobs, job_cells, job_peak, job_over, job_crossed;
     uint32_t job_ready, job_paced, job_palette, job_missed, job_voted, job_cancelled;
     uint32_t victim_loans, victim_frees, victim_hits, victim_saves, victim_bad, victim_fail;
