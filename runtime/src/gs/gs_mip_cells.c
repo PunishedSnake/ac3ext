@@ -293,8 +293,10 @@ static int mpl_work(const MipLayer *l, int li, int tpx, int tpy, uint32_t ver, i
  * field wait that already exists after FINISH. Never start a new page,
  * reset a palette, issue GS work, allocate or publish from either wait.
  * Deadline checks use unsigned COP0 deltas across counter wrap. */
+static uint32_t s_wait_seq;              /* (a wait for this packet, if field is that) */
 static inline int mpl_wait_open(const volatile uint32_t *field, uint32_t expected)
 {
+    if (field == &s_wait_seq) return (int32_t)(s_started - expected) < 0;
     return field ? *field==expected : s_flip_pending;
 }
 
@@ -343,6 +345,8 @@ static void mpl_slice(uint32_t start, const volatile uint32_t *field, uint32_t e
     ep_stats.job_cells+=s_mpj.at-begin;
 }
 static inline void mpl_idle(uint32_t start) { mpl_slice(start,NULL,0); }
+/* (packet seq is not even begun: there is time) */
+static inline void mpl_idle_packet(uint32_t start, uint32_t seq) { mpl_slice(start,&s_wait_seq,seq); }
 
 /* A partial layer always goes first. For the remaining first builds,
  * prefer actual unsatisfied draws over binary visibility. Break ties in

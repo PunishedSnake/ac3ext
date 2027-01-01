@@ -332,6 +332,13 @@ static void on_field(void)
         rt_log("emotion clock: waits %u gated %u release %u fit150 %u DMA stamps %u peak us gate/dma/resume %u/%u/%u\n",
                ep_stats.waits, ep_stats.gated, ep_stats.released, ep_stats.gate_slices, ep_stats.dma_stamps,
                ep_stats.gate_peak/295, ep_stats.dma_peak/295, ep_stats.resume_peak/295);
+        {
+            static uint32_t was[3];
+            rt_log("emotion clock: flips in the queue %u; the EE waited ms for a flip/lists/a kept world %u/%u/%u peak us %u/%u\n",
+                   ep_stats.flips_queued, (ep_stats.flip_wait - was[0]) / 294912, (ep_stats.list_wait - was[1]) / 294912, (ep_stats.world_wait - was[2]) / 294912,
+                   ep_stats.flip_wait_peak / 295, ep_stats.list_wait_peak / 295);
+            was[0] = ep_stats.flip_wait; was[1] = ep_stats.list_wait; was[2] = ep_stats.world_wait;
+        }
         rt_log("flip queue: same %u next %u late %u pending %u jobs %u cells %u peak us %u overruns %u crossed %u\n",
                ep_stats.queued_same, ep_stats.presented_next, ep_stats.queued_late, ep_stats.queued_pending,
                ep_stats.jobs, ep_stats.job_cells, ep_stats.job_peak/295, ep_stats.job_over, ep_stats.job_crossed);

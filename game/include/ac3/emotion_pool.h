@@ -31,6 +31,9 @@ typedef struct {
     uint32_t replay_worlds, replay_packets, replay_qw, replay_ref, replay_skips;
     uint32_t victim_limit, victim_idle, trimmed_qw;
     uint32_t cluster_tiles, edge_shared, puff_runs, puff_cut;
+    /* What the EE still waits for (EE clocks, and the longest): a flip before the next may be
+     * queued, lists that a picture on its way still reads, a kept world's place */
+    uint32_t flips_queued, flip_wait, flip_wait_peak, list_wait, list_wait_peak, world_wait;
 } EpStats;
 extern EpStats ep_stats;
 void *ep_open(EpHandle *owner, unsigned tag, uint32_t bytes);

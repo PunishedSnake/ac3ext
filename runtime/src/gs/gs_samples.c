@@ -115,6 +115,7 @@ static void sides_make(int t, int samples)
     const int w = sxp(h->w), rows = syp(h->h) < 480 ? syp(h->h) : 480, page = s_map.samples;
     const int fbp = h->fbp | samples << 16, fbw = target_fbw(), psm = T_PSM;
     if (s_side_for[t].fbp == fbp && s_side_for[t].w == w && s_side_for[t].h == rows && s_side_for[t].fbw == fbw && s_side_for[t].psm == psm) return;
+    gs_dma_wait();                              /* (a picture on its way may still read them) */
     s_side_for[t].fbp = fbp; s_side_for[t].w = w; s_side_for[t].h = rows; s_side_for[t].fbw = fbw; s_side_for[t].psm = psm;
     /* the first pass: a copy; then each one's share of W; last W's of the picture (about 1/2, 1/3; 1/2 and 3/4) */
     static const uint8_t k_share[4] = { 128, 80, 43, 0 };
@@ -163,7 +164,13 @@ void gsb_world_begin(void)
     if (!samples_wanted()) return;
     const int n = g_gs_samples;
     gsb_flush();
-    vif1_wait(s_world.last);                    /* (the passes of the world before: long gone) */
+#ifdef AC3_NATIVE_PS2
+    const uint32_t start = prof_now();
+#endif
+    vif1_submit_wait(s_moves[s_moves_at ^ 1].last, 0);      /* (the world before the last: its place is taken now) */
+#ifdef AC3_NATIVE_PS2
+    ep_stats.world_wait += prof_now() - start;
+#endif
     state_forget();
     s_texclut = ~0ull;
     s_texa = ~0ull; texa_fade(0);
@@ -199,12 +206,19 @@ void gsb_world_again(void)
     ep_stats.replay_ref+=s_world.arenas!=0;
     for (int k=0; k<s_world.packets; ++k)
         ep_stats.replay_qw+=(unsigned)s_world.qwords[k]*(n-1);
+    s_moves_at ^= 1;
+    s_moves[s_moves_at].samples = n;
+    s_moves[s_moves_at].offsets = s_world.offsets;
+    for (int k = 0; k < s_world.offsets; ++k) {
+        s_moves[s_moves_at].at[k] = s_world.at[k];
+        s_moves[s_moves_at].offset[k] = s_world.offset[k];
+    }
     for (int p = 0; p < n; ++p) {
         if (p) for (int k = 0; k < s_world.packets; ++k)
-            queue_packet(s_pkt_memory[s_world.buffer[k]], s_world.qwords[k], k ? 0 : p);
+            queue_packet(s_pkt_memory[s_world.buffer[k]], s_world.qwords[k], k ? 0 : p | s_moves_at << 8);
         queue_packet(s_side[t][p], s_side_n[t][p], 0);
     }
-    s_world.last = s_sent;
+    s_moves[s_moves_at].last = s_sent;
     for (int k = 0; k < s_world.packets; ++k) s_pkt_seq[s_world.buffer[k]] = s_sent;
     for (int i = 0; i < 8; ++i) if (s_world.arenas >> i & 1) s_ref_seq[i] = s_sent;
     s_ref_reading |= s_world.arenas;

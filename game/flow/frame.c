@@ -117,12 +117,12 @@ void picture_between(void)
     g_smooth_shown = 1;
     psx_vsync_reach(1);
 #ifdef AC3_NATIVE_PS2
-    extern void gsb_flight_window(int open), gsb_flight_send(void);
+    extern void gsb_flight_window(int open), gsb_flight_send(int done);
     gsb_flight_window(1);
     display_list_close();
     submit_picture();
     gsb_flight_window(0);
-    gsb_flight_send();
+    gsb_flight_send(g_half != HALF_UPPER);
 #else
     display_list_close();
     submit_picture();
@@ -146,7 +146,7 @@ void frame_present(void)
     if (flight) gsb_flight_window(1);
     display_list_close();
     const u32 boundary = submit_picture();
-    if (flight) { extern void gsb_flight_send(void); gsb_flight_window(0); gsb_flight_send(); }
+    if (flight) { extern void gsb_flight_send(int done); gsb_flight_window(0); gsb_flight_send(g_half != HALF_UPPER); }
 #else
     display_list_close();
     submit_picture();

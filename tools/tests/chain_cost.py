@@ -2,7 +2,7 @@
 """The whole rendering chain on one clock: the EE, the DMA controller and VIF1, VU1, the GS.
 
     chain_cost.py RAM.BIN VRAM.BIN [RAM.BIN VRAM.BIN ...] [--pictures 12] [--warm 200]
-                  [--set KEY=VALUE ...] [--labels] [--seen] [--plan N] [--worlds 2] [--no-ee]
+                  [--set KEY=VALUE ...] [--labels] [--seen] [--plan N] [--fence] [--no-ee]
 
 Neither PCSX2 nor a count of primitives says which part of the machine a
 picture waits for. This flies a flight on from the dumps as flight_cost.py
@@ -25,7 +25,7 @@ written over while PATH1 or a running program still needs them.
 on the world ends in a pixel that is seen. Two plans can be tried: --plan N draws
 the kept world once in each of N bands of the screen and gives every kick to the
 GS N times (EDGE SMOOTHING with nothing transformed twice; N = its samples);
---worlds 2 lets the EE begin a world while the one before is still being drawn.
+--fence puts back the wait for VU1 and the GS that stood before every flip.
 
 The limits: see chain_cost.c and gs_cost.py. Everything left out (the bus
 shared by the EE and the DMA, page breaks, CLUT loads) makes a PS2 slower,
@@ -49,15 +49,22 @@ BUFFERS = 5                             # gs_core.c, PKTS
 PLACES = {"tris": 0, "far": "VU_FAR_PROG", "mesh": "VU_MESH_PROG", "land": "VU_LAND_PROG", "clip": "VU_CLIP_PROG"}
 
 
+def assemble(source, to):
+    """A VU1 program's instructions, in the file to.bin"""
+    tools, obj, blob = Path(os.environ.get("PS2DEV", "")), to.with_suffix(".o"), to.with_suffix(".bin")
+    to.parent.mkdir(exist_ok=True)
+    subprocess.run([str(tools / "dvp/bin/dvp-as"), "-o", str(obj), str(source)], check=True)
+    subprocess.run([str(tools / "ee/bin/mips64r5900el-ps2-elf-objcopy"), "-O", "binary", "-j", ".vutext", str(obj), str(blob)], check=True)
+    return blob
+
+
 def programs(tmp):
     """The VU1 programs assembled: [(file, place, {address: label})]"""
     bin_dir, made = Path(os.environ.get("PS2DEV", "")) / "dvp/bin", []
     text = (fc.ROOT / "runtime/src/gs/gs_vu1.c").read_text()
     for name, place in PLACES.items():
-        obj, blob = tmp / f"vu1_{name}.o", tmp / f"vu1_{name}.bin"
-        subprocess.run([str(bin_dir / "dvp-as"), "-o", str(obj), str(fc.ROOT / f"runtime/src/vu/vu1_{name}.vsm")], check=True)
-        subprocess.run([str(bin_dir.parents[1] / "ee/bin/mips64r5900el-ps2-elf-objcopy"), "-O", "binary", "-j", ".vutext", str(obj), str(blob)], check=True)
-        names = subprocess.run([str(bin_dir / "dvp-nm"), str(obj)], check=True, capture_output=True, text=True).stdout
+        blob = assemble(fc.ROOT / f"runtime/src/vu/vu1_{name}.vsm", tmp / f"vu1_{name}")
+        names = subprocess.run([str(bin_dir / "dvp-nm"), str(blob.with_suffix(".o"))], check=True, capture_output=True, text=True).stdout
         at = place if isinstance(place, int) else int(re.search(rf"#define {place}\s+(\d+)", text)[1])
         made.append((blob, at, {at + int(a, 16) // 8: n for a, n in re.findall(r"^(\w+) [tT] ([a-z]\w*)$", names, re.M)}))
     return made
@@ -86,45 +93,47 @@ def ee_times(graph, miss):
 FIELD = 16.683
 
 
-def together(ticks, worlds=1, clock=False, repeat=1):
-    """Ticks one after another: [[(ee ms up to it, chain ms, kind), ..., (ee ms, None, 0)], ...] ->
+def together(ticks, fence=False, clock=False, repeat=1):
+    """Ticks one after another: [[(ee ms up to it, chain ms, kind), ..., (ee ms, None, moment)], ...] ->
     {"tick", "ee_wait", "vif_idle": ms a tick; "pictures", "behind": with a television's clock}.
-    The EE waits for the packet buffer it writes next, and before it begins a kept world for the
-    last pass of the one before (gs_samples.c). With the clock, a picture is shown at the first
-    blank after it is done, the next one's chains wait for that, and the EE starts no picture
-    before its field (gs_display.c)."""
-    now = free = wait = idle = world = hold = 0.0
-    ends, until, newest, inside, passes, shown, pictures = [], [0.0] * BUFFERS, None, False, False, 0, 0
+    Moments: "P" a picture is to be shown, "A" the lists of another begin. The EE waits for the packet
+    buffer it writes next, and at either moment until the last picture but one is drawn: its flip has
+    its turn in the queue, and its lists are written over (gs_display.c, gsb_acquire_picture).
+    fence: until 1 January 2027 it waited at P for the last one too, VU1, GS and all. With the clock a
+    picture is shown at the first blank after it is done, the next one's chains wait for that, and the
+    EE starts none before its field."""
+    now = free = wait = idle = hold = 0.0
+    ends, until, newest, done, shown = [], [0.0] * BUFFERS, None, [0.0, 0.0], [0, 0]
     for tick in ticks * repeat:
         for ee, chain, kind in tick:
-            buffer, kept = kind & 255, kind >> 8
-            fresh = chain is not None and buffer < BUFFERS and (newest is None or buffer == (newest + 1) % BUFFERS)
+            fresh = chain is not None and kind & 255 < BUFFERS and (newest is None or kind & 255 == (newest + 1) % BUFFERS)
+            blocked = until[kind & 255] if fresh else 0.0
             if fresh:
-                blocked = max(until[buffer], world if kept and not inside and worlds == 1 else 0.0)
-                inside, newest = bool(kept), buffer
-                if blocked > now:
-                    wait += blocked - now
-                    now = blocked
+                newest = kind & 255
             now += ee
+            if kind in ("P", "A"):
+                done[-1] = max(done[-1], free)
+                blocked = done[-1] if fence and kind == "P" else done[-2]
+                if clock and kind == "P" and not fence:
+                    blocked = max(blocked, shown[-1] * FIELD)
+            if blocked > now:
+                wait += blocked - now
+                now = blocked
+            if kind == "P":
+                if clock:
+                    now = max(now, (len(done) - 2) * FIELD)
+                    shown.append(max(math.ceil(max(done[-1], now if fence else 0.0) / FIELD - 1e-9), shown[-1] + 1))
+                    hold = shown[-1] * FIELD
+                done.append(0.0)
             if chain is None:
                 continue
             start = max(now, free, hold)
             idle += max(0.0, start - free)
             free = start + chain
-            if buffer < BUFFERS:
-                until[buffer] = free
-                if not fresh:
-                    world = free
-            else:
-                passes = True
-            if fresh and not kept and passes:       # the HUD: this picture is complete
-                passes = False
-                pictures += 1
-                if clock:
-                    shown = max(math.ceil(free / FIELD - 1e-9), shown + 1)
-                    hold, now = shown * FIELD, max(now, pictures * FIELD)
+            if kind & 255 < BUFFERS:
+                until[kind & 255] = free
         ends.append(now)
-    half, n = len(ends) // 2, len(ends)         # (the first ones fill the pipe)
+    half, n, pictures = len(ends) // 2, len(ends), len(done) - 2     # (the first ones fill the pipe)
     return {"tick": (ends[-1] - ends[half - 1]) / (n - half) if half else ends[-1] / n, "ee_wait": wait / n, "vif_idle": idle / n,
             "pictures": pictures, "behind": max(0.0, now / FIELD - pictures)}
 
@@ -135,11 +144,11 @@ def planned(ticks, chains):
     for tick in ticks:
         out.append([])
         for ee, chain, kind in tick:
-            buffer = kind & 255
+            buffer = 255 if chain is None else kind & 255
             fresh = chain is not None and buffer < BUFFERS and (newest is None or buffer == (newest + 1) % BUFFERS)
             if fresh:
                 newest = buffer
-            gone = chain is not None and buffer < BUFFERS and (kind >> 8 or not fresh)
+            gone = buffer < BUFFERS and (kind >> 8 or not fresh)
             out[-1].append((ee, chain if chain is None else 0.0 if gone else next(rest)["ms"], kind))
     return out
 
@@ -166,7 +175,7 @@ def measure(exe, model, vu, ram, vram, tmp, a, settings):
     chain.unlink()
     chains, places, rest = [], {}, {"programs": {}, "gs": {}, "risk": []}
     for row in out.splitlines():
-        if row.startswith("chain "):
+        if row.startswith(("chain ", "moment ")):
             chains.append(figures(row))
         elif row.startswith("place "):
             places[int(row.split()[1])] = float(row.split()[2])
@@ -195,15 +204,15 @@ def measure(exe, model, vu, ram, vram, tmp, a, settings):
         ticks, i = [], 0
         for n in range(1, a.pictures + 1):
             i += 1                                                                  # (the part before the tick's note belongs to the tick before)
-            mine = [c for c in chains if c["chain"] == n]
-            ticks.append([(parts[i + k], c["ms"], int(c["kind"])) for k, c in enumerate(mine)])
+            mine = [c for c in chains if c.get("chain", c.get("moment")) == n]
+            ticks.append([(parts[i + k], c["ms"], int(c["kind"])) if "ms" in c else (parts[i + k], None, "P" if c["what"] else "A") for k, c in enumerate(mine)])
             i += len(mine)
-            ticks[-1].append((parts[i] if i < len(parts) else 0.0, None, 0))
+            ticks[-1].append((parts[i] if i < len(parts) else 0.0, None, ""))
         rest["ee"] = sum(e for t in ticks for e, _, _ in t) / len(ticks)
         rest["ticks"] = ticks
-        rest["free"], rest["clock"] = together(ticks, a.worlds), together(ticks, a.worlds, True, 3)
+        rest["free"], rest["clock"] = together(ticks, a.fence), together(ticks, a.fence, True, 3)
         if plan:
-            rest["plan_clock"] = together(planned(ticks, [figures(row) for row in plan if row.startswith("chain ")]), a.worlds, True, 3)
+            rest["plan_clock"] = together(planned(ticks, [figures(row) for row in plan if row.startswith("chain ")]), a.fence, True, 3)
     return said, rest, places
 
 
@@ -256,7 +265,7 @@ def main():
     p.add_argument("--labels", action="store_true", help="VU1's time by label")
     p.add_argument("--seen", action="store_true", help="how much of VU1's work on the world is seen")
     p.add_argument("--plan", type=int, default=0, metavar="N", help="try N bands with every kick given N times")
-    p.add_argument("--worlds", type=int, default=1, choices=(1, 2), help="kept worlds in flight")
+    p.add_argument("--fence", action="store_true", help="the EE waits for VU1 and the GS before every flip, as it did until 1 January 2027")
     p.add_argument("--no-ee", action="store_true", help="without valgrind: seconds, not minutes")
     a = p.parse_args()
     if len(a.dumps) % 2:

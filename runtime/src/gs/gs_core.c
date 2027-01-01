@@ -246,7 +246,6 @@ static uint32_t s_ref_pending, s_ref_reading, s_ref_seq[8];     /* (seq: the las
 static struct {
     int state;                          /* 1: being written, -1: it cannot be repeated */
     int samples, packets, offsets;
-    uint32_t last;                      /* the last packet that is one of its passes */
     uint32_t clock, arenas, fog_sets;
     int buffer[WORLD_PKTS], qwords[WORLD_PKTS];
     volatile uint64_t *at[WORLD_OFFSETS];
@@ -353,20 +352,45 @@ static void packet_window(void)
 #define D1_QWC  (*(volatile uint32_t *)0x10009020)
 #define D1_TADR (*(volatile uint32_t *)0x10009030)
 static volatile int s_flip_pending;              /* a picture waits for the blank */
+/* A flip can stand in the queue itself: a place without a packet (display_fb_queued,
+ * gs_display.c). The chains behind it wait until the GS has finished the picture
+ * before it (its FINISH) and the blank has shown it; the EE does not. */
+static volatile int s_flips;
+static void flip_ready(uint64_t fb);
+static inline int flips_open(void) { return s_flip_pending | s_flips; }
 #define QUEUE 32                                 /* (a picture's passes: 16 and 4 at most) */
-static struct { const qword *volatile at; volatile int n, pass; } s_queue[QUEUE];
+static struct { const qword *volatile at; volatile int n, pass; volatile uint64_t fb; } s_queue[QUEUE];   /* (at NULL: a flip to fb) */
 static uint32_t s_pkt_seq[PKTS];
-/* the kept world's next pass is about to start, and nothing reads it now:
- * its offsets for that pass, past the cache */
+/* What the other passes of a kept world need once it is written. Two of them: one
+ * is drawn while the EE writes the next. */
+static struct {
+    int samples, offsets;
+    uint32_t last;                      /* the last packet that is one of its passes */
+    volatile uint64_t *at[WORLD_OFFSETS];
+    uint64_t offset[WORLD_OFFSETS];
+} s_moves[2];
+static int s_moves_at;                  /* the one whose world was queued last */
+/* a kept world's next pass is about to start, and nothing reads it now:
+ * its offsets for that pass, past the cache (pass: + 256 for the second) */
 static inline void world_move(int pass)
 {
-    const uint64_t to = world_place(s_world.samples, pass);
-    for (int i = 0; i < s_world.offsets; ++i) *s_world.at[i] = s_world.offset[i] + to;
+    const __typeof__(s_moves[0]) *const m = &s_moves[pass >> 8];
+    const uint64_t to = world_place(m->samples, pass & 255);
+    for (int i = 0; i < m->offsets; ++i) *m->at[i] = m->offset[i] + to;
 }
 static inline void vif1_kick(void)               /* (interrupts off, or in a handler) */
 {
     if (s_flip_pending || (D1_CHCR & 0x100) || s_started == s_sent) return;
     const uint32_t k = s_started % QUEUE;
+#ifdef AC3_NATIVE_PS2
+    if (!s_queue[k].at) {                        /* (asked again in the blank, and by whoever waits) */
+        if (!(*GS_REG_CSR & 2)) return;
+        *GS_REG_CSR = 2;
+        s_started++; s_flips--;
+        flip_ready(s_queue[k].fb);
+        return;
+    }
+#endif
     if (s_queue[k].pass) world_move(s_queue[k].pass);
     D1_QWC = 0;
     D1_TADR = (uint32_t)(uintptr_t)s_queue[k].at & 0x1FFFFFFF;
@@ -381,6 +405,7 @@ static inline void vif1_kick(void)               /* (interrupts off, or in a han
 }
 #include "gs_clock.h"
 static inline void mpl_idle(uint32_t start);
+static inline void mpl_idle_packet(uint32_t start, uint32_t seq);
 /* The EE's time to spare: what the last picture spent waiting for a blank. Work
  * that can wait (the land's bake behind the flight, gs_display.c) takes its
  * share from there, and next to nothing when a picture had none. */
@@ -634,12 +659,18 @@ void gsb_acquire_picture(uint32_t bit)
 #endif
     if (s_ref_pending & bit) gsb_drain();
     else {                              /* (no packet after the last that reads it: one may wait for a blank) */
+#if defined(AC3_NATIVE_PS2) && !defined(AC3_TEST_SCRIPT)
+        for (int i = 0; i < 8; ++i) if (bit >> i & 1 && flight_reserve(start)) mpl_idle_packet(start, s_ref_seq[i]);
+#endif
         for (int i = 0; i < 8; ++i) if (bit >> i & 1) vif1_wait(s_ref_seq[i]);
         s_ref_reading &= ~bit;
     }
 #ifdef AC3_NATIVE_PS2
     const uint32_t dt = prof_now() - start;
     hw_stats.arena_ticks += dt;
+    s_idle.now += dt;
+    ep_stats.list_wait += dt;
+    if (dt > ep_stats.list_wait_peak) ep_stats.list_wait_peak = dt;
     hw_max(&hw_stats.arena_max, dt);
 #endif
 }

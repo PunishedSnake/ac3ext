@@ -9,6 +9,8 @@ now and then, if nobody wrote the line back. PCSX2 has no such cache, so nothing
 looks wrong there. This flies on from the dumps as flight_cost.py does, keeps a
 second image of memory with only what SyncDCache and FlushCache have written
 back, and compares every block that a chain reads in place with it.
+It also keeps what each chain read in place until the EE waits for that picture,
+and looks whether anybody wrote there meanwhile.
 
 It exits with 1 when a block differs, and names the place. --break leaves one
 written range out now and then, to see that the check notices.
@@ -58,11 +60,15 @@ def main():
             if run.returncode:
                 sys.exit(f"the flight stopped: {run.returncode}")
             print(f"{ram}: " + re.search(r"^read in place: (.*)$", run.stdout, re.M)[1])
+            def place(at):
+                near = [n for n in names if n[0] <= at]
+                return f"{near[-1][1]} + {at - near[-1][0]:#x}" if near and at - near[-1][0] < 1 << 24 else f"{at:#x}"
+            for at, rest in re.findall(r"^lent (\w+): (.*)$", run.stdout, re.M):
+                bad = 1
+                print(f"  written while a picture reads it: {place(int(at, 16))}, {rest}")
             for at, rest in re.findall(r"^stale (\w+): (.*)$", run.stdout, re.M):
                 bad = 1
-                at = int(at, 16)
-                near = [n for n in names if n[0] <= at]
-                print(f"  not written back: {near[-1][1]} + {at - near[-1][0]:#x}, {rest}" if near and at - near[-1][0] < 1 << 24 else f"  not written back: {at:#x}, {rest}")
+                print(f"  not written back: {place(int(at, 16))}, {rest}")
     return bad
 
 

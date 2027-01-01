@@ -208,6 +208,7 @@ static void risk(int kind, int at, double by)
     if (by > r->by) { r->by = by; r->far = at; }
 }
 static float s_run_top, s_run_low;  /* the rows a run has drawn on */
+static FILE *s_kicks_to;             /* --kicks: every packet kicked, as a count and its quadwords (vu_compare.py) */
 static void kick(unsigned at)
 {
     /* its quadwords, up to the tag that ends it */
@@ -223,6 +224,7 @@ static void kick(unsigned at)
         n += 1 + body;
         if (lo >> 15 & 1) break;
     }
+    if (s_kicks_to && !s_free) { const uint32_t count = (uint32_t)n; fwrite(&count, 4, 1, s_kicks_to); fwrite(packet, 16, n, s_kicks_to); }
     s_top = 1e9f; s_low = -1e9f;
     if (s_free) gif(0, packet, n, 0);
     else {
@@ -635,6 +637,7 @@ int main(int argc, char **argv)
     for (int i = 2; i < argc; ++i) {
         if (!strncmp(argv[i], "--bus=", 6)) { P_BUS = atof(argv[i] + 6); continue; }
         if (!strncmp(argv[i], "--bands=", 8)) { s_plan_bands = atoi(argv[i] + 8); continue; }
+        if (!strncmp(argv[i], "--kicks=", 8)) { s_kicks_to = fopen(argv[i] + 8, "wb"); if (!s_kicks_to) return 2; continue; }
         if (!strcmp(argv[i], "--seen")) { s_seen = 1; if (!s_plan_bands) s_plan_bands = 1; continue; }
         if (!strncmp(argv[i], "--samples=", 10)) { s_plan_samples = atoi(argv[i] + 10); continue; }
         char *eq = strrchr(argv[i], '=');
@@ -657,6 +660,7 @@ int main(int argc, char **argv)
     int ticks = 0, newest = -1;
     while (fread(head, 4, 4, f) == 4) {
         if (head[0] == 'T') { ++ticks; continue; }
+        if (head[0] == 'A' || head[0] == 'B' || head[0] == 'P') { printf("moment %d what %d\n", ticks, head[0] == 'P'); continue; }
         if (head[0] != 'C') fail("not a chain's record");
         const uint32_t tags = head[2], bytes = head[3];
         static uint32_t size[200000];

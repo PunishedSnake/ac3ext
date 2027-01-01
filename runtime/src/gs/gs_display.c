@@ -43,6 +43,7 @@ static int vsync_handler(int cause)
     s_vblank_tick = c;
     s_vsyncs++;
 #ifdef AC3_NATIVE_PS2
+    if (s_flips) vif1_kick();                            /* (the GS may have finished since the last look) */
     if (s_flip_pending) flip_now();
 #endif
     ExitHandler();
@@ -116,6 +117,8 @@ static void display_write_fb(uint64_t dispfb)
 
 #ifdef AC3_NATIVE_PS2
 static void flight_flip_commit(int block);
+static int s_flight_window, s_fenced;                   /* (a FINISH is on its way that no flip has asked for yet) */
+static uint64_t s_queued_fb;                            /* what the last flip queued will show */
 #endif
 /* The first line of an NTSC picture. 448 lines (224 without interlace) are what
  * a television shows, from 50 (25) on; the game has 480 (240), as the PS1 had,
@@ -127,7 +130,9 @@ static int ntsc_top(int lines, int interlaced) { return interlaced ? 50 + (448 -
 static void display_set(uint64_t pmode, uint64_t dispfb, uint64_t display)
 {
 #ifdef AC3_NATIVE_PS2
-    if (s_flip_pending) flight_flip_commit(1);
+    /* (what the queue is going to show, with the screen as it is: nothing to do) */
+    if (flips_open() && pmode == s_pmode && dispfb == s_queued_fb && display == s_display) return;
+    if (flips_open()) flight_flip_commit(1);
 #endif
     if (pmode == s_pmode && dispfb == s_dispfb && display == s_display) return;
     to_vblank();
@@ -137,7 +142,6 @@ static void display_set(uint64_t pmode, uint64_t dispfb, uint64_t display)
 }
 
 #ifdef AC3_NATIVE_PS2
-static int s_flight_window;
 static uint64_t s_pending_fb;
 
 /* the picture that waits is shown, and the packets after it may go (in the
@@ -157,9 +161,34 @@ static void flip_now(void)
     s_flip_pending = 0;
     vif1_kick();
 }
+/* a flip's turn has come (vif1_kick): it waits for a blank in which nothing was shown yet */
+static void flip_ready(uint64_t fb)
+{
+    s_pending_fb = fb;
+    s_present.reserved = s_present.valid;
+    s_present.origin = s_present.last;
+    s_flip_pending = 1;
+}
+/* From here on the picture goes out when it is ready: the packets that follow
+ * may be written meanwhile. Its FINISH is in the stream already (gsb_flight_send). */
+static void display_fb_queued(uint64_t dispfb)
+{
+    const uint32_t k = s_sent % QUEUE;
+    if ((int32_t)(s_sent - s_started) >= QUEUE) vif1_wait(s_sent - QUEUE + 1);
+    s_queue[k].at = NULL; s_queue[k].n = s_queue[k].pass = 0; s_queue[k].fb = dispfb;
+    s_queued_fb = dispfb;
+    DIntr();
+    s_flips++;
+    s_sent++;
+    vif1_kick();
+    EIntr();
+    ++ep_stats.flips_queued;
+    flight_flip_commit(0);                  /* (ready, and in the blank: now) */
+}
 static void flight_flip_commit(int block)
 {
     DIntr();
+    if (s_flips) vif1_kick();
     if (s_flip_pending && in_vblank()
         && (!s_present.reserved || s_vsyncs != s_present.origin)
     ) {
@@ -170,27 +199,54 @@ static void flight_flip_commit(int block)
     EIntr();
     if (!block) return;
     const uint32_t start = prof_now();
-    while (s_flip_pending)
+    while (flips_open()) {
+        if (s_flips) vif1_completed();      /* (looks whether the GS has finished) */
         if (prof_now() - start > 294912000u) rt_fatal("GS: no vertical blank");
-    waited(prof_now() - start);
+    }
+    const uint32_t ticks = prof_now() - start;
+    waited(ticks);
+    ep_stats.flip_wait += ticks;
+    if (ticks > ep_stats.flip_wait_peak) ep_stats.flip_wait_peak = ticks;
 }
 
 /* The end of a flight's submission need not see its picture shown: the
  * queue does (vif1_kick). */
 void gsb_flight_window(int open)
 {
-    if (s_flip_pending && open) flight_flip_commit(1);
+    if (flips_open() && open) flight_flip_commit(1);
     if (open) ep_victim_flight();
     s_flight_window = open;
 }
-/* ... and its last packet goes at once, not with the next picture's first */
-void gsb_flight_send(void) { gsb_flush(); }
+/* ... and its last packet goes at once, not with the next picture's first. done:
+ * the picture is whole (of two halves, logic/split.c, the second). Then the GS
+ * says so itself (FINISH), and the next flip stands in the queue and not in the
+ * EE's way: gsb_present used to wait there for VU1 and the GS, 9 ms a tick in
+ * the dense city by the model of tools/tests/chain_cost.py. */
+static void finish_frame(void);
+static int s_shown;
+void gsb_flight_send(int done)
+{
+#ifndef AC3_DEBUG
+    if (done && s_shown >= 0 && !s_hr_off && !g_gs_scanlines) {
+        if (s_fenced) finish_frame();
+        gsb_vu_close();
+        DIntr();
+        if (!s_flips) *GS_REG_CSR = 2;                  /* (else the flip takes the one before, and clears it) */
+        EIntr();
+        ad(GS_REG_FINISH, 0);
+        gsb_flush();
+        s_fenced = 1;
+        return;
+    }
+#endif
+    gsb_flush();
+}
 #endif
 
 static void display_fb(uint64_t dispfb)
 {
 #ifdef AC3_NATIVE_PS2
-    if (s_flip_pending) flight_flip_commit(1);
+    if (flips_open()) flight_flip_commit(1);
 #endif
     if (dispfb == s_dispfb) return;
 #ifdef AC3_NATIVE_PS2
@@ -342,7 +398,14 @@ static void finish_frame(void)
 #ifdef AC3_NATIVE_PS2
     uint32_t began = prof_now();
 #endif
+#ifdef AC3_NATIVE_PS2
+    DIntr();
+    if (!s_flips) *GS_REG_CSR = 2;
+    EIntr();
+    s_fenced = 0;
+#else
     *GS_REG_CSR = 2;
+#endif
     ad(GS_REG_FINISH, 0);
     gsb_drain();
     uint32_t start = prof_now();
@@ -437,6 +500,10 @@ static const void *gs_read_raw_at(uint64_t bitbltbuf, int ax, int ly, int tw, in
     *VIF1_STAT = 0;
     *GS_REG_BUSDIR = GS_SET_BUSDIR(0);
     *GS_REG_CSR = 2;
+#ifdef AC3_NATIVE_PS2
+    s_fenced = 0;                                           /* (that FINISH is used up, and all that was sent is drawn) */
+    s_stream_finished = 1;
+#endif
     return (const void *)(((uintptr_t)s_rb + off) | 0x20000000u);   /* uncached view */
 }
 static const void *gs_read_raw_b(uint64_t bitbltbuf, int ax, int ly, int tw, int th, int bpp)
@@ -703,8 +770,12 @@ void gsb_display_start(uint32_t disp_start)
     for (int t = 0; t < 2; t++) {
         const HiresTarget *r = &s_hr[t];
         if (t == s_shown || !r->valid || r->x != x0 || r->y != y0) continue;
-        finish_frame();   /* the new picture is complete before it is shown */
-        display_fb(shown_fb(t));   /* (a swap: double-buffered) */
+        /* the new picture is complete before it is shown (a swap: double-buffered) */
+#ifdef AC3_NATIVE_PS2
+        if (s_fenced && s_flight_window) { s_fenced = 0; display_fb_queued(shown_fb(t)); }
+        else
+#endif
+        { finish_frame(); display_fb(shown_fb(t)); }
 #ifdef AC3_NATIVE_PS2
         hw_stats.display_flips++;
 #endif
@@ -853,6 +924,9 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
         gs_post_present(hr, h);         /* (SCANLINES: gs_post.c) */
     }
     vram_image_frame();
+#ifdef AC3_NATIVE_PS2
+    if (!s_fenced || hr < 0 || hr != s_shown)           /* (else the same picture stays, and the one being drawn is fenced) */
+#endif
     finish_frame();
 #ifdef AC3_DEBUG
     dbg_present(hr);   /* (gs_debug.c: the frame log) */

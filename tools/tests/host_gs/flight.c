@@ -112,6 +112,14 @@ static void on_chain(const uint64_t *c, int n)
 static FILE *s_chain_to;
 static int s_noting;
 extern int host_chain_kind(const void *at);
+extern void (*g_on_moment)(int);
+static void moment(int what)
+{
+    if (!s_noting) return;
+    CALLGRIND_DUMP_STATS;
+    const u32 head[4] = { (u32)what, 0, 0, 0 };
+    if (s_chain_to) fwrite(head, 4, 4, s_chain_to);
+}
 static void chain_written(const uint64_t *c, int n)
 {
     if (!s_noting) return;
@@ -164,6 +172,37 @@ void host_written_back(const void *from, const void *to)
     }
     fclose(maps);
 }
+/* A chain's blocks are read until lists begin again in an arena it reads: there the
+ * EE waits for it (gsb_acquire_picture). Until then nobody may write there. */
+extern int host_chain_arenas(void);
+typedef struct { uintptr_t at; u32 qwc; int arenas; u8 *copy; } Lent;
+static Lent *s_lent;
+static u32 s_nlent, s_lent_room, s_moments;
+static uint64_t s_lent_bad;
+static void dcache_moment(int what)
+{
+    if (what != 'A' && what != 'B') return;
+    const int arena = what == 'B' ? 2 : 1;
+    u32 keep = 0;
+    ++s_moments;
+    for (u32 i = 0; i < s_nlent; ++i) {
+        const Lent l = s_lent[i];
+        const int same = !memcmp((const void *)l.at, l.copy, 16 * (size_t)l.qwc);
+        if (!same && s_lent_bad++ < 8) printf("lent %08lx: one of %u qwords, in picture %u, arenas %d\n", (unsigned long)l.at, l.qwc, s_moments, l.arenas);
+        if (!same || l.arenas & arena) free(l.copy);
+        else s_lent[keep++] = l;
+    }
+    s_nlent = keep;
+}
+static void lend(uintptr_t at, u32 qwc)
+{
+    const int arenas = host_chain_arenas();
+    if (!arenas) return;                                /* (another pass over the same blocks: gs_samples.c) */
+    if (s_nlent == s_lent_room) s_lent = realloc(s_lent, (s_lent_room = 2 * s_lent_room + 4096) * sizeof *s_lent);
+    u8 *const copy = malloc(16 * (size_t)qwc);
+    memcpy(copy, (const void *)at, 16 * (size_t)qwc);
+    s_lent[s_nlent++] = (Lent){ at, qwc, arenas, copy };
+}
 static void dcache_chain(const uint64_t *c, int n)
 {
     for (int i = 0; i < n; ++i) {
@@ -172,6 +211,7 @@ static void dcache_chain(const uint64_t *c, int n)
         if (id != 3) return;
         const uintptr_t at = (u32)(c[2 * i] >> 32);
         ++s_ref_blocks; s_ref_seen += qwc;
+        lend(at, qwc);
         if (!memcmp(SEEN + at, (const void *)at, 16 * (size_t)qwc)) continue;
         u32 first = 0, bad = 0;
         for (u32 q = qwc; q--;) if (memcmp(SEEN + at + 16 * q, (const void *)(at + 16 * q), 16)) { first = q; ++bad; }
@@ -223,10 +263,11 @@ int main(int argc, char **argv)
     if (passes) { extern int g_samples_test; g_samples_test = 1; s_cell = calloc(CELLS, sizeof *s_cell); g_on_chain = passes_chain; }
     FILE *const chain_to = getenv("CHAIN_TO") ? fopen(getenv("CHAIN_TO"), "wb") : NULL;
     const int chains = chain_to || getenv("CHAIN_MARKS");
-    if (chains) g_on_chain = chain_written;
+    if (chains) { g_on_chain = chain_written; g_on_moment = moment; }
 #ifdef HOST_DCACHE
     host_written_back(NULL, NULL);                      /* (a mission's load has gone through many a flush) */
     g_on_chain = dcache_chain;
+    { extern void (*g_on_moment)(int); g_on_moment = dcache_moment; }
 #endif
     press(0);
     u32 phase = frame_begin();
