@@ -34,12 +34,20 @@ def upper(text):
             yield op, mask or "xyzw", args.split(", ")
 
 
+def made(text, loop):
+    """the upper instructions of a loop that tools/vu_loop.py makes, as its comments give them"""
+    lines = text.split(f"; [loop {loop} ", 1)[1].split("; [code]", 1)[0].splitlines()[1:]
+    lower = ("lq", "sq", "ilw", "iadd", "mr32", "move")
+    return list(upper("\n".join(x[1:] for x in lines if x.startswith(";\t") and not x[2:].startswith(lower))))
+
+
 def run(program, regs, q=None):
     """the lanes named in the masks; what nobody set counts as 0"""
     def read(name, lane):
         if name == "Q":
             return q
-        return regs.get(name[:4], {}).get(name[4:] or lane, 0.0)
+        name, one = re.match(r"(%[a-z]+\d+|VF\d\d)([xyzw]?)$", name).groups()
+        return regs.get(name, {}).get(one or lane, 0.0)
     for op, mask, args in program:
         kind = re.match(r"(mula|madda|madd|mul|add|sub|maxx?|mini|ftoi0|itof0|opmula|opmsub)", op)
         if not kind or args[0] == "ACC" or kind[0] in ("madd", "opmsub"):
@@ -67,27 +75,23 @@ def main():
     c9, c11 = dict(zip("xyzw", (b, a, 4096.0, 255.0))), dict(zip("xyzw", (128.0, 1 / 256, c, ground)))
     rng = random.Random(0xac3)
     far = (ROOT / "runtime/src/vu/vu1_far.vsm").read_text()
-    ready = list(upper(far.split("\nquads:", 1)[1].split("\nqloop:", 1)[0]))
-    body = list(upper(far.split("[sched begin]", 1)[1].split("[sched end]", 1)[0]))
+    ready = list(upper(far.split("\nquads:", 1)[1].split("\nprime:", 1)[0]))
+    bodies = [made(far, loop) for loop in ("dfog", "dcue")]
     clip = (ROOT / "runtime/src/vu/vu1_clip.vsm").read_text()
     start = list(upper(clip.split("\nvu1_clip_start:", 1)[1].split("\ntloop:", 1)[0]))
     loop = list(upper(clip.split("\neloop:", 1)[1].split("; GROUND DETAIL", 1)[0]))
     for _ in range(4000):
         sz = [rng.choice((front, 100.0, 3000.0, 60000.0, 250000.0)) * rng.uniform(0.5, 1.5) for _ in range(4)]
         zero = {"VF00": dict(x=0.0, y=0.0, z=0.0, w=1.0)}
-        # a quad: X, Y, depth and Q of its corners in VF02..VF05; the four depths leave in VF20, VF23, VF20 again, VF21
-        regs = dict(zero, VF15=dict(c11), VF24=dict(c9))
-        run(ready, regs)
-        for n, z in enumerate(sz):
-            regs["VF%02d" % (2 + n)] = dict(x=0.0, y=0.0, z=z, w=1.0 / z)
-        got = []
-        for ins in body:
-            run([ins], regs)
-            if ins[0] == "ftoi0" and ins[2][0] in ("VF20", "VF21", "VF23"):
-                got.append(regs[ins[2][0]]["z"])
-        assert len(got) == 4
-        for g, z in zip(got, (sz[0], sz[1], sz[2], sz[3])):
-            assert abs(g - rule(z)) < 1e-9 * 65536, ("vu1_far", sz, got)
+        # a quad: X, Y, depth and Q of its corners in VF02..VF05; the four depths leave in %z7
+        for body in bodies:
+            regs = dict(zero, VF15=dict(c11), VF24=dict(c9))
+            run(ready, regs)
+            for n, z in enumerate(sz):
+                regs["VF%02d" % (2 + n)] = dict(x=0.0, y=0.0, z=z, w=1.0 / z)
+            run(body, regs)
+            for lane, z in zip("xyzw", sz):
+                assert abs(regs["%z7"][lane] - rule(z)) < 1e-9 * 65536, ("vu1_far", sz, regs["%z7"])
         for z in sz:
             regs = dict(zero, VF06=dict(c9), VF07=dict(c11), VF31=dict(x=0.5, y=65520.0, z=-1.0, w=0.0))
             run(start, regs)
