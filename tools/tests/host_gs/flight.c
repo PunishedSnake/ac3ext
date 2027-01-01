@@ -257,6 +257,9 @@ int main(int argc, char **argv)
     const u32 view = mem_r32(mem_r32(G_WORLD) + 40);
     set_geom_screen(mem_r16s(view + 36));
     depth_cue(mem_r16s(view + 40), mem_r16s(view + 42), mem_r16s(view + 36));
+    /* What a mission's load makes of its map (mission_init), and the dump does not hold:
+     * without the levels' plan every far page asks for levels of its own, and most get none. */
+    { extern void terrain_prepare_levels(void), terrain_prepare_grid(void); terrain_prepare_grid(); terrain_prepare_levels(); }
     const char *const packets = getenv("PACKETS");
     if (packets) g_on_chain = on_chain;
     const int passes = getenv("PASSES") != NULL;
