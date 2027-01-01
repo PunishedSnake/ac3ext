@@ -107,10 +107,13 @@ static inline uint32_t vuf_first(const FarVuTile *tl, uint32_t chunk)
     return g_vu_far_first_chunk ? chunk : 0;
 }
 
-/* Small tiles share one transform/draw launch. The output capacity is
- * unchanged. Keep origins above the vertex slice and below the quads. */
+/* Small tiles share one launch: a cluster. Behind the extra tiles' origins
+ * lies a word for each one's quads (how many, where its vertices begin) and
+ * a zero, all between the vertices and the quads. VU1 adds the base to a
+ * quad's indices, so the quads come from the model's own words by reference.
+ * The EE used to copy and renumber them: 290 KB a tick in a city. */
 #define VUF_ORIGINS 350
-_Static_assert(VUF_ORIGINS + VUF_CHUNK - 1 <= VUF_QUADS, "origin overlap");
+_Static_assert(VUF_ORIGINS + 2 * (VUF_CHUNK - 1) + 1 <= VUF_QUADS, "a cluster's words overlap its quads");
 /* The tiles around the camera: those with corners behind it or past the GS's
  * range go to a program of their own (vu1_clip.vsm), which places, lights
  * and textures a corner by the same operations and cuts the quads that leave
@@ -140,8 +143,7 @@ static int vuf_group(const FarVuTile *t, int n, uint32_t chunk, uint32_t *count)
 {
     uint32_t total = t->nq, vertices = t->nv;
     int k = 1;
-    /* Rebases fit in one byte because the whole group ends before 350.
-     * Each tile retains its own origin, fade mode and vertex format. */
+    /* Each tile keeps its own origin, fade and vertex format. */
     if (g_vu_small_groups && !t->clip && t->nv && total && total < chunk) {
         while (k < n && t[k].nv && !t[k].clip && t[k].packed == t->packed &&
                (s_vuf_blend || (!t[k].fade == !t->fade)) &&
@@ -154,60 +156,6 @@ static int vuf_group(const FarVuTile *t, int n, uint32_t chunk, uint32_t *count)
     *count = total;
     return k;
 }
-
-/* Only the final tile in a joined group may need a remap. Local
- * material numbering is private to the immutable source model. */
-static inline void vuf_apply_ids(uint32_t *end, const uint8_t *ids, uint32_t nq)
-{
-    uint32_t *q = end - nq * FAR_VU_QUAD_WORDS;
-    for (uint32_t j = 0; j < nq; ++j, q += FAR_VU_QUAD_WORDS)
-        q[8] = (q[8] & ~255u) | ids[j];
-}
-
-static uint32_t *vuf_rebase(uint32_t *out, const FarVuTile *tiles, int n)
-{
-    uint32_t base = 0;
-    for (int i = 0; i < n; base += tiles[i++].nv) {
-        const uint32_t *q = tiles[i].quads;
-        for (uint32_t j = 0; j < tiles[i].nq; ++j, q += FAR_VU_QUAD_WORDS) {
-            /* The nine-word stride only guarantees word alignment. Fuse
-             * the two adjustments into the copy to avoid packet reads. */
-            _Static_assert(FAR_VU_QUAD_WORDS == 9, "terrain quad layout");
-            out[0] = q[0] + base * 0x01010101u;
-            out[1] = q[1]; out[2] = q[2]; out[3] = q[3];
-            out[4] = q[4]; out[5] = q[5]; out[6] = q[6];
-            out[7] = q[7]; out[8] = q[8] + (base << 8);
-            out += FAR_VU_QUAD_WORDS;
-        }
-    }
-    return out;
-}
-
-#if defined(AC3_TEST_SCRIPT) && !defined(AC3_NO_GS_CHECK)
-/* Validate the finished packet against the original quads, independently
- * of the ID plan. Inspect individual byte indices to detect any carry. */
-static int vuf_check_remap(const FarVuFrame *f, const FarVuTile *tiles, int n,
-                           const uint32_t *packet, uint32_t words)
-{
-    uint32_t base = 0;
-    for (int i = 0; i < n; base += tiles[i++].nv) {
-        const uint32_t *src = tiles[i].quads;
-        for (uint32_t j = 0; j < tiles[i].nq; ++j, src += 9, packet += 9) {
-            if (words < 9) return 0;
-            words -= 9;
-            for (int k = 0; k < 32; k += 8)
-                if (((packet[0] >> k) & 255) != ((src[0] >> k) & 255) + base) return 0;
-            if (memcmp(packet+1, src+1, 7 * sizeof *src)) return 0;
-            const uint32_t id = packet[8] & 255;
-            if ((packet[8] >> 8) != (src[8] >> 8) + base ||
-                id >= f->nmat || id >= FAR_VU_MATS ||
-                f->mat_key[id] != ((src[1] & 0xffff0000u) | (src[2] >> 16)) ||
-                f->mat_op[id] != ((src[4] >> 24) & 3)) return 0;
-        }
-    }
-    return words == 0;
-}
-#endif
 
 void gsb_vu_far(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, int n);
 
@@ -350,8 +298,7 @@ static int vuf_keep_at(uint32_t key)
     return h;
 }
 
-static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, int n,
-                      const uint8_t *tail_ids)
+static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, int n)
 {
     if (n <= 0 || !gsb_vu_far_ready()) return;
     DBG_TRACE("far tiles %d (VU1)", n);
@@ -361,7 +308,7 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
     const uint32_t *key = f->mat_key;
     const uint8_t *op = f->mat_op;
     if (!nm) return;
-    const unsigned live = tail_ids ? (1u << nm) - 1u : vuf_used(tiles, n, nm);
+    const unsigned live = vuf_used(tiles, n, nm);
     while (!(live & (1u << (nm - 1)))) --nm;
     gsb_vu_close();
     s_in_native = 1;
@@ -752,12 +699,10 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
         hw_stats.far_quads += total;
 #endif
         const uint32_t first = group > 1 ? total : vuf_first(tl, chunk);
-        /* A remapped tail always fits even the detail chunk. Force its
-         * words inline even if a future policy separates the last tile. */
-        const int adjust = tail_ids && t + group == n;
-        const int inline_first = adjust || group > 1 || (first && ((uintptr_t)tl->quads & 15));
+        const int inline_first = group == 1 && first && ((uintptr_t)tl->quads & 15);
         const uint32_t words = first * FAR_VU_QUAD_WORDS;
-        room(3 + (tl->clip ? 6 : 0) + 2 * group + group + 2 + 1 + (inline_first ? (int)((words + 4) / 4) : 0));
+        /* (a cluster: two words and two REF tags a tile, or its quads' own words) */
+        room(3 + (tl->clip ? 6 : 0) + 6 * group + 4 + (inline_first || group > 1 ? (int)((words + 4) / 4) : 0));
         qword *h = &s_pkt[s_cur][s_n];
         /* (the clip program has two banks of its own: always behind a FLUSH) */
         const unsigned bank = tl->clip ? (pending = 0) : vuf_bank(&pending, first, total, s_vuf_dblk >= 0);
@@ -766,7 +711,7 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
         float *o = (float *)&h[1];
         o[0] = tl->o[0]; o[1] = tl->o[1]; o[2] = tl->o[2]; o[3] = s_vuf_blend || tl->fade ? 1.0f : 0.0f;
         uint32_t *cnt = (uint32_t *)&h[2];
-        cnt[0] = tl->nv; cnt[1] = first; cnt[2] = first ? 2u * group + near_grid : near_grid ? 3 : 0; cnt[3] = matbase | bank | (tl->packed ? 16u : 0u);
+        cnt[0] = tl->nv; cnt[1] = group > 1 ? tl->nq : first; cnt[2] = first ? 2u * group + near_grid : near_grid ? 3 : 0; cnt[3] = matbase | bank | (tl->packed ? 16u : 0u);
         s_n += 3;
         if (tl->clip) {
             vif_qword(&s_pkt[s_cur][s_n], VIF_NOP, VIF_NOP, VIF_NOP, VIF_UNPACK_V4_32(5, VUF_CLIP_AT));
@@ -776,17 +721,23 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
         }
         if (group > 1) {
             vif_qword(&s_pkt[s_cur][s_n++], VIF_NOP, VIF_NOP, VIF_NOP,
-                      VIF_UNPACK_V4_32(group - 1, VUF_ORIGINS));
+                      VIF_UNPACK_V4_32(2 * group - 1, VUF_ORIGINS));
+            uint32_t *step = (uint32_t *)&s_pkt[s_cur][s_n + group - 1], begin = VUF_VTX;
             for (int i = 1; i < group; ++i) {
                 float *v = (float *)&s_pkt[s_cur][s_n++];
                 memcpy(v, tl[i].o, 3 * sizeof(float));
                 /* Only the primary W is fade. xmore loads the next count as an integer. */
                 ((uint32_t *)v)[3] = tl[i].nv;
+                begin += tl[i - 1].nv;
+                step[0] = tl[i].nq; step[1] = begin; step[2] = step[3] = 0;
+                step += 4;
 #ifdef AC3_NATIVE_PS2
                 hw_stats.far_vertices += tl[i].nv;
                 hw_stats.mixed_joins += tl[i].nv != tl->nv;
 #endif
             }
+            step[0] = step[1] = step[2] = step[3] = 0;
+            s_n += group;
         }
         uint32_t dest = VUF_VTX;
         if (tl->packed) {
@@ -823,18 +774,28 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
             for (int i = 0; i < group; dest += tl[i++].nv)
                 dma_ref(f->arena_bit, tl[i].verts, (int)tl[i].nv, VIF_NOP, VIF_UNPACK_V4_32(tl[i].nv, dest));
         }
-        if (inline_first) {
+        if (group > 1) {
+            /* a REF unpacks whole qwords: up to three words past the quads,
+             * under the next tile's; past the last one's only if they fit */
+            const uint32_t limit = s_vuf_dblk >= 0 ? 600u : 613u;
+            uint32_t to = VUF_QUADS;
+            for (int i = 0; i < group; ++i) {
+                const uint32_t w = FAR_VU_QUAD_WORDS * tl[i].nq, qwc = (w + 3) / 4;
+                if (!((uintptr_t)tl[i].quads & 15) && to + 4 * qwc <= limit)
+                    dma_ref(f->arena_bit, tl[i].quads, (int)qwc, VIF_NOP, VIF_UNPACK(0x6E, 4 * qwc, 1, to));
+                else {
+                    uint32_t *x = (uint32_t *)&s_pkt[s_cur][s_n];
+                    *x++ = VIF_UNPACK(0x6E, w, 1, to);
+                    memcpy(x, tl[i].quads, w * 4); x += w;
+                    while ((uintptr_t)x & 15) *x++ = VIF_NOP;
+                    s_n = (int)((qword *)x - s_pkt[s_cur]);
+                }
+                to += w;
+            }
+        } else if (inline_first) {
             uint32_t *x = (uint32_t *)&s_pkt[s_cur][s_n];
             *x++ = VIF_UNPACK(0x6E, words, 1, VUF_QUADS);
-            if (group > 1) x = vuf_rebase(x, tl, group);
-            else { memcpy(x, tl->quads, words * 4); x += words; }
-            if (adjust) {
-                vuf_apply_ids(x, tail_ids, tl[group - 1].nq);
-#if defined(AC3_TEST_SCRIPT) && defined(AC3_NATIVE_PS2) && !defined(AC3_NO_GS_CHECK)
-                ++hw_stats.remap_checked;
-                if (!vuf_check_remap(f, tl, group, x-words, words)) ++hw_stats.remap_bad;
-#endif
-            }
+            memcpy(x, tl->quads, words * 4); x += words;
             while ((uintptr_t)x & 15) *x++ = VIF_NOP;
             s_n = (int)((qword *)x - s_pkt[s_cur]);
         } else if (first) {
@@ -890,36 +851,12 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
 }
 
 
-/* Resolve a conflicting ID against the full (page, palette, operation)
- * tuple. A ninth material aborts without publishing the trial suffix. */
-static int vuf_remap(FarVuFrame *local, const FarVuTile *next, uint8_t *ids)
-{
-    if (!next->nq || next->nq > VUF_CHUNK) return 0;
-    uint32_t count = local->nmat;
-    const uint32_t *q = next->quads;
-    for (uint32_t j = 0; j < next->nq; ++j, q += FAR_VU_QUAD_WORDS) {
-        const uint32_t key = (q[1] & 0xffff0000u) | (q[2] >> 16);
-        const uint32_t op = (q[4] >> 24) & 3u;
-        uint32_t id = 0;
-        while (id < count && (local->mat_key[id] != key || local->mat_op[id] != op)) ++id;
-        if (id == FAR_VU_MATS) return 0;
-        if (id == count) {
-            local->mat_key[id] = key;
-            local->mat_op[id] = (uint8_t)op;
-            ++count;
-        }
-        ids[j] = (uint8_t)id;
-    }
-    local->nmat = count;
-    return 1;
-}
-
 /* Extend an existing local table only at the exact IDs already stored in
  * the tile. On a conflict, unpublished suffix entries are ignored. A
  * ninth distinct key necessarily disagrees with some occupied slot. */
 static int vuf_join(FarVuFrame *local, const FarVuTile *next)
 {
-    if (!next->nq || next->nq > (VUF_CHUNK)) return 0;
+    if (!next->nq || next->nq > VUF_CHUNK) return 0;
     const uint32_t *q = next->quads;
     uint32_t count = local->nmat;
     for (uint32_t k = 0; k < next->nq; ++k, q += FAR_VU_QUAD_WORDS) {
@@ -949,7 +886,7 @@ void gsb_vu_far(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, in
     int start = 0;
     for (int i = 0; i < n; ++i) {
         if (tiles[i].table && f->tables) {   /* a run of tiles with one of the map's tables */
-            if (i > start) vuf_batch(rs, f, tiles + start, i - start, NULL);
+            if (i > start) vuf_batch(rs, f, tiles + start, i - start);
             static FarVuFrame shared;   /* per-group frame copy, no scratchpad residency needed */
             const FarVuTable *t = &f->tables[tiles[i].table - 1];
             int end = i + 1;
@@ -958,7 +895,7 @@ void gsb_vu_far(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, in
             memcpy(shared.mat_key, t->key, sizeof shared.mat_key);
             memcpy(shared.mat_op, t->op, sizeof shared.mat_op);
             shared.nmat = FAR_VU_MATS;           /* (those no tile here names are left out: vuf_used) */
-            vuf_batch(rs, &shared, tiles + i, end - i, NULL);
+            vuf_batch(rs, &shared, tiles + i, end - i);
 #ifdef AC3_NATIVE_PS2
             ++hw_stats.table_calls;
             hw_stats.table_tiles += end - i;
@@ -968,7 +905,7 @@ void gsb_vu_far(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, in
             continue;
         }
         if (!tiles[i].local_mats) continue;
-        if (i > start) vuf_batch(rs, f, tiles + start, i - start, NULL);
+        if (i > start) vuf_batch(rs, f, tiles + start, i - start);
         /* One vertex slice identifies a decoded model for this list.
          * Per-cell colour and UV copies keep its material sequence intact.
          * Replay the plan in tile order, including translucent overlays. */
@@ -997,13 +934,11 @@ void gsb_vu_far(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, in
 #endif
                         ++end;
                     }
-                    uint8_t ids[VUF_CHUNK];
-                    const uint8_t *tail = NULL;
-                    vuf_batch(rs, local, tiles + i, end - i, tail);
+                    vuf_batch(rs, local, tiles + i, end - i);
                     j = end;
                     break;
                 }
-                vuf_batch(rs, local, &part, 1, NULL);
+                vuf_batch(rs, local, &part, 1);
                 left -= part.nq;
                 part.quads += FAR_VU_QUAD_WORDS * part.nq;
             }
@@ -1011,7 +946,7 @@ void gsb_vu_far(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, in
         i = end - 1;
         start = i + 1;
     }
-    if (n > start) vuf_batch(rs, f, tiles + start, n - start, NULL);
+    if (n > start) vuf_batch(rs, f, tiles + start, n - start);
 #ifdef AC3_NATIVE_PS2
     hw_stats.vuf_ticks += prof_now() - began;
 #endif

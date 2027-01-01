@@ -138,6 +138,37 @@ def table(graph, pictures, miss, top):
         print(f"{ms(v):7.3f} {v[0] / 1e3:9.1f} {v[1]:8.0f} {v[2]:7.0f} {v[3]:7.0f}  {name}")
 
 
+def lines(graph, pictures, miss, files, top):
+    """The source lines that cost the most of the files named, calls left out."""
+    names, cost, file, skip = {}, {}, None, False
+    for row in open(graph):
+        if row[:3] in ("fl=", "fi=", "fe="):
+            m = re.match(r"\((\d+)\)(?: (.*))?", row[3:].strip())
+            if m[2]:
+                names[m[1]] = m[2]
+            file = names[m[1]]
+            at = 0 if row[1] == "l" else at
+        elif row[:4] in ("cfi=", "cfl="):
+            m = re.match(r"\((\d+)\)(?: (.*))?", row[4:].strip())
+            if m[2]:
+                names[m[1]] = m[2]
+        elif row.startswith("calls="):
+            skip = True
+        elif row[0].isdigit() or row[0] in "+-*":
+            w = row.split()
+            at = at if w[0] == "*" else at + int(w[0]) if w[0][0] in "+-" else int(w[0])
+            if not skip and any(f in file for f in files):
+                v = [int(x) for x in w[1:]] + [0] * 9
+                c = cost.setdefault((file.split("/")[-1], at), [0] * 4)
+                for i, x in enumerate((v[0], v[3], v[4], v[5])):      # Ir I1mr D1mr D1mw of Ir Dr Dw I1mr D1mr D1mw ..
+                    c[i] += x
+            skip = False
+    text = {p.name: p.read_text(errors="replace").split("\n") for f in files for p in ROOT.rglob(f"*{f}*") if p.suffix in (".c", ".h")}
+    for (f, n), v in sorted(cost.items(), key=lambda r: -(r[1][0] + miss * sum(r[1][1:])))[:top]:
+        row = text.get(f, [])
+        print(f"{(v[0] + miss * sum(v[1:])) / pictures / CLOCK:7.3f} {v[0] / pictures / 1e3:8.1f} {v[1] / pictures:6.0f} {v[2] / pictures:6.0f} {v[3] / pictures:6.0f}  {f}:{n}: {row[n - 1].strip()[:110] if n <= len(row) else ''}")
+
+
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("dumps", type=Path, nargs="+", metavar="RAM.BIN VRAM.BIN", help="one or more pairs")
@@ -146,6 +177,7 @@ if __name__ == "__main__":
     p.add_argument("--warm", type=int, default=200, help="pictures flown before the count (the caches and pages of a flight fill; default 200)")
     p.add_argument("--miss", type=float, default=40)
     p.add_argument("--top", type=int, default=45)
+    p.add_argument("--lines", action="append", default=[], metavar="FILE", help="also the source lines of this file that cost the most")
     p.add_argument("--flags", default="", help='extra compiler flags, to try them: --flags="-Os"')
     p.add_argument("--set", action="append", default=[], metavar="KEY=VALUE", help="a setting (AC3EXT.CFG)")
     p.add_argument("--strays", action="store_true", help="no costs: which lines read or write guest addresses that are neither RAM nor scratchpad")
@@ -185,3 +217,5 @@ if __name__ == "__main__":
             if done.returncode:
                 sys.exit(f"the flight stopped: {done.returncode}")
             table(tmp / "graph", a.pictures, a.miss, a.top)
+            if a.lines:
+                lines(tmp / "graph", a.pictures, a.miss, a.lines, a.top)
