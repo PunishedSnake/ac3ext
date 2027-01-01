@@ -959,6 +959,10 @@ void t1_n13_run(void)
         return;
     }
     if (!v) return;
+    if (v != 3) {       /* another card than the one that was asked about: which one to take is a new question */
+        t1_goto(9);
+        return;
+    }
     const u32 pad = pad_bits(K_PAD);
     if (pad & 0x40u) {
         t1_flag(1, 0x20);
@@ -971,14 +975,27 @@ void t1_n13_run(void)
     }
 }
 
+enum { CARD_IS_ANOTHER = -2 };          /* of t1_card_format: nothing was done */
+
 /* 800D061C */
 void t1_n13_format(void)
 {
     
     GUEST_FRAME(f, 0x18);
-    if (!t1_card_format(mem_r8(mem_r32(K_STATE) + 0x5A))) return;
+    const s32 v = t1_card_format(mem_r8(mem_r32(K_STATE) + 0x5A));
+    if (!v) return;
+    if (v == CARD_IS_ANOTHER) {
+        t1_goto(9);
+        return;
+    }
     mem_w16(mem_r32(K_STATE) + 0x4C, 14);
     mem_w16(mem_r32(K_STATE) + 0x4E, 3);
+    if (v != 1) {       /* (the disc's went on to create its file, to fail there: the same message) */
+        mem_w16(mem_r32(K_STATE) + 0x4E, 6);
+        t1_flag(1, 0x23);
+        t1_anim_push(0x20);
+        t1_set_1c(0x20016);
+    }
 }
 
 /* 800D0668 */
@@ -1537,11 +1554,12 @@ s32 t1_card_format(u32 slot)
 {
     
     GUEST_FRAME(f, 0x18);
+    if (slot >= 2) return -1;
     if (!t1_cards_idle()) return 0;
-    unported(0x800AD808u, "libcard's _card_format");
-    (void)slot;
+    const bool asked = t1_card_status(slot) == 3;       /* (the check that was still running may have found another card) */
+    const u32 r = asked ? card_format(0x800AD808u, slot << 4) : 0;
     t1_card_flags_reset();
-    return -1;
+    return !asked ? CARD_IS_ANOTHER : r == 1 ? 1 : -1;
 }
 
 /* 800D5EC4 */

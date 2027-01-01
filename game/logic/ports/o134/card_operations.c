@@ -29,21 +29,12 @@ u32 o1_card_file_create(u32 slot)
 /* 800D5E74 */
 u32 o1_card_format(u32 slot)
 {
-    
-    GUEST_FRAME(frame, 24);
-    if (!t1_cards_idle()) return 0;
-    const u32 result = card_format(0x800AD808u, slot << 4);
-    t1_card_flags_reset();
-    return result == 1 ? 1 : 0xFFFFFFFFu;
+    return (u32)t1_card_format(slot);       /* the same function; its checks are there */
 }
 
 /* 800D061C */
 u32 o1_account_card_format_poll(void)
 {
-    
-    GUEST_FRAME(frame, 24);
-    if (o1_card_format(mem_r8(mem_r32(K_STATE) + 90)) == 0) return 0;
-    const u32 state = mem_r32(K_STATE);
-    mem_w16(state + 76, 14); mem_w16(state + 78, 3);
-    return state;
+    t1_n13_format();
+    return mem_r32(K_STATE);
 }

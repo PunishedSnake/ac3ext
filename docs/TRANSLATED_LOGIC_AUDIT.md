@@ -8,51 +8,36 @@ behaviour. They cannot establish which malformed inputs occur on a retail disc.
 
 ## New Game card formatting
 
-**Open at `6a82df9`.** The player reports that New Game fails to format
-a blank card while post-mission saving can format it. This is a separate
-finding from the independent audit. The 123127 capture loaded an existing
-save, so it cannot demonstrate the failing branch.
+**Fixed on 1 January 2027.** Until `6a82df9` `t1_card_format` called
+`unported`, and its caller went on to create a file whatever the answer was.
 
-1. In [title_new.c](../game/logic/title_new.c), `t1_n13_init` selects
-   the prompt for card status 3. `t1_n13_run` accepts button mask `0x40`
-   and cancels with `0x20`. `t1_new_sub` dispatches `0x800D061C` to
-   `t1_n13_format`. The selected slot is the byte at state + `0x5A`.
-2. `t1_card_format` at guest `0x800D5E74` waits for `t1_cards_idle`,
-   calls `unported(0x800AD808u, ...)`, discards the slot, resets the poll
-   flags and returns -1 if execution continues. The caller treats -1 as
-   completion and advances to state 14, substate 3, which creates a file.
-3. Compare [o1_card_format](../game/logic/ports/o134/card_operations.c)
-   at the same guest address, [o2_card_format](../game/logic/ports/o2_b/pilots.c)
-   and [o2_save_format_step](../game/logic/ports/o2_b/save_steps.c).
-   The working helper calls `card_format(0x800AD808u, slot << 4)`.
-   The duplicate O1 poll also treats failure as completion. Check its
-   dispatch before assuming it runs on this screen.
-4. [libcard.c](../game/logic/ports/lib/libcard.c) writes directory and
-   broken-sector frames, then the MC header, reads it back and loads the
-   directory through [card.c](../game/platform/card.c). This operates on
-   the guest image. [card_store.c](../game/platform/ps2/card_store.c)
-   delays physical writes for 30 quiet fields. Its `flush` rechecks the
-   device, change latch and header before `mcFormat`. Guest success alone
-   cannot prove the physical operation succeeded.
+| Step | What it does now |
+|---|---|
+| The question, `t1_n13_run` | Answers count for card status 3 only. Any other card that turns up leads back to the choice of a slot. |
+| `t1_n13_format`, `t1_card_format` | Waits for the poll, checks slot and status again, then the translated formatter. Success creates the file. Failure shows the message of a failed save. Another card: the choice of a slot, and nothing was written. The O1 duplicates call these two. |
+| [libcard.c](../game/logic/ports/lib/libcard.c), for both menus | Starts only on a card that is there and has no format (`psx_card_blank`), and ends with `psx_card_format_commit`. |
+| `card_store_format`, [card_store.c](../game/platform/ps2/card_store.c) | Looks at the card once more, `mcFormat`, and looks whether it took. Only then does the game hear of success. |
 
-**Repair plan.** Reuse the translated formatter after the confirmed
-prompt. Validate slot 0 or 1 before indexing. Keep polling while busy,
-recheck that the selected card is still unformatted, reset the poll
-flags on completion and handle wait, success and error distinctly.
-Only success may enter file creation. Route failure or a change back to
-a visible error or card selection. Preserve the existing deferred storage
-and card-change checks. Never call `mcFormat` directly from the title UI
-or automatically retry it on a replacement card. Check how a physical
-failure is reported if the guest header was already accepted.
+Three things behind it were wrong as well, for the menu after a mission too.
 
-**Regression plan.** Extend `tools/tests/ps2_runtime_regression.py` using
-the real title dispatch/helper and a memory-backed device. Exercise both
-channels (`0x00` and `0x10`), pending I/O, cancel, invalid slot, removal,
-replacement, a formatted card with data, failed frame writes, failed
-physical format, successful create and save/reload. Assert that only the
-confirmed slot changes. Repeat on disposable PCSX2 cards through both
-menus and reboot. Leave `TESTFMT.TXT` absent because the test-build
-shortcut would bypass the prompt. Never use a card with valuable saves.
+- **A format that failed was reported as done.** It used to wait for the next
+  delayed save, which logged the failure and dropped the save. Formatting is
+  the one thing that is no longer delayed. Files still wait for 30 quiet fields.
+- **The list of files known to be on the card** came from the card that was in the
+  slot before. A file that was the same on both would not have been written.
+- **Frames "written" to an empty slot** counted as written.
+
+While an unformatted card is in a slot and the game checks its cards, the card
+is looked at each time, so a swap shows before the answer.
+
+`tools/tests/card_format.c` (run by `ps2_runtime_regression.py`) plays the real
+functions of both menus down to two cards in memory: both slots, no, a failed
+format, one that only claims to have worked, a card pulled out or swapped at
+each step, an invalid slot, and the save read back after a restart. In PCSX2,
+with disposable blank cards: both slots and NO in New Game, and a reboot that
+loads the pilot. **Not checked:** the menu after a mission in PCSX2, and any real card.
+Two blank cards swapped for each other cannot be told apart. Keep `TESTFMT.TXT`
+absent: the test build formats without asking when it is there.
 
 ## Independent findings
 

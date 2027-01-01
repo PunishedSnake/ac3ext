@@ -60,6 +60,8 @@ u32 psx_enter_critical_section(void);
 u32 psx_exit_critical_section(void);
 u32 psx_card_info(u32 chan);
 u32 psx_card_load(u32 chan);
+u32 psx_card_blank(u32 chan);            /* 1: a card is there and not formatted */
+u32 psx_card_format_commit(u32 chan);    /* the image is formatted: so is the card itself, now; 0: it could not be */
 u32 psx_card_clear(u32 chan);
 u32 psx_card_read(u32 chan, u32 frame, u32 dst);
 u32 psx_card_write(u32 chan, u32 frame, u32 src);

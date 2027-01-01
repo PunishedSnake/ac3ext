@@ -518,6 +518,18 @@ def main():
                 "game/platform/ps2/gpu.c",
                 "-Wl,--gc-sections", "-lm", "-o", str(exe)],cwd=ROOT,check=True)
             subprocess.run([str(exe)],check=True,timeout=120)
+            # New Game's format and the one after a mission, down to cards in memory. What these files
+            # have beside that is neither linked nor called.
+            (Path(tmp) / "libmc.h").write_text("")
+            exe = Path(tmp) / "card_format"
+            subprocess.run(cc + ["-std=gnu11", "-O1", "-w", "-Werror=implicit-function-declaration", "-fno-strict-aliasing",
+                "-ffunction-sections", "-fdata-sections", "-Igame", "-Igame/include", "-Iruntime/include", "-I" + tmp,
+                "tools/tests/card_format.c", "game/core/mem.c", "game/core/state.c", "game/platform/machine.c"]
+                + ["game/logic/" + f for f in ("title.c", "title_new.c", "title_accounts.c", "ports/lib/libcard.c",
+                   "ports/o2_b/pilots.c", "ports/o2_b/card_poll.c", "ports/o2_b/pilot_init.c")]
+                + ["-Wl,--gc-sections,--unresolved-symbols=ignore-in-object-files", "-no-pie", "-lm", "-o", str(exe)],
+                cwd=ROOT, check=True)
+            subprocess.run([str(exe)], check=True, timeout=60)
         # what is nearer is in front: over all depths, and an
         # aircraft before the ground under it where the ground's polygon passes the camera's feet
         core = source("runtime/src/gs/gs_core.c")
@@ -3766,7 +3778,6 @@ typedef uint8_t u8; typedef uint32_t u32;
 #define CARD_STORE_UNFORMATTED -2
 #define RES_NO_ENTRY -4
 #define mc_wait(x) (x)
-#define mcFormat(...) -1
 #define rt_log(...) ((void)0)
 #define mcMkDir(...) (++tries == 1 ? -9 : 0)
 #define card_state(slot) 1
@@ -3779,7 +3790,8 @@ static int tries,writes;
 static struct {const u8 *pending;u8 shadow[2];int usable,quiet,changed;} s_slot[2];
 struct flush {int slot,ok; const u8 *image;};
 void card_store_save(int,const u8*,u32);
-""" + region(card, "static void flush(int slot)", "/* ---- the settings, from a disc") + r"""
+""" + region(card, "static void flush(int slot)", "/* The player chose to format,") +
+            region(card, "void card_store_save(int slot,", "/* ---- the settings, from a disc") + r"""
 int main(void){
     u8 img[2]={1,2};
     s_slot[0].usable=1;

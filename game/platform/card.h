@@ -18,11 +18,17 @@
 #define CARD_STORE_ABSENT      (-3)
 #ifdef _EE
 int card_store_changed(int slot);
+void card_store_probe(int slot);        /* looks at the card, for card_store_changed */
 #endif
 int  card_store_load(int slot, u8 *image, u32 size);
 
 /* Writes slot's whole image. Failure is reported once, not fatal. */
 void card_store_save(int slot, const u8 *image, u32 size);
+
+/* The player's format: the image has its header, now the card itself. 1, or 0
+ * if it failed or this is no longer the unformatted card that was loaded; the
+ * next card check reads the card anew then. */
+int  card_store_format(int slot, const u8 *image);
 
 /* Logs a note about slot's card (formatted a new card, ...). */
 void card_store_note(int slot, const char *what);
