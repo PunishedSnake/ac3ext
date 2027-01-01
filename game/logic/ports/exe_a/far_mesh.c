@@ -58,6 +58,7 @@ u32 display_texel(u32 tpage, u32 clut, u32 u, u32 v);
 void display_far_mesh(u32 ot_entry, const FarMeshVert *v, u32 nv, const u16 *strips, u32 nstrips);
 void display_palette(u32 clut, u32 out[16]);
 u32 display_index4(u32 tpage, u32 u, u32 v);
+u32 display_spare(u32 steady, u32 least, u32 most);
 
 /* corners: (-x,-z) (+x,-z) (-x,+z) (+x,+z); edge: the same from the nearest
  * vertex alone; top, foot: the model's height extremes (y down) */
@@ -895,7 +896,8 @@ static void fl_fill(u32 li, u32 row, u32 begin, u32 end, int repair)
  *
  * What this view can reach comes first, a square round the
  * camera (a third of the corners at 4x), and the land draws from it as soon
- * as it is there; the rest follows at FL_REST_US a tick behind the flight.
+ * as it is there; the rest follows behind the flight, in half of
+ * the time the last picture had to spare (display_spare; FL_REST_US about).
  * Until then the coarse old path drew the canyon without its walls, and
  * they all came at once three seconds in. The second pass goes over the
  * whole grid; where the square was it finds the same values.
@@ -953,7 +955,7 @@ static int fl_window_step(u32 t0, u32 budget)
 static void fl_build_step(s32 cx, s32 cz, s32 reach)
 {
     const u32 keep_new = s_new_left, keep_corner = s_corner_new, t0 = fm_cycles();
-    const u32 budget = (s_fl_win.ready ? FL_REST_US : s_fl_ticks < FL_DARK_TICKS ? FL_DARK_US : FL_STEP_US) * 295;
+    const u32 budget = (s_fl_win.ready ? display_spare(FL_REST_US, FL_REST_US / 4, 2 * FL_REST_US) : s_fl_ticks < FL_DARK_TICKS ? FL_DARK_US : FL_STEP_US) * 295;
     ++s_fl_ticks;
     s_new_left = MAP_TILES; s_corner_new = 0x7FFFFFFF;   /* (every tile summed up on the way) */
     if (!s_fl_win.ready) {
@@ -1637,15 +1639,15 @@ static void fl_repair(void)
     if (count) display_far_written();
 }
 
-/* After the bake, a millisecond a tick: sum up the map's
+/* After the bake, in the time the pictures leave: sum up the map's
  * other tile models too, the ones edits put down (a destroyed building,
  * a bridge), so a repair does not (Ghosts of the Past: 10 tiles, 7.4 ms
  * in one frame, mostly new models summed up there). */
 static u32 s_warm;
 static void fl_warm_step(void)
 {
-    const u32 t0 = fm_cycles();
-    while (s_warm < MAP_TILES && fm_cycles() - t0 < 1000 * 295) {
+    const u32 t0 = fm_cycles(), budget = display_spare(1000, 250, 2000) * 295;
+    while (s_warm < MAP_TILES && fm_cycles() - t0 < budget) {
         const u32 i = s_warm++;
         FmModel *m = &s_fm[i];
         if (!i || m->state) continue;

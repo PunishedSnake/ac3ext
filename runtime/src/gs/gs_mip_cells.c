@@ -61,7 +61,7 @@ static uint16_t s_mp_page[64 * 256] __attribute__((aligned(16)));
  * are disjoint, aligned and in the same order as the resident EE copy. */
 static uint8_t s_mp_lv[MPL_BYTES] __attribute__((aligned(16)));
 static uint16_t s_mp_pals[MPL_PALS][16], s_mp_order[1024];
-static struct { int layer, at, ready; uint32_t ver; } s_mpj;             /* layer + 1, 0: none */
+static struct { int layer, at, ready, hold; uint32_t ver; } s_mpj;             /* layer + 1, 0: none */
 static int s_mpl_waits;                                                  /* frames to wait for a first fog copy */
 static uint32_t s_mpl_wait_frame, s_mpl_pumped=~0u;
 
@@ -300,7 +300,8 @@ static inline int mpl_wait_open(const volatile uint32_t *field, uint32_t expecte
 static void mpl_slice(uint32_t start, const volatile uint32_t *field, uint32_t expected)
 {
     if (!s_mpj.ready || !s_mpj.layer || s_mpj.layer>s_nmpl || ep_stats.pressure ||
-        ep_stats.job_over || ep_stats.job_crossed || !mpl_wait_open(field,expected)) return;
+        !mpl_wait_open(field,expected)) return;
+    if (s_mpj.hold) { --s_mpj.hold; return; }
     const int li=s_mpj.layer-1;
     MipLayer *l=&s_mpl[li];
     if (l->lv_ok || s_mpj.at>=1024) return;
@@ -331,7 +332,8 @@ static void mpl_slice(uint32_t start, const volatile uint32_t *field, uint32_t e
         if (spent>ep_stats.job_peak) ep_stats.job_peak=spent;
         if (spent>14745u) ++ep_stats.job_over;
         if (!mpl_wait_open(field,expected)) ++ep_stats.job_crossed;
-        if (ep_stats.job_over || ep_stats.job_crossed || s_mpj.at-at<4) break;
+        if (spent>14745u || !mpl_wait_open(field,expected)) { s_mpj.hold=300; break; }   /* (an interrupt, or too late: a few seconds without) */
+        if (s_mpj.at-at<4) break;
     }
     s_mpj.ready=0;
     if (begin==s_mpj.at) return;

@@ -109,11 +109,9 @@ static int vt_slot_for(int t)
     }
     if (s_vt_tile[best] >= 0) {
         const int old = s_vt_tile[best];
-        if (!s_vt_pin[best] && img_tile(old) && !s_tile_gs[old]) {
-            ep_ghost_tile(old, s_tile_ver[old], 1);
-            if (vt_source.clean[best] && vt_source.version[best]==s_tile_ver[old] && !s_movie && !fb_backed(old))
-                ep_victim_save(old,s_tile_ver[old],s_vt[best],t);
-        }
+        if (!s_vt_pin[best] && img_tile(old) && !s_tile_gs[old] &&
+            vt_source.clean[best] && vt_source.version[best]==s_tile_ver[old] && !s_movie && !fb_backed(old))
+            ep_victim_save(old,s_tile_ver[old],s_vt[best],t);
         vt_source.clean[best]=0;
         s_vt_of[old] = 0;
     }
@@ -137,8 +135,7 @@ static uint16_t *vt_tile(int t)
     const int s0 = s_vt_of[t] - 1;
     if (s0 >= 0) { s_vt_use[s0] = ++s_vt_clock; return s_vt[s0]; }
     if (img_tile(t)) {
-        if (!s_tile_gs[t] && !s_rb_busy)
-            ep_ghost_tile(t, s_tile_ver[t], 0);
+        if (!s_tile_gs[t] && !s_rb_busy) ep_victim_read();
         if (s_tile_gs[t] && !s_rb_busy) target_readback((t & 15) * 64, (t >> 4) * 64, 64, 64);   /* (a target over the image: into it first) */
         const int s = vt_slot_for(t);
         const int clean = !s_tile_gs[t] && !s_rb_busy && !s_movie && !fb_backed(t);

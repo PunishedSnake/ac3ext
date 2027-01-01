@@ -382,6 +382,10 @@ static inline void vif1_kick(void)               /* (interrupts off, or in a han
 }
 #include "gs_clock.h"
 static inline void mpl_idle(uint32_t start);
+/* The EE's time to spare: what the last picture spent waiting for a blank. Work
+ * that can wait (the land's bake behind the flight, gs_display.c) takes its
+ * share from there, and next to nothing when a picture had none. */
+static struct { uint32_t now, last; } s_idle;
 static inline int flight_reserve(uint32_t start);
 static inline uint32_t clock_stamp(void)
 {
@@ -451,7 +455,7 @@ static inline void vif1_submit_wait(uint32_t seq, int ring)
     const uint32_t ticks = prof_now() - start;
     clock_wait(seq, pending, serial, flips, start, ticks);
     hw_stats.vif_ticks += ticks;
-    if (pending) hw_stats.vif_gate_ticks += ticks;
+    if (pending) { hw_stats.vif_gate_ticks += ticks; s_idle.now += ticks; }
     if (ring) {
         hw_stats.vif_ring_ticks += ticks;
         ++hw_stats.packet_waits;

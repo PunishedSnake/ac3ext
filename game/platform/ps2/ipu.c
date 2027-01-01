@@ -28,6 +28,7 @@
  * Output: RGB32 macroblocks (16x16, row-major) into EE memory through DMA
  * channel 3 while channel 4 feeds the bitstream in.
  */
+#include "ac3/emotion_pool.h"
 #include "ac3/types.h"
 
 #include <ee_regs.h>
@@ -49,11 +50,35 @@ void rt_log(const char *fmt, ...);
 #define IPU_CTRL_PCT_I (1u << 24)   /* picture coding type: intra */
 #define IDEC_QSC(c)    ((u32)(c) << 16)
 
-#define MAX_MACROBLOCKS 1023        /* D3 QWC is 16 bits, 64 QW per macroblock */
-#define STREAM_BYTES    (1024u * 1024u)
+/* A whole picture of 320 x 240 is 300 macroblocks. (More than fits here, or no
+ * memory: the decoder in C takes the frame, platform/mdec.c.) */
+#define MAX_MACROBLOCKS 512         /* D3 QWC is 16 bits, 64 QW per macroblock */
+#define STREAM_BYTES    (512u * 1024u)
 
-static u8  stream[STREAM_BYTES] __attribute__((aligned(64)));
-static u32 rgb32[MAX_MACROBLOCKS * 256] __attribute__((aligned(64)));
+/* A megabyte that only a movie needs: Emotion Pool's while one plays, and the
+ * heap's again two seconds after its last frame (ipu_rest). Both halves were
+ * there for good once, twice the size. */
+static EpHandle room;
+static u8  *stream;
+static u32 *rgb32;
+static int used;
+static int ipu_room(void)
+{
+    used = 1;
+    if (stream) return 1;
+    u8 *const at = ep_open(&room, EP_WORK, STREAM_BYTES + MAX_MACROBLOCKS * 1024u);
+    if (!at) return 0;
+    stream = at; rgb32 = (u32 *)(at + STREAM_BYTES);
+    return 1;
+}
+void ipu_rest(void)                  /* (once a second, between the game's steps: main.c) */
+{
+    static int quiet;
+    if (used) { used = quiet = 0; return; }
+    if (!stream || ++quiet < 2) return;
+    stream = NULL; rgb32 = NULL;
+    ep_release(&room);
+}
 static u32 bit_pos;                  /* bits written to stream */
 static int dc_predictor[3];          /* Y, Cb, Cr */
 static int macroblocks;
@@ -142,6 +167,8 @@ static void put_block(const s16 coef[64], int component)
 
 void ipu_frame_begin(void)
 {
+    macroblocks = MAX_MACROBLOCKS;   /* (no room: it takes none) */
+    if (!ipu_room()) return;
     /* The stream starts with the 64-byte intra matrix SETIQ consumes. */
     memset(stream, 16, 64);
     bit_pos = 64 * 8;
@@ -180,7 +207,7 @@ static int wait_clear(volatile u32 *reg, u32 mask, const char *what)
 const u32 *ipu_frame_decode(int *count)
 {
     *count = 0;
-    if (!macroblocks)
+    if (!macroblocks || !stream)
         return 0;
     /* A sequence end code stops IDEC; zero padding fills the last quadword
      * and keeps the input FIFO fed past it. */

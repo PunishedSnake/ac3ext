@@ -351,9 +351,6 @@ static void on_field(void)
         rt_log("pool census: peaks work/mip/land/disc %u/%u/%u/%u sets %u largest open %u\n",
                    ep_stats.owner_peak[0], ep_stats.owner_peak[1], ep_stats.owner_peak[2], ep_stats.owner_peak[3],
                    ep_stats.owner_sets, ep_stats.largest_open);
-        rt_log("tile shadow: loans %u returns %u reads %u hits16/32/64/88 %u/%u/%u/%u stale %u\n",
-                   ep_stats.loans, ep_stats.returns, ep_stats.ghost_reads, ep_stats.ghost_hits[0], ep_stats.ghost_hits[1],
-                   ep_stats.ghost_hits[2], ep_stats.ghost_hits[3], ep_stats.ghost_stale);
         rt_log("tile victims: loans %u frees %u saves %u hits %u bad %u denied %u\n",
                    ep_stats.victim_loans, ep_stats.victim_frees, ep_stats.victim_saves, ep_stats.victim_hits,
                    ep_stats.victim_bad, ep_stats.victim_fail);
@@ -366,8 +363,8 @@ static void on_field(void)
                    ep_stats.puff_runs, ep_stats.victim_limit, ep_stats.victim_idle);
         rt_log("mip equality: checks %u matches %u bytes %u\n",
                    ep_stats.equal_checks, ep_stats.equal_matches, ep_stats.equal_bytes);
-        rt_log("cloud samples: puffs %u empty %u saved qwords %u replayed puffs %u\n",
-                   ep_stats.clouds, ep_stats.clouds_empty, ep_stats.clouds_qw, ep_stats.cloud_replayed);
+        rt_log("cloud samples: puffs %u empty %u saved qwords %u replayed puffs %u octagons %u\n",
+                   ep_stats.clouds, ep_stats.clouds_empty, ep_stats.clouds_qw, ep_stats.cloud_replayed, ep_stats.puff_cut);
         rt_log("terrain edge: hits %u fills %u skips %u\n", ep_stats.edge_hits, ep_stats.edge_fills, ep_stats.edge_skips);
         rt_log("emotion cache: asks %u changed %u readbacks %u pinned spans %u forced %u peak us %u\n",
                    ep_stats.cost_asks, ep_stats.cost_changed, ep_stats.cost_reads,
@@ -489,6 +486,7 @@ int main(int argc, char **argv)
             uint32_t capacity;
             const uint32_t available = ep_heap_available(&capacity);
             ep_service(available, capacity);
+            { void ipu_rest(void); ipu_rest(); }
             const uint32_t elapsed = prof_now() - t0;
             ep_stats.service_total += elapsed;
             if (elapsed > ep_stats.service_peak) ep_stats.service_peak = elapsed;

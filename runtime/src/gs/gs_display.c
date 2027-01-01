@@ -61,6 +61,20 @@ static int in_vblank(void)
 
 /* Launch only in the first 15 ms of a physical field, outside the
  * display window. Recheck the interrupt-owned gate inside the job. */
+static inline void waited(uint32_t ticks) { hw_stats.vsync_ticks += ticks; s_idle.now += ticks; }
+/* us of background work this tick may hold: half of what the last picture had
+ * to spare, between least and most. (Test builds: always `steady`.) */
+uint32_t display_spare(uint32_t steady, uint32_t least, uint32_t most)
+{
+#ifdef AC3_TEST_SCRIPT
+    (void)least; (void)most;
+    return steady;
+#else
+    (void)steady;
+    const uint32_t half = s_idle.last / (2 * 295);
+    return half < least ? least : half > most ? most : half;
+#endif
+}
 static inline int flight_reserve(uint32_t start)
 {
     const uint32_t age = start - s_vblank_tick;
@@ -158,7 +172,7 @@ static void flight_flip_commit(int block)
     const uint32_t start = prof_now();
     while (s_flip_pending)
         if (prof_now() - start > 294912000u) rt_fatal("GS: no vertical blank");
-    hw_stats.vsync_ticks += prof_now() - start;
+    waited(prof_now() - start);
 }
 
 /* The end of a flight's submission need not see its picture shown: the
@@ -273,7 +287,7 @@ static void pace_field(void)
     while ((int32_t)(s_due - s_vsyncs) > 0)
         if (prof_now() - start > 294912000u) rt_fatal("GS: no vertical blank");
 #ifdef AC3_NATIVE_PS2
-    hw_stats.vsync_ticks += prof_now() - start;
+    waited(prof_now() - start);
 #endif
 }
 
@@ -317,7 +331,7 @@ static void wait_vsync(void)
     while (field == s_vsyncs)
         if (prof_now() - start > 294912000u) rt_fatal("GS: no vertical blank");
 #ifdef AC3_NATIVE_PS2
-    hw_stats.vsync_ticks += prof_now() - start;
+    waited(prof_now() - start);
 #endif
 }
 
@@ -714,6 +728,9 @@ void gsb_display_start(uint32_t disp_start)
 void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
 {
     ZONE(Z_PRESENT);
+#ifdef AC3_NATIVE_PS2
+    s_idle.last = s_idle.now; s_idle.now = 0;
+#endif
     s_world.state = 0;                  /* (one whose HUD never came) */
     s_state_epoch++;
     s_clut_frame = s_use_clock;

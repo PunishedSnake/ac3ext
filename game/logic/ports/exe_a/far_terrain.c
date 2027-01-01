@@ -330,7 +330,7 @@ static void models_sync(u32 grid, u32 models, u32 table)
  * the far terrain's VU1 program with its view-space origin, which projects,
  * culls, depth-cues and (in the terrain fade band) fades it. */
 #define NT_MAX 1024
-#define NQ_MAX 16384
+#define NQ_MAX 6144          /* (the fullest picture seen took 2,036: "terrain peak" in AC3LOG) */
 static FarVuTile s_ntile[2][NT_MAX];
 static u16 s_nslot[2][NT_MAX];
 u32 g_near_quad_peak, g_detail_quad_peak, g_quad_peak, g_quad_spills;

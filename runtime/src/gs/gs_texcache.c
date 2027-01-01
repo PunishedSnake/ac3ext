@@ -613,7 +613,7 @@ static void imgc_layout(void);
 static void imgc_reset(void);
 static void texcache_reset(void)
 {
-    ep_ghost_reset();
+    ep_victim_reset();
     s_detail_at = -1;
     s_detail_valid = 0;
     s_page_epoch++;
