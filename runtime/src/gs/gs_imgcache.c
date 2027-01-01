@@ -190,7 +190,7 @@ static void imgc_frame(void)
     if (ep_stats.rank_ticks > ep_stats.rank_peak) ep_stats.rank_peak = ep_stats.rank_ticks;
     ep_stats.rank_ticks = 0;
     if (trace_active()) trace_finish(s_img_frame);
-    if (demand_enabled()) demand_finish();
+    demand_finish();
     s_img_frame++;
     mip_demand_frame();
     s_fog_strips = 0;
@@ -524,7 +524,7 @@ static int page_mips(int tpx, int tpy, int cx, int cy, int blk3[3], uint64_t *sl
     /* the page's set for this palette's layer (gs_mip_cells.c), or its own */
     const int li = mpl_find((uint32_t)((tpx >> 6) | (tpy >> 8) << 4), (uint32_t)(cy << 6 | cx >> 4));
     MipLayer *const layer = li >= 0 ? &s_mpl[li] : NULL;
-    if (layer && demand_enabled()) demand_request((unsigned)li);
+    if (layer) demand_request((unsigned)li);
     if (layer) mpl_pump();
     if (layer && mpl_early(layer)) {
 #ifdef AC3_NATIVE_PS2

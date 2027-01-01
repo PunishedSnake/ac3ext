@@ -5,25 +5,25 @@
  * them still cost the EE, VU1 and the GS all of their work. A ray from the eye
  * that passes under the ground somewhere has gone through its surface on the
  * way there: the land is one surface without holes, and the eye is above it.
- * So a tile is hidden when every ray to its highest point passes, over some
- * nearer tile, under that tile's lowest point.
+ * So a tile is hidden when every ray to its highest point passes, over the
+ * middle of some nearer tile, under the lowest point there.
  *
  * In a plane that stands upright across the view, a ray keeps its place
  * sideways (sideways / forward) and its rise (height / forward), whatever the
  * camera's pitch and roll. The columns of that plane keep the highest rise
  * that the tiles around the eye close off. All roundings go the safe way: a
- * tile that hides counts with the circle inside it and its far edge, a tile
+ * tile that hides counts with the circle inside its middle and its far edge, a tile
  * that is asked for with the circle around it and its near edge.
  *
- * Only tiles that are solid (far_land_floor: opaque faces that cover all of
- * the tile, no walls) and higher than the eye hide anything. Above the map's
+ * Only middles that opaque faces fill (far_land_floor), higher than the eye,
+ * hide anything. Above the map's
  * highest point nothing is asked at all.
  */
 #ifndef AC3_LAND_HIDE_H
 #define AC3_LAND_HIDE_H
 enum { HIDE_COLS = 128, HIDE_TILES = 10 };   /* (tiles around the eye: nearer than the game's own terrain fade) */
 static struct { float fx, fz, x, z, y, scale, side, stretch, rise[HIDE_COLS]; int on; } s_hide;
-u32 g_hide_views, g_hide_walls, g_hide_asked, g_hide_tiles;      /* (cumulative: pictures with walls about, those walls, tiles asked for, tiles hidden) */
+u32 g_hide_views, g_hide_walls, g_hide_asked, g_hide_tiles;      /* (cumulative: pictures with walls about, tiles that hide, tiles asked for, tiles hidden) */
 int far_land_floor(u32 index);
 
 static void hide_begin(const u16 *grid, const float r[3][3], s32 cam_x, s32 cam_y, s32 cam_z, s32 lift, float tan_x, float tan_y, s32 top)
@@ -46,7 +46,7 @@ static void hide_begin(const u16 *grid, const float r[3][3], s32 cam_x, s32 cam_
     s_hide.side = side; s_hide.scale = (float)HIDE_COLS / (2.0f * side); s_hide.stretch = sqrtf(1.0f + side * side);
     for (int i = 0; i < HIDE_COLS; ++i) s_hide.rise[i] = -1e9f;
     const s32 cx = floor_div(cam_x, FT_TILE) + 128, cz = floor_div(cam_z, FT_TILE) + 128;
-    const float in = (float)(FT_TILE / 2);                       /* the circle inside a tile */
+    const float in = 512.0f;                                     /* the circle inside a tile's middle (FM_MIDDLE) */
     u32 walls = 0;
     for (s32 tz = cz - HIDE_TILES; tz <= cz + HIDE_TILES; ++tz) {
         const float z = (float)((tz - 128) * FT_TILE + FT_TILE / 2 - cam_z);
@@ -54,7 +54,7 @@ static void hide_begin(const u16 *grid, const float r[3][3], s32 cam_x, s32 cam_
         for (s32 tx = cx - HIDE_TILES; tx <= cx + HIDE_TILES; ++tx) {
             const float x = (float)((tx - 128) * FT_TILE + FT_TILE / 2 - cam_x);
             const float w = x * fx + z * fz, v = z * fx - x * fz;
-            if (w < 2.0f * in || fabsf(v) > side * w + in) continue;
+            if (w < (float)FT_TILE || fabsf(v) > side * w + in) continue;
             const s32 floor_y = far_land_floor(row[border(tx)]);
             if (!((float)floor_y < eye - 16.0f)) continue;       /* (no wall, or no higher than the eye) */
             const float rise = (eye - (float)floor_y) / (w + in), inv = s_hide.scale / w;

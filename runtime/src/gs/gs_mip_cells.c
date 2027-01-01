@@ -79,7 +79,7 @@ static int mpl_find(uint32_t page, uint32_t clut)
 void gsb_mip_map_begin(void)
 {
     _Static_assert(MPL_MAX == DEMAND_LAYERS, "demand mask must cover shared layers");
-    if (demand_enabled()) demand_reset();
+    demand_reset();
     memset(s_heat, 0, sizeof s_heat);
     s_nmpl = 0; s_nmpp = 0;
     s_mpj.ready = 0;
@@ -350,33 +350,31 @@ static void mpl_vote(MipLayer *l)
 {
     if (l && !l->lv_ok && l->waiting<65535) ++l->waiting;
 }
-/* Count real misses first. Today's batch beats history. The six-picture
- * persistence signal only breaks ties and never initiates a readback. */
-static inline unsigned mpl_score(unsigned li, uint32_t forecast)
+/* A map's first layers: those wait longest whose tiles lie round the start
+ * (gsb_mip_map_vote, before the first picture), then those the draws ask for. */
+static inline unsigned mpl_score(unsigned li)
 {
     const MipLayer *l=&s_mpl[li];
-    if (l->lv_ok) return 0;
-    return l->waiting*8u + (((s_demand.requests>>li)&1u)<<2)
-         + (((s_demand.previous>>li)&1u)<<1) + ((forecast>>li)&1u);
+    return l->lv_ok ? 0 : l->waiting*2u + ((s_demand.requests>>li)&1u);
 }
 static void mpl_order(uint8_t *order, int turn)
 {
-    const uint32_t forecast=s_demand.filled>=6 ?
-        s_demand.history[(s_demand.at-6u)&15u] : 0;
-    const int first=s_mpj.layer!=0;
+    const int first=s_mpj.layer!=0;          /* (one begun is finished) */
     for (int k=0; k<s_nmpl; ++k) {
         const int li=(turn+k)%s_nmpl;
-        const unsigned score=mpl_score(li,forecast);
+        const unsigned score=mpl_score(li);
         int j=k;
-        while (j>first && score) {
-            const int a=order[j-1];
-            if (mpl_score(a,forecast)>=score) break;
-            order[j]=order[j-1]; --j;
-        }
+        for (; j>first && score && mpl_score(order[j-1])<score; --j) order[j]=order[j-1];
         order[j]=(uint8_t)li;
     }
-    if (!first && order[0]!=turn && (forecast & (1u<<order[0])) &&
-        mpl_score(order[0],0)==mpl_score(turn,0)) ++ep_stats.predicted_first;
+}
+/* n tiles near the start show this page with this palette */
+void gsb_mip_map_vote(uint32_t page, uint32_t clut, uint32_t n)
+{
+    const int li=mpl_find((page & 15) | (page >> 4 & 1) << 4, clut);
+    if (li<0 || s_mpl[li].lv_ok) return;
+    n+=s_mpl[li].waiting;
+    s_mpl[li].waiting=(uint16_t)(n<32768 ? n : 32768);
 }
 
 /* Once a frame, whether anything asks for them or not: the next layers
@@ -401,16 +399,6 @@ static void mpl_pump(void)
     if (rank) {
         mpl_order(order,turn);
         if (order[0]!=turn) ++ep_stats.priority;
-    } else if (!s_mpj.layer && s_mpl_first && !demand_pressure()) {
-        const uint32_t hot = s_demand.previous | s_demand.requests;
-        for (int k = 0; k < s_nmpl; ++k) {
-            const int li = (turn + k) % s_nmpl;
-            if ((hot & (1u << li)) && !s_mpl[li].lv_ok) {
-                if (turn != li) ++ep_stats.priority;
-                turn = li;
-                break;
-            }
-        }
     }
     for (int k = 0; k < s_nmpl && left > 0; k++) {
         int li = (turn + k) % s_nmpl;
@@ -442,15 +430,6 @@ static void mpl_pump(void)
         if (l->lv_ok) memcpy(mpl_levels(li), s_mp_lv, MPL_BYTES);
         l->lv_ok = 1; l->lv_ver = ver; l->lv_page = page;
         s_mpj.layer = 0;
-        for (int j=0; j<s_nmpl; ++j) {
-            if (j==li || !s_mpl[j].lv_ok || s_mpl[j].page!=l->page || s_mpl[j].lv_page!=page) continue;
-            ++ep_stats.equal_checks;
-            if (!memcmp(mpl_levels(j),mpl_levels(li),MPL_BYTES)) {
-                ++ep_stats.equal_matches;
-                ep_stats.equal_bytes += MPL_BYTES;
-                break;
-            }
-        }
         ++g_mip_layers_made;
     }
 }

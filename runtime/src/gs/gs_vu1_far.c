@@ -444,7 +444,7 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
                                             r->clut_y << 6 | r->clut_x >> 4);
                     if (li >= 0) {
                         ++ep_stats.near_only;
-                        if (demand_enabled()) demand_request((unsigned)li);
+                        demand_request((unsigned)li);
                         /* No kept entry. A later distant batch using this
                          * same key must be free to bind its full chain. */
                         goto registers;
@@ -474,26 +474,6 @@ static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *til
         alpha[m] = semi ? layer_alpha(r->semi_mode) : GS_SET_ALPHA(0, 1, 2, 1, 0x80);
         zbuf[m] = GS_SET_ZBUF(ZBUF_FBP, Z_PSM, (layer_zmode(1, semi) != 1));
         prim[m] = GS_SET_PRIM(4, 1, 1, 0, semi, 0, 0, 1, 0);   /* strip, gouraud, ST and Q, context 2 */
-    }
-    /* Include memoized bindings. Native tile pages, HD replacements and
-     * independent palette chains have different level numbering or IDs. */
-    if (g_gs_mipmaps && s_nmpl && demand_ready()) {
-        const uint32_t start = prof_now();
-        unsigned range = 0;
-        for (int m = 0; m < nm; ++m) {
-            if (!(live & (1u << m)) || (own & (1u << m))) continue;
-            const RasterState *r = &pages[m];
-            if (r->tp_depth) continue;
-            if (((tex0[m] >> 26) & 15) != 8) { ++ep_stats.untracked; continue; }
-            const int li = mpl_find((r->tp_x >> 6) | (r->tp_y >> 8) << 4, r->clut_y << 6 | r->clut_x >> 4);
-            if (li < 0) { ++ep_stats.untracked; continue; }
-            if (!range) {
-                range = near_only ? 1 : demand_range(f, tiles, n, s_sfy);
-                if (range == 15) ++ep_stats.broad;
-            }
-            demand_record((unsigned)li, range, mip[m] != 0);
-        }
-        s_demand.ticks += prof_now() - start;
     }
     /* GROUND DETAIL on the near ground (gs_detail.c): context 1, and the
      * detail strip's tag and k for vu1_far.vsm (600, 601) */

@@ -7,12 +7,15 @@ static struct {
     TraceKey keys[16];
     uint16_t events[256];
     uint32_t frame, used, count, lost, ready;
-    char levels[17];
 } s_mip_trace;
 
 static inline int trace_active(void)
 {
+#ifdef AC3_NO_LOG
+    return 0;                               /* (no log to put it in) */
+#else
     return !s_mip_trace.ready;
+#endif
 }
 
 static int trace_key(int x, int y, int palette, const uint32_t *stamp)
@@ -36,18 +39,6 @@ static void trace_event(int key, unsigned result, int slot)
 static void trace_finish(uint32_t frame)
 {
     if (!s_mip_trace.ready && (s_mip_trace.count || s_mip_trace.lost)) {
-        /* Freeze the union before demand_finish clears it. Uncertain,
-         * unobserved, over-budget and independent chains get all levels. */
-        for (unsigned i=0;i<s_mip_trace.used;++i) {
-            const uint32_t palette=s_mip_trace.keys[i].palette;
-            const unsigned layer=~palette;
-            unsigned levels=15;
-            if (!demand_pressure() && !s_demand.paused &&
-                layer<DEMAND_LAYERS && (s_demand.seen & (1u<<layer)))
-                levels=s_demand.levels[layer] | 1u;
-            s_mip_trace.levels[i]="0123456789ABCDEF"[levels&15];
-        }
-        s_mip_trace.levels[s_mip_trace.used]=0;
         s_mip_trace.frame = frame;
         s_mip_trace.ready = 1;
     }
@@ -56,8 +47,6 @@ static void trace_finish(uint32_t frame)
 void gsb_trace_report(void)
 {
     const unsigned n=s_mip_trace.ready ? s_mip_trace.count : 0;
-    if (n && s_mip_trace.levels[0])
-        rt_log("trace levels: frame %u masks %s\n",s_mip_trace.frame,s_mip_trace.levels);
     rt_log("trace sample: frame %u keys %u events %u lost %u v1\n", s_mip_trace.frame,
            n ? s_mip_trace.used : 0, n, s_mip_trace.ready ? s_mip_trace.lost : 0);
     if (!s_mip_trace.ready) return;

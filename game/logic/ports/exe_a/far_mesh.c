@@ -61,8 +61,9 @@ u32 display_index4(u32 tpage, u32 u, u32 v);
 u32 display_spare(u32 steady, u32 least, u32 most);
 
 /* corners: (-x,-z) (+x,-z) (-x,+z) (+x,+z); edge: the same from the nearest
- * vertex alone; top, foot: the model's height extremes (y down) */
-typedef struct { u32 addr; s16 corner[4], edge[4]; u32 rgb; s16 top, foot; u8 state, cliff, solid; } FmModel;
+ * vertex alone; top, foot: the model's height extremes (y down); middle: the
+ * lowest point of its middle (land_hide.h) */
+typedef struct { u32 addr; s16 corner[4], edge[4]; u32 rgb; s16 top, foot, middle; u8 state, cliff; } FmModel;
 static FmModel s_fm[MAP_TILES];
 u32 g_land_lower, g_land_hidden;
 s32 g_land_view[6];
@@ -143,6 +144,39 @@ static u32 quad_colour(u32 p, u32 gouraud, float qs[3])
     return hits;
 }
 
+/* A triangle's part in the middle of a tile (FM_MIDDLE to each side of its
+ * centre): its area from above; *low goes down to its lowest point there. */
+#define FM_MIDDLE 512.0f
+static float middle_part(const s16 t[3][3], float *low)
+{
+    float a[8][3], b[8][3], (*from)[3] = a, (*to)[3] = b;
+    u32 n = 3;
+    for (u32 i = 0; i < 3; ++i) for (u32 c = 0; c < 3; ++c) a[i][c] = (float)t[i][c];
+    for (u32 side = 0; side < 4 && n; ++side) {
+        const u32 axis = side & 2, out = n;
+        const float sign = side & 1 ? -1.0f : 1.0f;
+        n = 0;
+        for (u32 i = 0; i < out; ++i) {
+            const float *p = from[i], *q = from[i + 1 < out ? i + 1 : 0];
+            const float dp = FM_MIDDLE - sign * p[axis], dq = FM_MIDDLE - sign * q[axis];
+            if (dp >= 0) memcpy(to[n++], p, sizeof to[0]);
+            if ((dp > 0 && dq < 0) || (dp < 0 && dq > 0)) {
+                const float at = dp / (dp - dq);
+                for (u32 c = 0; c < 3; ++c) to[n][c] = p[c] + (q[c] - p[c]) * at;
+                ++n;
+            }
+        }
+        float (*const s)[3] = from; from = to; to = s;
+    }
+    float area = 0;
+    for (u32 i = 0; i < n; ++i) {
+        const float *p = from[i], *q = from[i + 1 < n ? i + 1 : 0];
+        area += p[0] * q[2] - p[2] * q[0];
+        if (p[1] > *low) *low = p[1];
+    }
+    return fabsf(area) * 0.5f;
+}
+
 /* A tile model's corners and colour, from the guest model (as far_terrain.c
  * reads it). Returns 0 if it has nothing to show. */
 static int summarize(FmModel *m, u32 addr)
@@ -163,7 +197,7 @@ static int summarize(FmModel *m, u32 addr)
         vx[3 * g + 2] = (s16)w2; vy[3 * g + 2] = (s16)(w2 >> 16); vz[3 * g + 2] = (s16)w4;
     }
     /* colour: texels sampled over each quad, times its colour, by area */
-    float sum[3] = { 0, 0, 0 }, weight = 0, cover = 0;   /* (cover: what its opaque faces fill of the tile, from above) */
+    float sum[3] = { 0, 0, 0 }, weight = 0, cover = 0, low = -32768.0f;   /* (cover, low: of the tile's middle, middle_part) */
     static u8 seen[258];
     memset(seen, 0, sizeof seen);
     for (u32 gouraud = 0; gouraud < 2; ++gouraud) {
@@ -184,7 +218,9 @@ static int summarize(FmModel *m, u32 addr)
             const u32 hits = quad_colour(p, gouraud, qs);
             if (!hits) continue;
             for (u32 j = 0; j < 4; ++j) seen[k[j]] = 1;
-            if (hits == 16 && !(mem_r32(p + 32) >> 24 & 2u)) cover += area - 1.0f;
+            if (hits == 16 && !(mem_r32(p + 32) >> 24 & 2u))
+                for (u32 j = 0; j < 2; ++j) cover += middle_part((const s16[3][3]){ { vx[k[j]], vy[k[j]], vz[k[j]] },
+                    { vx[k[j + 1]], vy[k[j + 1]], vz[k[j + 1]] }, { vx[k[j + 2]], vy[k[j + 2]], vz[k[j + 2]] } }, &low);
             for (u32 c = 0; c < 3; ++c) sum[c] += qs[c] / (float)hits * area;
             weight += area;
         }
@@ -266,7 +302,7 @@ static int summarize(FmModel *m, u32 addr)
     m->top = 0x7FFF; m->foot = -0x8000;
     for (s32 i = 0; i < nv; ++i) { if (vy[i] < m->top) m->top = vy[i]; if (vy[i] > m->foot) m->foot = vy[i]; }
     if (weight <= 0) return 0;
-    m->solid = !m->cliff && fabsf(cover - (float)FM_TILE * FM_TILE) < 4.0f * FM_TILE;   /* (land_hide.h: nothing of it open or twice) */
+    m->middle = fabsf(cover - 4.0f * FM_MIDDLE * FM_MIDDLE) < 2.0f * FM_MIDDLE ? (s16)ceilf(low) : 0x7FFF;   /* (none of it open, none twice) */
     m->rgb = clampu8((s32)(sum[0] / weight)) | clampu8((s32)(sum[1] / weight)) << 8 | clampu8((s32)(sum[2] / weight)) << 16;
     return 1;
 }
@@ -319,12 +355,12 @@ static inline const FmModel *tile(s32 tx, s32 tz, int *ready)
     return m->state == 1 ? m : NULL;
 }
 
-/* The lowest point of a model that is solid ground all over its tile (y
- * down); below everything if it is not, or not summed up yet. */
+/* The lowest point of a model's middle (y down), FM_MIDDLE to each side; below
+ * everything if opaque faces do not fill it, or it is not summed up yet. */
 int far_land_floor(u32 index)
 {
     const FmModel *m = &s_fm[index & (MAP_TILES - 1)];
-    return index && m->state == 1 && m->solid ? m->foot : 0x7FFF;
+    return index && m->state == 1 ? m->middle : 0x7FFF;
 }
 
 /* The mesh's vertices, one per tile corner, worked out once per map: the

@@ -118,6 +118,7 @@ static u8 s_mat_op[FAR_VU_MATS];
 u32 g_tables, g_table_materials, g_table_models, g_table_alone;   /* (of the map; the last: models without one) */
 static FarVuTable s_table[FT_TABLES];
 static u8 s_table_n[FT_TABLES], s_table_of[MAP_TILES];
+static u16 s_table_uses[MAP_TILES];      /* a model's materials, bits of its table */
 static u32 s_table_generation = ~0u, s_table_models;
 extern const u8 *far_grid_models(void);
 extern const u16 *far_grid_index(void);
@@ -134,6 +135,7 @@ static void plan_tables(u32 models)
     if (s_table_generation == g_map_generation && s_table_models == models) return;
     s_table_generation = g_map_generation; s_table_models = models;
     memset(s_table_of, 0, sizeof s_table_of);
+    memset(s_table_uses, 0, sizeof s_table_uses);
     memset(s_table_n, 0, sizeof s_table_n);
     g_tables = g_table_materials = g_table_models = g_table_alone = 0;
     typedef struct { u32 key[FAR_VU_MATS]; u8 op[FAR_VU_MATS], n; } Set;   /* a model's materials */
@@ -194,9 +196,32 @@ static void plan_tables(u32 models)
                 s_table_of[i] = (u8)(best + 1);
                 ++g_table_models;
             }
-    for (u32 t=1; t<g_tables; ++t)
-            ep_stats.material_moves+=far_align_table(&s_table[t-1],s_table_n[t-1],&s_table[t],s_table_n[t]);
+    for (u32 t = 1; t < g_tables; ++t)
+        ep_stats.material_moves+=far_align_table(&s_table[t-1],s_table_n[t-1],&s_table[t],s_table_n[t]);
+    for (u32 i = 1; i < tiles; ++i)
+        for (u32 j = 0; s_table_of[i] && j < sets[i].n; ++j)
+            s_table_uses[i] |= 1u << table_slot(s_table_of[i] - 1u, sets[i].key[j], sets[i].op[j]);
     free(sets);
+}
+
+/* The map's own profile of its start: which ground lies about the camera in the
+ * first picture says whose smaller levels are made first (gs_mip_cells.c). */
+void gsb_mip_map_vote(u32 page, u32 clut, u32 n) __attribute__((weak));
+static void start_votes(const u16 *grid, s32 cx, s32 cz)
+{
+    static u32 generation;
+    if (generation == g_map_generation || !gsb_mip_map_vote || !grid) return;
+    generation = g_map_generation;
+    enum { ABOUT = 24 };
+    for (s32 tz = cz - ABOUT; tz <= cz + ABOUT; ++tz) for (s32 tx = cx - ABOUT; tx <= cx + ABOUT; ++tx) {
+        const u32 model = grid[256 * ((u32)tz & 255u) + ((u32)tx & 255u)];
+        if (!model || !s_table_of[model]) continue;
+        const FarVuTable *t = &s_table[s_table_of[model] - 1];
+        for (u32 bits = s_table_uses[model]; bits; bits &= bits - 1) {
+            const u32 key = t->key[ac3_low_bit(bits)];
+            gsb_mip_map_vote(key & 0xFFFFu, key >> 16, 1);
+        }
+    }
 }
 
 static const FtModel *model_of(u32 index, u32 addr)
@@ -1240,6 +1265,7 @@ void far_terrain(u32 position, bool on, s32 near_cut)
     const int clusters = gidx != NULL;
     extern u32 g_land_grid_epoch;
     if (clusters) cluster_begin(gidx, g_map_generation, g_grid_revision, grid, g_land_grid_epoch);
+    start_votes(gidx, cx, cz);
     hide_begin(gidx, r, camX, camY, camZ, lift, tan_x, tan_y, s_top_all);
     const s32 span = (s32)reach / FT_TILE + 2;
     const float ry = (float)(lift - camY), my = ry - FT_TILE_MIDDLE;

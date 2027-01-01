@@ -329,9 +329,9 @@ static void on_field(void)
                ep_stats.peak, ep_stats.count, ep_stats.peak_count, ep_stats.allocations, ep_stats.pending,
                ep_stats.split, ep_stats.failed, ep_stats.exhausted, ep_stats.refused,
                ep_stats.trimmed, ep_stats.trim_bytes, ep_stats.bad);
-        rt_log("render stages: sampled %u bounds hits/scans %u/%u near %u priority %u post reuse/busy %u/%u\n",
-                   ep_stats.sampled, ep_stats.bound_hits, ep_stats.bound_scans, ep_stats.near_only,
-                   ep_stats.priority, ep_stats.post_reuse, ep_stats.post_busy);
+        rt_log("render stages: pictures %u bounds hits/scans %u/%u near %u post reuse/busy %u/%u\n",
+                   ep_stats.pictures, ep_stats.bound_hits, ep_stats.bound_scans, ep_stats.near_only,
+                   ep_stats.post_reuse, ep_stats.post_busy);
         gsb_trace_report();
         rt_log("emotion clock: waits %u gated %u release %u fit150 %u DMA stamps %u peak us gate/dma/resume %u/%u/%u\n",
                ep_stats.waits, ep_stats.gated, ep_stats.released, ep_stats.gate_slices, ep_stats.dma_stamps,
@@ -358,25 +358,15 @@ static void on_field(void)
                    ep_stats.material_moves, ep_stats.material_runs, ep_stats.material_dirty, ep_stats.material_slots);
         rt_log("world replay: worlds %u skipped %u packets %u qw %u with REF %u\n",
                    ep_stats.replay_worlds, ep_stats.replay_skips, ep_stats.replay_packets, ep_stats.replay_qw, ep_stats.replay_ref);
-        rt_log("stage work: forecast %u trim qw %u clusters %u edges %u puffs %u loan %u idle %u\n",
-                   ep_stats.predicted_first, ep_stats.trimmed_qw, ep_stats.cluster_tiles, ep_stats.edge_shared,
+        rt_log("stage work: trim qw %u clusters %u edges %u puffs %u loan %u idle %u\n",
+                   ep_stats.trimmed_qw, ep_stats.cluster_tiles, ep_stats.edge_shared,
                    ep_stats.puff_runs, ep_stats.victim_limit, ep_stats.victim_idle);
-        rt_log("mip equality: checks %u matches %u bytes %u\n",
-                   ep_stats.equal_checks, ep_stats.equal_matches, ep_stats.equal_bytes);
         rt_log("cloud samples: puffs %u empty %u saved qwords %u replayed puffs %u octagons %u\n",
                    ep_stats.clouds, ep_stats.clouds_empty, ep_stats.clouds_qw, ep_stats.cloud_replayed, ep_stats.puff_cut);
         rt_log("terrain edge: hits %u fills %u skips %u\n", ep_stats.edge_hits, ep_stats.edge_fills, ep_stats.edge_skips);
         rt_log("emotion cache: asks %u changed %u readbacks %u pinned spans %u forced %u peak us %u\n",
                    ep_stats.cost_asks, ep_stats.cost_changed, ep_stats.cost_reads,
                    ep_stats.cost_pins, ep_stats.cost_forced, ep_stats.rank_peak/295);
-        rt_log("emotion terrain: pictures %u paused %u untracked %u peak us %u\n",
-                   ep_stats.pictures, ep_stats.paused, ep_stats.untracked, ep_stats.demand_peak/295);
-        rt_log("emotion levels: near/moderate/distant/horizon/mixed %u/%u/%u/%u/%u base-only %u broad batches %u\n",
-                   ep_stats.demand[0], ep_stats.demand[1], ep_stats.demand[2], ep_stats.demand[3],
-                   ep_stats.demand[4], ep_stats.absent, ep_stats.broad);
-        for (int i = 0; i < 3; ++i)
-                rt_log("emotion forecast: lead %d useful %u unused %u missed %u\n", i == 2 ? 15 : 3*(i+1),
-                       ep_stats.useful[i], ep_stats.unused[i], ep_stats.missed[i]);
         report_trace("submit", &hw_stats.submit_trace);
         report_trace("VIF", &hw_stats.vif_trace);
         report_flight("submit", &hw_stats.submit);

@@ -15,10 +15,9 @@ typedef struct {
     uint32_t available, capacity, minimum, samples, trimmed, trim_bytes;
     uint32_t cost_asks, cost_changed, cost_reads, cost_pins, cost_forced;
     uint32_t rank_ticks, rank_peak;
-    uint32_t demand[5], absent, untracked, paused, demand_peak, pictures, broad;
-    uint32_t useful[3], unused[3], missed[3];
+    uint32_t pictures;
     uint32_t service_peak, service_total, changes, pressure;
-    uint32_t sampled, bound_hits, bound_scans, near_only, priority, post_reuse, post_busy;
+    uint32_t bound_hits, bound_scans, near_only, priority, post_reuse, post_busy;
     uint32_t edge_hits, edge_fills, edge_skips;
     uint32_t clouds, clouds_empty, clouds_qw, cloud_pending, cloud_replayed;
     uint32_t owner_peak[EP_OWNERS], owner_sets, largest_open;
@@ -30,9 +29,8 @@ typedef struct {
     uint32_t victim_reads, victim_loans, victim_frees, victim_hits, victim_saves, victim_bad, victim_fail;
     uint32_t material_runs, material_dirty, material_slots, material_moves;
     uint32_t replay_worlds, replay_packets, replay_qw, replay_ref, replay_skips;
-    uint32_t victim_limit, victim_idle, predicted_first, trimmed_qw;
+    uint32_t victim_limit, victim_idle, trimmed_qw;
     uint32_t cluster_tiles, edge_shared, puff_runs, puff_cut;
-    uint32_t equal_checks, equal_matches, equal_bytes;
 } EpStats;
 extern EpStats ep_stats;
 void *ep_open(EpHandle *owner, unsigned tag, uint32_t bytes);
