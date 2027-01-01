@@ -569,7 +569,7 @@ static int clut_ref(int x, int y, int n, uint64_t *texclut)
 static int s_sq, s_sq_c, s_sq_part, s_sq_cx, s_sqv = 0x10000, s_sq_cy;
 static inline void squeeze_begin(const RasterState *rs)
 {
-    int c;
+    int c = 0;                                      /* (not set when nothing is squeezed: it is part of what ends a run of sprites) */
     s_sq = gpu_hud_squeeze(rs, &c, &s_sq_part, &s_sqv, &s_sq_cy);
     s_sq_cx = c;
     s_sq_c = (c + 1024) << 4;
