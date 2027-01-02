@@ -3304,8 +3304,8 @@ static void to_frame(u32 o,u32 m,u32 t,u32 r){mem_w32(r,mem_r32(t+4));}
 static s32 off_axis_angle(u32 r){return mem_r32s(r);}
 static s32 vec_distance(u32 a,u32 b){return mem_r32s(a);}
 static int clouded;
-enum{false};
-static u32 special_weapon(int ground){return 1;}
+static int locks=1;
+static int special_locks(void){return locks;}
 static s32 cloud_reach(s32 reach,u32 pos){return clouded?reach*4/5:reach;}
 """ + region(step5,"void relations_to_player(", "/* 8004C5B8 */") + r"""
 int main(void){
@@ -3328,14 +3328,14 @@ int main(void){
  }
  /* Golden RAM trace from the original relation loop at b3605e9. */
  assert(hash==787072191u);
- /* (one in a cloud: a fifth less reach for the missile, aircraft alone) */
- for(clouded=0;clouded<2;clouded++) for(u32 i=31;i<33;i++) for(s32 d=9000;d<12000;d+=1000){
+ /* (one in a cloud: a fifth less reach for what needs a lock, aircraft alone) */
+ for(locks=0;locks<2;locks++) for(clouded=0;clouded<2;clouded++) for(u32 i=31;i<33;i++) for(s32 d=9000;d<12000;d+=1000){
    memset(ram,0,sizeof ram);ram[G_WORLD/4]=64;ram[G_NEAR_DIST/4]=12288;ram[G_NEAR_ANGLE/4]=2560;
    const u32 r=6144+i*64,e=slot(i);
    for(u32 k=2;k<64;k++) ram[(G_RELATION+4*k)/4]=6144+k*64;
    ram[e/4]=0x4000;ram[(e+8)/4]=d;
    relations_to_player();
-   assert(!!(ram[r/4]&8)==!(clouded && i<32 && d>=12288*4/5));
+   assert(!!(ram[r/4]&8)==!(locks && clouded && i<32 && d>=12288*4/5));
  }
 }
 """)

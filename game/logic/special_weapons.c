@@ -80,6 +80,13 @@ void special_reset(void)
     s_shown = 0;
 }
 
+/* What he would fire at an aircraft needs a lock: all but the bombs and the rocket. */
+bool special_locks(void)
+{
+    const u32 k = special_weapon(false);
+    return k != 5 && k != 6 && k != 9;
+}
+
 /* SELECT, from the pad (main_loop.c): once a press */
 void special_button(bool down)
 {

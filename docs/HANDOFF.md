@@ -65,7 +65,8 @@ smoothing began a world for it, nobody drew one, and what W still held was avera
 
 **Clouds are cover from missiles** where the enemy's pilots are aggressive, by AC7's and AC8's own numbers: 30% less turn for a missile in one, a
 fifth less reach to lock on to who is in one (docs/PLATFORM.md, Enemies, has each rule's source and which are guesses). 41c0099 had a rule of its own, ten ticks and every
-missile was lost: gone. Tests: `cloud_lock`, `relation_flags`; where the clouds are agrees with what whitens the picture (log line `clouds:`). Nobody has flown a fight with it yet.
+missile was lost: gone. Special weapons that steer go by the same rules, the owner's choice (AC7 spares most); the homing laser does not steer once it is off
+(it has no turn limit), so it has the shorter reach alone (`special_locks`). Missiles from the ground too. Tests: `cloud_lock`, `relation_flags`; where the clouds are agrees with what whitens the picture (log line `clouds:`). Nobody has flown a fight with it yet.
 
 **EDGE SMOOTHING is now the most a picture may have** (`gs_quality.h`): the Emotion Clock knows how long each picture's chain
 had work and takes one step off when that was why a picture came late. If the EE was late it leaves the samples alone.

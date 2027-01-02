@@ -881,11 +881,14 @@ with a volume and ENEMIES: AGGRESSIVE, from NORMAL on, and hold for both sides:
 | ... with its target over 75 degrees off its nose | has lost it for good (`flares_decoy`) | both games have such an angle; 75 is AC8's standard missile (ac8-database.pages.dev). Out of clouds this game's missiles go on turning, as they always did |
 | a target inside a cloud | a missile locks on from a fifth less far (`cloud_reach`), so a lock near the limit breaks | AC8: 20% of the standard missile's range; AC7 has the same field and does the same by all accounts |
 | from inside a cloud | the seeker, and an enemy's patience, takes half as long again (`lock_box_update`, `ai_missile`) | AC7 does this; **how much is a guess**, nobody gives a figure |
-| special weapons | not the homing laser, and no change of reach for the player's | the sources say most of AC7's are spared; not all |
+| special weapons that steer (SHORT RANGE, GROUND MISSILE, M.I.R.V. and its parts, TWO MISSILES) | as the missile, whoever fires them and at the ground too | **this game's own rule**: the sources say most of AC7's are spared |
+| HOMING LASER, O.S.L. | the shorter reach to lock on, nothing after that: the laser flies straight once it is off, the O.S.L. comes from above | the same |
+| bombs, the rocket | nothing: they need no lock | |
+| missiles from the ground | the shorter reach as well (`ground_weapons`); guns not | the same |
 
 Where it is white around the aircraft is where it counts (`clouds_about`). Both games also ice an
 aircraft up that stays in; not here. What it comes to (`fight_bench.py`, twelve missions, VERY HARD, clouds
-everywhere against none): missiles at the player 4.0 and 2.6 a minute, damage 41 and 25%; for a pilot who evades 5.3 and 2.8, 49 and 26%.
+nowhere against everywhere): missiles at the player 4.0 and 2.6 a minute, damage 41 and 26%; for a pilot who evades 5.3 and 2.9, 49 and 25%.
 
 Geofront, space, the net and Bug Hunt are the original's, and so is EASY. With ENEMIES:
 ORIGINAL the flight is the same to the bit (`flight_compare.py`: 5,400 pictures of three missions, the simulated memory included).

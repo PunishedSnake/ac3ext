@@ -22,7 +22,9 @@
  * cover, as in Ace Combat 7 (docs/PLATFORM.md has the sources): a missile inside
  * of one turns 30% slower, until it is out again. What it is after has to do the
  * rest: a missile in a cloud that has its target more than 75 degrees off its
- * nose has lost it. Both sides' missiles; the homing laser not.
+ * nose has lost it. That goes for everything that steers, both sides' missiles
+ * and special weapons, at the ground too; bombs, rockets and the homing laser
+ * fly straight once they are off.
  *
  * What is seen is the round glow of the game's explosions (page 17h) in their
  * fire palette, small, and a thin trail behind it as its missiles have one.
@@ -257,11 +259,11 @@ void weapons_forget(u32 who)
 /* A weapon gives up the aircraft it is after. */
 static void give_up(u32 w, u32 at)
 {
-    const u32 base = mem_r32(G_WEAPONS), count = base + 136 + at, n = (mem_r8(count) - 1u) & 0xFFu;
+    const u32 base = mem_r32(G_WEAPONS), count = base + 136 + at, bits = base + (at & 32u ? 4 : 0), n = (mem_r8(count) - 1u) & 0xFFu;
     mem_w32(w + 112, 0xFFFFFFFFu);
     mem_w8(count, n);
     if (n) return;
-    mem_w32(base, mem_r32(base) & ~(1u << at));
+    mem_w32(bits, mem_r32(bits) & ~(1u << (at & 31u)));
     if (at) {                                                           /* (a miss, as at the end of its flight: weapons_expire) */
         const u32 e = slot(at), hits = mem_r32(e + 84);
         if (!(hits & 0x7FC0u)) { mem_w32(e + 84, hits | 0x8000u); mem_w32(e + 80, mem_r32(w + 108)); }
@@ -294,10 +296,11 @@ void flares_decoy(void)
             if (!f->live || f->age >= BURN || distance(f->at, w + 28) < 90.0f) s_after[i] = NONE;                 /* (out, or past it) */
             continue;
         }
-        if (s_after[i] || target == 0xFFFFFFFFu || at >= 32 || mem_r8(w + 4) == 2) continue;                       /* (2: it has hit) */
-        if (at && mem_r8(w + 5) > 1) continue;                          /* (an enemy's fool missiles, not the homing laser) */
-        s_blind[i] = clouds && cloud_cover(w + 28);
+        if (s_after[i] || target == 0xFFFFFFFFu || mem_r8(w + 4) == 2) continue;       /* (2: it has hit) */
+        const bool steers = mem_r8(w + 5) < 2;                          /* (the others: bombs, rockets, the homing laser) */
+        s_blind[i] = clouds && steers && cloud_cover(w + 28);
         if (s_blind[i] && out_of_sight(w, at)) { s_after[i] = NONE; give_up(w, at); ++g_clouds_lost; continue; }
+        if (at >= 32 || (at && !steers)) continue;                      /* (an enemy's fool missiles alone) */
         const s32 lure = lure_of(at);
         if (lure < 0 || distance(s_flare[lure].at, w + 28) > REACH) continue;
         s_after[i] = (u8)(lure + 1);

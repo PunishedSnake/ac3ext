@@ -3,6 +3,7 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/port.h"
+#include "logic/dogfight.h"
 #include "ac3/tile_model.h"
 
 #define K_LOCK_VOICE (0x800BCFF0u)
@@ -485,7 +486,8 @@ s32 ground_weapons(u32 i)
     } else {
         d = mem_r32(mem_r32(G_RELATION + 4 * (i + 32)) + 4);
     }
-    if (mem_r32(wd + 4) < d) {
+    const u32 reach = mem_r32(wd + 4);
+    if (reach < d || ((mem_r8(wd) & 0x10u) && d > reach / 5 * 4 && (u32)cloud_reach((s32)reach, slot(mem_r8(e + 91)) + 8) < d)) {      /* (a missile's) */
         mem_w8(e + 91, pair_drop_target(i + 32));
         return 0;
     }

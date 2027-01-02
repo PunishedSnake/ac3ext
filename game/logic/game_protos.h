@@ -1515,6 +1515,7 @@ u32  o2x_model_step(u32 id, u32 pressed);     /* the MODEL DISPLAY's next model 
 void o2x_model_text(u32 id);
 void rumble_kick(u32 big, u32 small, u32 ticks), rumble_blast(u32 pos, s32 reach, u32 level), rumble_more(u32 out), rumble_reset(void);
 bool special_aboard(void), special_chosen(void);
+bool special_locks(void);                     /* it needs a lock */
 u32  special_weapon(bool ground);
 void special_fit(void), special_reset(void), special_button(bool down);
 u32 special_draw(void);                       /* the lines it took */

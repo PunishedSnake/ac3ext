@@ -66,6 +66,13 @@ int main(void)
     scene(true);
     missile(2, 5, 1, 100); missile(3, 6, 2, 100); s_cloud = ~0u; ticks(1);
     assert(!after(2) && mem_r32(slot(5) + 84) == 0x8000u && after(3) && turn(3) == 40);
+    /* at the ground as well, whose locks are counted in a word of their own; what flies straight is left alone */
+    scene(true);
+    missile(5, 33, 1, 20); missile(6, 34, 0, 100); missile(7, 0, 3, 100); mem_w32(BASE, 1);
+    mem_w32(BASE + 4, 1u << 1 | 1u << 2);
+    s_cloud = ~0u; ticks(1);
+    assert(after(5) && turn(5) == 28 && !after(6) && mem_r32(BASE + 4) == 1u << 1 && mem_r32(BASE) == 1 && !mem_r8(BASE + 136 + 34));
+    assert(after(7) && turn(7) == 40);
     /* pilots as the original has them, or EASY: a cloud is only a picture */
     scene(false);
     missile(0, 0, 1, 120); s_cloud = ~0u; ticks(200);

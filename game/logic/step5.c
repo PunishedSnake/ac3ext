@@ -115,7 +115,7 @@ void relations_to_player(void)
                 if (d < mem_r32s(G_FAR_DIST)) flags |= 0x20u;
             }
             const s32 reach = mem_r32s(G_NEAR_DIST);
-            if (d < reach && (d < reach / 5 * 4 || i >= 32 || special_weapon(false) != 1 || d < cloud_reach(reach, e + 8))) {      /* (1: the missile) */
+            if (d < reach && (d < reach / 5 * 4 || i >= 32 || !special_locks() || d < cloud_reach(reach, e + 8))) {
                 flags |= 0x100u;
                 if (a < mem_r32s(G_NEAR_ANGLE)) flags |= 8u;
                 if (a < 1536) flags |= 0x10u;
