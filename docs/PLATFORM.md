@@ -362,8 +362,8 @@ switches: they are development tools, not settings.
   multiplier shows the same detail.
 - **1080i** (VIDEO OUTPUT 1080I, `video_output=2`), the way Gran Turismo 4 did
   it: a 640x540 picture (2x across, 2.25x down; 480 wide for 4:3) that the
-  CRTC triples across and shows in both fields (FRAME mode), so 540 real
-  lines in a 1080i signal. The Z buffer stays; 27 texture slots. 2D gets
+  CRTC triples across and doubles down (each line once in both fields), so 540 real
+  lines in a 1080i signal. Not seen on a console yet. The Z buffer stays; 27 texture slots. 2D gets
   uneven line doubling at 2.25x.
 - **Sub-pixel vertices**: what the projection has left over below the pixel
   goes to the GS (1/16 pixel), so geometry does not snap to whole pixels.

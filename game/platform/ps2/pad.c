@@ -15,6 +15,7 @@
  * values (its PS1 actuator buffer) go to the controller's motors.
  */
 #include "logic/photo.h"
+#include "logic/settings.h"
 #include "platform/machine.h"
 #include "core/mem.h"
 #include "logic/game_consts.h"
@@ -174,11 +175,14 @@ static const struct { u32 field; u16 buttons; } test_script[] = {
  * fifth the pressure of every held pressure button (00..FF, default FF),
  * for flying in tests; a sixth and a seventh the right stick, across and
  * down (without them it goes up and down with the left one). A line that begins
- * with "2:" is the second pad's (from its first line on there is one). */
+ * with "2:" is the second pad's (from its first line on there is one). One like
+ * "=1500 video_output=2" is an option changed in the field it names. */
 FILE *storage_open_mode(const char *name, const char *mode);
 typedef struct { u32 field; u16 buttons; u8 ly, lx, press, rx, ry; } TestStep;
 static TestStep file_script[2][512];
 static int file_steps[2] = { -1, -1 };
+static struct { u32 field; char line[40]; } s_change[16];
+static unsigned s_changes;
 
 static TestStep s_test[2];
 u8 g_test_press = 0xFF;
@@ -190,6 +194,10 @@ static const TestStep *test_step(int port, u32 field)
         if (f) {
             char line[64];
             while (fgets(line, sizeof line, f)) {
+                if (line[0] == '=') {
+                    if (s_changes < 16 && sscanf(line + 1, "%u %39s", (unsigned *)&s_change[s_changes].field, s_change[s_changes].line) == 2) s_changes++;
+                    continue;
+                }
                 const int two = line[0] == '2' && line[1] == ':';
                 unsigned v[7];
                 const int n = sscanf(line + 2 * two, "%u %x %x %x %x %x %x", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6]);
@@ -200,6 +208,11 @@ static const TestStep *test_step(int port, u32 field)
             fclose(f);
         }
     }
+    for (unsigned i = 0; i < s_changes; i++)
+        if (s_change[i].line[0] && s_change[i].field <= field) {
+            if (settings_parse_line(s_change[i].line)) { settings_apply(); rt_log("test: field %u %s\n", (unsigned)field, s_change[i].line); }
+            s_change[i].line[0] = 0;
+        }
     s_test[port] = (TestStep){ 0, 0, 0x80, 0x80, 0xFF, 0x80, 0x80 };
     for (int i = 0; i < file_steps[port] && file_script[port][i].field <= field; i++) s_test[port] = file_script[port][i];
     return &s_test[port];

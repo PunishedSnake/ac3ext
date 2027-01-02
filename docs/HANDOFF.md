@@ -37,6 +37,14 @@ disc of 31 December took that away and had nothing for it. Roll at a full pull, 
 20 degrees 10, 34, 9; 30 degrees 21, 50, 31; 45 degrees 50, 71, 71. How fast it follows (a quarter of full travel a tick) is as it was. The feel is for the owner to judge.
 STICK HANDLING (`stick_handling`) on ORIGINAL gives MODERN's buttons the stick of EASY and NORMAL, tick for tick (test `controls`).
 
+**1080i, and any other change of VIDEO OUTPUT**, left a tester with a strip of the old picture, and a black screen at the next
+start. His BIOS resets the GS in SetGsCrt (the dumps: PRMODECONT, COLCLAMP, TEXA, DIMX all 0), the one used here does not. `gs_set_crt` now
+finishes what was sent, and `gs_fixed_state` says everything again. Test builds reset the GS on every change, so the harness
+sees what the worst BIOS does. 1080i was also described wrongly: 540 of the 1080 lines, hoping for FRAME mode, which SetGsCrt does not
+switch on. Now each line is doubled (MAGV). The first line is 40, for PCSX2 80, which counts it per field. **No console has shown 1080i yet.**
+Left: PCSX2 stretches 1080i's 4:3 pictures over the whole width; its hardware renderers keep old pixels beside a film if the output
+changes during that film, which no menu allows. A test's TESTPAD.TXT can change an option: `=1500 video_output=2`.
+
 **EDGE SMOOTHING is now the most a picture may have** (`gs_quality.h`): the Emotion Clock knows how long each picture's chain
 had work and takes one step off when that was why a picture came late. If the EE was late it leaves the samples alone.
 

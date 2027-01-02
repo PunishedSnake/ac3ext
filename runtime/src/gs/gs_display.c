@@ -662,18 +662,55 @@ static void targets_drop(void)
     vt_pin_unbacked();   /* (framebuffer tiles cached on the EE: kept; the rest is gone with the targets) */
 }
 
+/* What no drawing sets again for itself: everything draws through context 2
+ * (gs_targets.c). Then nothing is known of the rest. */
+static void gs_fixed_state(void)
+{
+    ad(GS_REG_FRAME_2, GS_SET_FRAME(TARGET_FBP0, target_fbw(), T_PSM, 0));
+    ad(GS_REG_ZBUF_2, GS_SET_ZBUF(ZBUF_FBP, Z_PSM, 1));
+    ad(GS_REG_TEX1_2, GS_SET_TEX1(0, 0, 0, 0, 0, 0, 0));        /* nearest */
+    ad(GS_REG_PRMODECONT, 1);
+    ad(GS_REG_COLCLAMP, 1);
+    ad(GS_REG_SCANMSK, 0);
+    ad(GS_REG_DIMX, K_DIMX);   /* PS1 matrix, 3-bit signed */
+    state_forget();
+    s_scissor2 = s_texclut = s_texa = ~0ull;
+    texa_fade(0);                                                /* (AEM: black with A=0 -> alpha 0) */
+    s_tex1_2 = GS_SET_TEX1(0, 0, 0, 0, 0, 0, 0);
+    s_detail_valid = s_far_material_qw = 0;
+}
+
 /* SetGsCrt resets the GS and leaves the GIF on PATH3 (PCSX2 shows
  * APATH 3 afterwards), which would block the VIF1 stream's PATH1/PATH2
  * transfers: the GIF is reset after it, with the stream idle. */
-static void gs_set_crt(int interlace, int mode, int ffmd)
+static void crt_mode(int interlace, int mode, int ffmd)
 {
-    gs_dma_wait();
     wait_vif_idle();   /* VIF1 idle */
     s_stream_finished = 0;
+#ifdef AC3_SCRIPTED
+    /* Some BIOSes reset the whole GS here, others leave its registers alone
+     * (2 January 2027: a tester's, going to and from 1080i). Tests get the first kind. */
+    *GS_REG_CSR = GS_SET_CSR(0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0);
+    __asm__ volatile("sync.p");
+    *GS_REG_CSR = 0;
+#endif
     SetGsCrt(interlace, mode, ffmd);
     display_forget();
     *(volatile uint32_t *)0x10003000 = 1;                          /* GIF_CTRL: reset */
     __asm__ volatile("sync.l");
+}
+/* Another picture on the cable. All that was given to the GS is drawn before, for
+ * it goes by registers that may be gone afterwards (crt_mode): with PRMODECONT at 0
+ * nothing was ever drawn again, and the screen kept the strip it had, or none. */
+static void gs_set_crt(int interlace, int mode, int ffmd)
+{
+#ifdef AC3_NATIVE_PS2
+    if (flips_open()) flight_flip_commit(1);
+#endif
+    finish_frame();
+    gs_dma_wait();
+    crt_mode(interlace, mode, ffmd);
+    gs_fixed_state();
 }
 
 static int s_shown = -1;                    /* target on screen (-1: none / the movie frame) */
@@ -840,7 +877,7 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
          * movie upload rather than resetting the path carrying that image. */
         int mode = hd ? 5 : interlaced;
         if (mode != s_crt_mode) {
-            if (mode == 5) gs_set_crt(1, 0x51, 1);
+            if (mode == 5) gs_set_crt(1, 0x51, 0);
             else gs_set_crt(interlaced, 2, 0);
             s_crt_mode = mode;
         }
@@ -946,16 +983,18 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
     s_shown = hr;
     if (hd) {
         /* 1080i: the target (or the movie frame) magnified by the CRTC;
-         * 4:3 pictures are pillarboxed. Interlaced in FRAME mode: every
-         * buffer line in both fields, 540 lines -> 1080 */
-        if (s_crt_mode != 5) { s_crt_mode = 5; gs_set_crt(1, 0x51, 1); }
+         * 4:3 pictures are pillarboxed. Every buffer line is two of the
+         * screen's, one in each field: 540 lines -> 1080. (MAGV says so.
+         * FRAME mode would too, but SetGsCrt leaves it off for this mode,
+         * whatever it is asked: gsKit sets SMODE2 behind it.) */
+        if (s_crt_mode != 5) { s_crt_mode = 5; gs_set_crt(1, 0x51, 0); }
         int bw, bh, magv;
         uint64_t dispfb;
         if (hr >= 0) {
-            bw = sxp(w); bh = hd_lines; magv = 0;
+            bw = sxp(w); bh = hd_lines; magv = 1;
             dispfb = shown_fb(hr);
         } else {
-            bw = movie_width; bh = hd_lines; magv = 0;
+            bw = movie_width; bh = hd_lines; magv = 1;
             dispfb = GS_SET_DISPFB(movie_page, (bw + 63) / 64, GS_PSM_24, 0, 0);
         }
         const int full = 1920;
@@ -963,9 +1002,16 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
         int magh = out_w / bw - 1;
         if (magh < 0) magh = 0;
         const int dw = bw * (magh + 1);
-        const int dh = bh * (magv + 1);   /* (lines per field in FRAME mode) */
+        const int dh = bh * (magv + 1);   /* (of both fields) */
         const int dx = 238 + (1920 - dw) / 2;
-        const int dy = 40 + (540 - dh) / 2;
+        /* The first line: 20 lines after the sync in each field. PCSX2 takes its
+         * 40 for one field's and would push the picture 40 lines off the top. */
+#ifdef AC3_HOST_BOOT
+        const int top = 80;
+#else
+        const int top = 40;
+#endif
+        const int dy = top + (1080 - dh) / 2;
         display_set(GS_SET_PMODE(disp_off || (!depth24 && hr < 0) ? 0 : 1, 0, 1, 0, 0, 0xFF), dispfb,
                     GS_SET_DISPLAY(dx, dy, magh, magv, dw - 1, dh - 1));
         *GS_REG_BGCOLOR = GS_SET_BGCOLOR(0, 0, 0);
@@ -1029,20 +1075,11 @@ int gsb_init(void)
     *GS_REG_CSR = GS_SET_CSR(0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0);     /* reset */
     __asm__ volatile("sync.p");
     *GS_REG_CSR = 0;
-    gs_set_crt(0, 2, 0);
+    crt_mode(0, 2, 0);
     s_crt_mode = 0;
     s_tag = -1;
     gsb_vu_upload();                                             /* VU1: the triangle program */
-    /* fixed state: everything draws through context 2 (gs_targets.c) */
-    ad(GS_REG_FRAME_2, GS_SET_FRAME(TARGET_FBP0, target_fbw(), T_PSM, 0));
-    ad(GS_REG_ZBUF_2, GS_SET_ZBUF(ZBUF_FBP, Z_PSM, 1));
-    ad(GS_REG_TEX1_2, GS_SET_TEX1(0, 0, 0, 0, 0, 0, 0));        /* nearest */
-    s_tex1_2 = GS_SET_TEX1(0, 0, 0, 0, 0, 0, 0);
-    ad(GS_REG_PRMODECONT, 1);
-    ad(GS_REG_COLCLAMP, 1);
-    ad(GS_REG_TEXA, GS_SET_TEXA(0x40, 1, 0x80));                 /* AEM: black with A=0 -> alpha 0 */
-    s_texa = GS_SET_TEXA(0x40, 1, 0x80);
-    ad(GS_REG_DIMX, K_DIMX);   /* PS1 matrix, 3-bit signed */
+    gs_fixed_state();
     vram_store_init();                                           /* the PS1 VRAM image (gs_vram.c) */
     gsb_drain();
     rt_log("gs: native backend: targets CT16 @pages %d/%d, Z @%d, %d texture slots, %d palette rows, "
