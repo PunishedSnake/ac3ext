@@ -922,6 +922,29 @@ int main(void) {
     }
 }
 """)
+        run(cc, tmp, "palette_blends", include + r"""
+static uint16_t vram[512][1024], s_seg_ver[512][64];
+static uint32_t s_tile_coarse[128], s_haze_live;
+static uint8_t s_tile_gs[128];
+static struct { int16_t x, y; uint8_t valid; } s_haze[16];
+static int s_fr_any, reads;
+static void vram_read(int x, int y, int w, int h, uint16_t *to, int pitch) { (void)h; (void)pitch; ++reads; for (int i = 0; i < w; ++i) to[i] = vram[y][x + i]; }
+""" + region(source("runtime/src/gs/gs_vram.c"), "static struct { int16_t x, y; uint16_t seg;", "\nstatic int ") + region(source("runtime/src/gs/gs_vram.c"), "static int palette_blends", "\n}\n") + r"""
+}
+int main(void) {
+    for (int i = 1; i < 16; ++i) vram[259][352 + i] = 0x8000 | i;      /* (entry 0: nothing there) */
+    assert(palette_blends(352, 259) && palette_blends(352, 259 + 512) && reads == 1);
+    vram[259][357] = 5; ++s_seg_ver[259][352 >> 4];                     /* a colour that is drawn as it is */
+    assert(!palette_blends(352, 259) && reads == 2);
+    vram[259][357] = 0x8005; ++s_tile_coarse[4 * 16 + 5];
+    assert(palette_blends(352, 259) && reads == 3);
+    s_tile_gs[4 * 16 + 5] = 1; assert(!palette_blends(352, 259)); s_tile_gs[4 * 16 + 5] = 0;     /* only the GS has it */
+    s_haze[1].x = 352; s_haze[1].y = 259; s_haze[1].valid = 1; s_haze_live = 2;
+    assert(!palette_blends(352, 259));                                  /* the picture's own colours */
+    s_haze_live = 0; assert(palette_blends(320, 260));
+    s_fr_any = 1; assert(!palette_blends(320, 260) && palette_blends(320, 330) && !palette_blends(1016, 0));
+}
+""")
         run(cc, tmp, "screen_bands", include + bands + r"""
 #include <stdio.h>
 /* Whatever a box holds, the word for VU1 names the band it is seen in: else it

@@ -26,6 +26,16 @@ the hardware renderer: make a GS dump with the software one and play that. Check
 screen, BLOOM with MOTION BLUR, a mission's opening, two menus, 3x resolution. Not tried: Vulkan, Direct3D. With PCSX2's Blending Accuracy
 at Basic, smoothed pictures show faint steps of colour in dark clouds (up to 16 of 255); at High they do not.
 
+**Black rims on speed streaks** with PCSX2's Anisotropic Filtering: it filters textures that ask for none, and PABE goes by the
+texel's alpha, so the edge of a puff was drawn opaque. Where a palette has no colour without the STP bit, PABE is off now
+(`palette_blends`): the same picture, bit for bit, when nobody filters. Menu text and cut-outs are not protected from PCSX2's Bilinear
+(Forced): they have colours of both kinds or need their hard edge.
+
+**The stick ignores a crooked pull** (`stick_straight`, main_loop.c): up to a fifth of the larger axis, 11 degrees, the smaller one
+counts as nothing; from there it comes in with the power 1.5 and is equal at the diagonal. The original's mixing squared the lean, the
+disc of 31 December took that away and had nothing for it. Roll at a full pull, in % (original, 31 December, now): 10 degrees 3, 17, 0;
+20 degrees 10, 34, 9; 30 degrees 21, 50, 31; 45 degrees 50, 71, 71. How fast it follows (a quarter of full travel a tick) is as it was. The feel is for the owner to judge.
+
 **EDGE SMOOTHING is now the most a picture may have** (`gs_quality.h`): the Emotion Clock knows how long each picture's chain
 had work and takes one step off when that was why a picture came late. If the EE was late it leaves the samples alone.
 

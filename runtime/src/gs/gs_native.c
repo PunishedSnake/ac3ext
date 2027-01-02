@@ -19,6 +19,7 @@ static void clut_switch(RasterState *rs, PrimState *p, uint32_t uv0)
     const int cbp = p->depth == UNIT_DEPTH ? up_clut(p->clutx, p->cluty, &tc) : clut_ref(p->clutx, p->cluty, p->depth == 0 ? 16 : 256, &tc);
     const uint64_t tex0 = (s_tex0_want & ~(0x3FFFull << 37)) | (uint64_t)cbp << 37;   /* (CBP: the image or the palette cache) */
     set_reg(GS_REG_TEXCLUT, tc, &s_texclut);
+    if (p->semi) set_flag(GS_REG_PABE, pabe_of(p), &s_pabe);
     s_tex0_want = tex0;
     s_tex0 = ~0ull;                          /* (written by tex_bind: CLD=1 loads the palette) */
 }

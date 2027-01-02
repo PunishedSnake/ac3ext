@@ -35,6 +35,9 @@ static void tile_both_draw(int t)
  * while it stays the same (gs_native.c). */
 static int s_in_native;
 
+static int palette_blends(int x, int y);                /* gs_vram.c */
+/* PABE for a primitive of p's: one that is not blended does not ask */
+static inline int pabe_of(const PrimState *p) { return !(p->semi && !p->depth && palette_blends(p->clutx, p->cluty)); }
 void gsb_set_filter(int on);
 /* Textures in a framebuffer (the screen as a texture: the mission end's
  * blur, the Electrosphere's trails): 15-bit pages over a target are taken
@@ -156,7 +159,7 @@ static void apply_state(const RasterState *rs, const PrimState *p, int sprite)
         else if (!own) set_reg(GS_REG_TEX0_2, tex0, &s_tex0);
         /* discard transparent texels (alpha 0) */
         set_reg(GS_REG_TEST_2, GS_SET_TEST(1, 6, 0, 0, rs->mask_check, 0, 1, 1), &s_test);   /* ATST GREATER 0 */
-        set_flag(GS_REG_PABE, 1, &s_pabe);
+        set_flag(GS_REG_PABE, s_fb_t >= 0 || pabe_of(p), &s_pabe);
     } else {
         set_reg(GS_REG_TEST_2, GS_SET_TEST(0, 0, 0, 0, rs->mask_check, 0, 1, 1), &s_test);
         set_flag(GS_REG_PABE, 0, &s_pabe);

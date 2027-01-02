@@ -346,11 +346,29 @@ static void stick_curve(s32 raw_a, s32 raw_b, int k, bool square, s32 *a, s32 *b
     *b = AC3_CLAMP((s32)lroundf(dy / edge * out * 4096.0f), -4096, 4095);
 }
 
+/* A thumb that pulls never pulls quite straight. The original's mixing
+ * weighs the smaller axis twice (flight_mix), which hides that; a disc gives
+ * the sine of the angle and rolled the aircraft with every pull. So what
+ * leans less than LEAN (a fifth of the larger axis: 11 degrees) off an axis
+ * counts as straight, and from there the smaller axis comes in gently up to
+ * the diagonal, where it is equal. How far the stick is out does not change. */
+static void stick_straight(s32 *a, s32 *b)
+{
+    const float LEAN = 0.2f, x = (float)*a, y = (float)*b, ax = fabsf(x), ay = fabsf(y);
+    const float most = AC3_MAX(ax, ay), least = AC3_MIN(ax, ay);
+    if (most <= 0.0f || ax == ay) return;
+    const float past = (least / most - LEAN) / (1.0f - LEAN), lean = past > 0.0f ? past * sqrtf(past) : 0.0f;
+    const float one = sqrtf((x * x + y * y) / (1.0f + lean * lean)), other = one * lean;
+    *a = AC3_CLAMP((s32)lroundf(copysignf(ax > ay ? one : other, x)), -4096, 4095);
+    *b = AC3_CLAMP((s32)lroundf(copysignf(ax > ay ? other : one, y)), -4096, 4095);
+}
+
 /* Modern flight uses a disc. ORIGINAL retains linear travel here and
  * the pilot's calibration for the menu and camera. */
 void stick_modern(s32 raw_a, s32 raw_b, s32 *a, s32 *b)
 {
     stick_curve(raw_a, raw_b, g_setting[SET_STICK], false, a, b);
+    stick_straight(a, b);
 }
 
 int g_radar_zoom, g_highg_request;

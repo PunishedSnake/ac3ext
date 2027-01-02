@@ -95,10 +95,34 @@ static void sweep(int curve)
         assert(p == mem_r16s(STICK) && r == mem_r16s(STICK+4));
         flight_mix(&p, &r, 4096, true);
         assert(fabs(hypot(p,r) - 4096) < 2);
-        assert(fabs(p - 4096*sin(a)) < 26 && fabs(r - 4096*cos(a)) < 26);
+        /* Up to a fifth of the larger axis the smaller one is a thumb that
+         * does not pull straight. Behind that it grows to the diagonal. */
+        const double s = sin(a), c = cos(a), t = fmin(fabs(s),fabs(c)) / fmax(fabs(s),fabs(c));
+        const double lean = t > .2 ? pow((t-.2)/.8, 1.5) : 0, one = 4096 / sqrt(1+lean*lean);
+        const int pull = fabs(s) > fabs(c);
+        assert(fabs(abs(p) - (pull ? one : one*lean)) < 64 && fabs(abs(r) - (pull ? one*lean : one)) < 64);
+        assert(!p || (p>0) == (s>0));
+        assert(!r || (r>0) == (c>0));
+        if (t < .19) assert(!(pull ? r : p));
     }
-    assert(sample(255,129,0) && mem_r16s(CTL+4)>0);
-    assert(sample(127,0,0) && mem_r16s(CTL+8)<0);
+    /* a hard pull, and the thumb wanders to the side: no roll, full pitch */
+    hold_four(128,255,0);
+    for (int lean=-22; lean<=22; ++lean) {
+        assert(sample(128+lean,255,0));
+        assert(!mem_r16(CTL+8) && mem_r16s(CTL+4) >= 4095);
+    }
+    /* ... and on to the corner: it comes in without a step and never goes back */
+    for (int lean=22, was=0; lean<=127; ++lean) {
+        assert(sample(128+lean,255,0));
+        const int roll = mem_r16s(CTL+8);
+        assert(roll >= was-1 && roll <= was+60);
+        was = roll;
+    }
+    assert(mem_r16s(CTL+8) == 2896 && mem_r16s(CTL+4) == 2896);
+    hold_four(255,128,0);
+    assert(sample(255,129,0) && !mem_r16(CTL+4) && mem_r16s(CTL+8) == 4095);
+    hold_four(127,0,0);
+    assert(!mem_r16(CTL+8) && mem_r16s(CTL+4) == -4096);
     assert(sample(120,136,0) && !mem_r16(CTL+4) && !mem_r16(CTL+8));
     int prev = 0;
     for (int i=0; i<=127; ++i) {

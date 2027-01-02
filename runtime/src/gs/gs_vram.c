@@ -452,6 +452,33 @@ static int haze_slot_of(int x, int y)
     return -1;
 }
 
+/* May everything drawn through the 16 colours at (x, y) be blended? The PS1
+ * blends the texels with the STP bit and draws the others as they are (PABE,
+ * which goes by the texel's alpha). Most palettes for smoke, glows and
+ * streaks have no colour without it, so the question need not be asked of
+ * each texel. That is the same picture, until somebody filters it: PCSX2's
+ * Anisotropic Filtering mixes the alpha at a puff's edge with the nothing
+ * around it, and PABE then draws an opaque black rim. 0 if it is not known. */
+static struct { int16_t x, y; uint16_t seg; uint8_t set, all; uint32_t tile; } s_blends[32];
+static int palette_blends(int x, int y)
+{
+    y &= 511;
+    if (x < 0 || x > 1024 - 16 || (x == 320 && s_fr_any && (unsigned)(y - 256) < 64u)) return 0;
+    const int t = (y >> 6) * 16 + (x >> 6);
+    if (s_tile_gs[t]) return 0;
+    for (int i = 0; s_haze_live >> i; i++) if (s_haze[i].valid && s_haze[i].x == x && s_haze[i].y == y) return 0;
+    __typeof__(s_blends[0]) *const m = &s_blends[((unsigned)x >> 4 ^ (unsigned)y * 5u) & 31u];
+    const uint16_t seg = (uint16_t)s_seg_ver[y][x >> 4];
+    if (!m->set || m->x != x || m->y != y || m->seg != seg || m->tile != s_tile_coarse[t]) {
+        uint16_t colour[16];
+        vram_read(x, y, 16, 1, colour, 16);
+        m->all = 1;
+        for (int i = 0; i < 16; i++) if (colour[i] && !(colour[i] & 0x8000)) m->all = 0;
+        m->x = (int16_t)x; m->y = (int16_t)y; m->seg = seg; m->tile = s_tile_coarse[t]; m->set = 1;
+    }
+    return m->all;
+}
+
 static int img_from_target(int t, int sx, int sy, int dx, int dy, int w, int h, int mask_set)
 {
     if (h != 1 || w != 16 || (dx & 15) || dx < IMG_X0 || dx + w > 1024 || dy >= 512 || s_movie) return 0;
