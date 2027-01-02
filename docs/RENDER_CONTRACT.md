@@ -431,6 +431,10 @@ So, in the world:
   Another draw area inside the world (a scene between bars) has places of its own (`world_view`), three a world;
 - the picture so far is in no one place. Who wants to read it as a texture asks for each sample's own
   (`world_screen`: the engines' heat haze) in context 1, or gives the bands up (`world_spoilt(SPOILT_VIEW)`);
+- in an emulator (`s_world.turns`) there are no bands: each sample is the whole picture, drawn in W (the last of two in the picture), by
+  the same packets with one place instead of two or four. So nothing may count on W holding all samples, on the picture being
+  untouched before the last turn (with four it holds the average so far), or on a band's rows; ask `s_world.places` how often a packet goes to the GS;
+- a world in which nothing was drawn is no world: it is dropped, and the picture stays as it was (`s_world.drawn`, set by `hires_bind`);
 - a texture that is a picture (W, a target) is named in TEX0 by the page where that picture begins, never by one further
   down: move the sprite or its coordinates instead. PCSX2's hardware renderers find nothing at the other page (test `average`);
 - whoever overwrites a texture, a palette or a row of the VRAM image in GS

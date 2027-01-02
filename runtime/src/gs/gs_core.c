@@ -81,6 +81,7 @@ static inline int post_scratch(const GsMap *m, int state)
     return -1;
 }
 #define K_DIMX GS_SET_DIMX(4, 0, 5, 1, 2, 6, 3, 7, 5, 1, 4, 0, 3, 7, 2, 6)   /* (the PS1's dither matrix, 3-bit signed) */
+int g_gs_turns;                               /* the GS is a PC's graphics card (gs_emulated): where to draw is changed as seldom as can be */
 int g_gs_samples;                             /* EDGE SMOOTHING: times the 3D world is drawn (0 or 1: once; 2, 4) */
 /* The targets' and the Z buffer's formats: of the two groups of the GS (User's
  * Manual 2.5.4), PSMCT16 with PSMZ16. */
@@ -247,9 +248,11 @@ static uint32_t s_ref_pending, s_ref_reading, s_ref_seq[8];     /* (seq: the las
 static struct {
     int state;                          /* 1: being written, -1: it could not be repeated, and is drawn as if there were no smoothing */
     int samples, packets;
+    int turns, places;                  /* an emulator: the whole world once a sample, not once a band (gs_samples.c); the samples a packet goes to at once */
     int t, bands, rows, x0, x1, y0, y1; /* the target, the screen's bands, their rows, the rectangle that is averaged */
     int view;                           /* which part of it is drawn in (world_view) */
     int place;                          /* quadwords of a place */
+    int drawn;                          /* something is to be seen in it */
     int direct;                         /* a band's last sample goes straight into the picture (gs_samples.c) */
     uint64_t scissor;                   /* ... as a scissor */
     uint32_t clock, arenas, fog_sets;

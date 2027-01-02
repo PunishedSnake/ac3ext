@@ -479,6 +479,22 @@ static int palette_blends(int x, int y)
     return m->all;
 }
 
+/* The next few looks, known before the first (gpu.c, draw_records): all of them are
+ * taken with the first, side by side, and moved at once. The puffs are then drawn
+ * from the picture without one another, a difference nobody sees in a shimmer; but
+ * an emulator's graphics card had to hand back 16 pixels for every puff of every
+ * sample, 126 times a picture with two afterburners lit, and be waited for. */
+static struct { int n, at, slot, t; uint32_t source[16]; } s_looks;
+void gsb_looks_ahead(const uint32_t *source, int n)
+{
+    s_looks.n = n; s_looks.at = 0;
+    memcpy(s_looks.source, source, (size_t)n * sizeof *source);
+}
+static void haze_take(int k, int x, int y)
+{
+    s_haze[k].x = (int16_t)x; s_haze[k].y = (int16_t)y; s_haze[k].valid = 1; s_haze_live |= 1u << k; s_haze[k].used = ++s_haze_clock;
+}
+
 static int img_from_target(int t, int sx, int sy, int dx, int dy, int w, int h, int mask_set)
 {
     if (h != 1 || w != 16 || (dx & 15) || dx < IMG_X0 || dx + w > 1024 || dy >= 512 || s_movie) return 0;
@@ -495,10 +511,25 @@ static int img_from_target(int t, int sx, int sy, int dx, int dy, int w, int h, 
      * the flame's white in blocks far below it. */
     const int old = haze_slot_of(dx, dy);
     if (old >= 0) { s_haze[old].valid = 0; s_haze_live &= ~(1u << old); }
-    int k = old == 0 ? 1 : 0;
+    const uint32_t source = (uint32_t)(sx | sy << 16);
+    if (s_looks.at && s_looks.at < s_looks.n && s_looks.t == t && (s_looks.source[s_looks.at] & 0x1FF03FFu) == source) {
+        haze_take(s_looks.slot + s_looks.at++, dx, dy);        /* (taken with the first) */
+        draw_begin();
+        state_forget();
+        return 1;
+    }
+    int k = old == 0 ? 1 : 0, looks = 1;
     for (int i = 0; i < HAZE_SLOTS; i++)
         if (i != old && (!s_haze[i].valid || (s_haze[k].valid && s_haze[i].used < s_haze[k].used))) k = i;
-    s_haze[k].x = (int16_t)dx; s_haze[k].y = (int16_t)dy; s_haze[k].valid = 1; s_haze_live |= 1u << k; s_haze[k].used = ++s_haze_clock;
+    if (!s_looks.at && s_looks.n > 1 && (s_looks.source[0] & 0x1FF03FFu) == source) {
+        static int next;
+        while (looks < s_looks.n && target_holding((int)(s_looks.source[looks] & 1023), (int)(s_looks.source[looks] >> 16 & 511), w, h) == t) ++looks;
+        if (next + looks > HAZE_SLOTS) next = 0;
+        k = next; next += looks;
+        for (int i = k; i < k + looks; ++i) { s_haze[i].valid = 0; s_haze_live &= ~(1u << i); }
+        s_looks.n = looks; s_looks.at = 1; s_looks.slot = k; s_looks.t = t;
+    } else s_looks.n = 0;
+    haze_take(k, dx, dy);
     const int slot = HAZE_SLOT0 + k;
     const HiresTarget *a = &s_hr[t];
     const int px = (slot & 15) * 16, py = slot >> 4;
@@ -511,13 +542,12 @@ static int img_from_target(int t, int sx, int sy, int dx, int dy, int w, int h, 
      * otherwise (00h / 80h, black not transparent); FBA sets it. */
     const int c = !world_kept();                            /* (in a world with samples: each one's own picture, context 1: world_screen) */
     if (!c) world_screen();
-    const int u0 = sxp(sx - a->x), v0 = syp(sy - a->y), u1 = sxp(sx + w - a->x), v1 = syp(sy + h - a->y);
     ad(GS_REG_TEXFLUSH, 0);
     ad(GS_REG_TEXA, GS_SET_TEXA(0x00, 0, 0x80));
     ad(GS_REG_FRAME_1 + c, GS_SET_FRAME(STAGE_BLK / 32, STAGE_W / 64, GS_PSM_16, 0));
     ad(GS_REG_ZBUF_1 + c, GS_SET_ZBUF(400, 2, 1));         /* (never written) */
     if (c) ad(GS_REG_XYOFFSET_2, GS_SET_XYOFFSET(0, 0));
-    ad(GS_REG_SCISSOR_1 + c, GS_SET_SCISSOR(0, 15, 0, 0));
+    ad(GS_REG_SCISSOR_1 + c, GS_SET_SCISSOR(0, 16 * looks - 1, 0, 0));
     ad(GS_REG_TEST_1 + c, GS_SET_TEST(0, 0, 0, 0, 0, 0, 1, 1));
     ad(GS_REG_FBA_1 + c, mask_set ? 1 : 0);
     ad(GS_REG_PABE, 0);
@@ -527,29 +557,32 @@ static int img_from_target(int t, int sx, int sy, int dx, int dy, int w, int h, 
         ad(GS_REG_CLAMP_2, GS_SET_CLAMP(0, 0, 0, 0, 0, 0));
     }
     ad(GS_REG_TEX1_1 + c, GS_SET_TEX1(0, 0, 0, 0, 0, 0, 0));
-    if (c) {
-        ad(GS_REG_PRIM, GS_SET_PRIM(6, 0, 1, 0, 0, 0, 1, 1, 0));  /* sprite, textured (UV), no blending */
-        ad(GS_REG_UV, GS_SET_UV(u0 << 4, v0 << 4));
-        ad(GS_REG_XYZ2, GS_SET_XYZ(0, 0, 0));
-        ad(GS_REG_UV, GS_SET_UV(u1 << 4, v1 << 4));
-        ad(GS_REG_XYZ2, GS_SET_XYZ(16 << 4, 1 << 4, 0));
-    } else {                                                /* (each sample shows the line with its own row: world_screen) */
-        const float tex = 1 / 1024.0f, in = 1 / 8.0f;       /* (a little way into the texel) */
-        ad(GS_REG_PRIM, GS_SET_PRIM(6, 0, 1, 0, 0, 0, 0, 0, 0));
-        ad(GS_REG_RGBAQ, GS_SET_RGBAQ(0x80, 0x80, 0x80, 0x80, fbits(1.0f)));
-        ad(GS_REG_ST, GS_SET_ST(fbits((u0 + in) * tex), fbits((v0 + in - SCREEN_ROW) * tex)));
-        ad(GS_REG_XYZ2, GS_SET_XYZ(0, 0, 0));
-        ad(GS_REG_ST, GS_SET_ST(fbits((u1 + in) * tex), fbits((v0 + in + SCREEN_ROW) * tex)));
-        ad(GS_REG_XYZ2, GS_SET_XYZ(16 << 4, 2 * SCREEN_ROW << 4, 0));
+    ad(GS_REG_PRIM, GS_SET_PRIM(6, 0, 1, 0, 0, 0, c, c, 0));      /* sprite, textured (UV or ST), no blending */
+    if (!c) ad(GS_REG_RGBAQ, GS_SET_RGBAQ(0x80, 0x80, 0x80, 0x80, fbits(1.0f)));
+    for (int i = 0; i < looks; ++i) {
+        if (i) { sx = (int)(s_looks.source[i] & 1023); sy = (int)(s_looks.source[i] >> 16 & 511); }
+        const int u0 = sxp(sx - a->x), v0 = syp(sy - a->y), u1 = sxp(sx + w - a->x), v1 = syp(sy + h - a->y), at = 16 * i;
+        if (c) {
+            ad(GS_REG_UV, GS_SET_UV(u0 << 4, v0 << 4));
+            ad(GS_REG_XYZ2, GS_SET_XYZ(at << 4, 0, 0));
+            ad(GS_REG_UV, GS_SET_UV(u1 << 4, v1 << 4));
+            ad(GS_REG_XYZ2, GS_SET_XYZ((at + 16) << 4, 1 << 4, 0));
+        } else {                                            /* (each sample shows the line with its own row: world_screen) */
+            const float tex = 1 / 1024.0f, in = 1 / 8.0f;   /* (a little way into the texel) */
+            ad(GS_REG_ST, GS_SET_ST(fbits((u0 + in) * tex), fbits((v0 + in - SCREEN_ROW) * tex)));
+            ad(GS_REG_XYZ2, GS_SET_XYZ(at << 4, 0, 0));
+            ad(GS_REG_ST, GS_SET_ST(fbits((u1 + in) * tex), fbits((v0 + in + SCREEN_ROW) * tex)));
+            ad(GS_REG_XYZ2, GS_SET_XYZ((at + 16) << 4, 2 * SCREEN_ROW << 4, 0));
+        }
     }
     ad(GS_REG_BITBLTBUF, GS_SET_BITBLTBUF(STAGE_BLK, STAGE_W / 64, GS_PSM_16, CLUT_BLK, 256 / 64, GS_PSM_16));
     ad(GS_REG_TRXPOS, GS_SET_TRXPOS(0, 0, px, py, 0));
-    ad(GS_REG_TRXREG, GS_SET_TRXREG(16, 1));
+    ad(GS_REG_TRXREG, GS_SET_TRXREG(16 * looks, 1));
     ad(GS_REG_TRXDIR, 2);
     ad(GS_REG_TEXFLUSH, 0);
     if (s_texa != ~0ull) ad(GS_REG_TEXA, s_texa);              /* (the fade's TEXA back) */
     state_forget();                                          /* (TEX0 written again: the palette reloaded) */
-    s_img_from_target++;
+    s_img_from_target += (uint32_t)looks;
     return 1;
 }
 

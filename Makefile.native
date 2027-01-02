@@ -82,6 +82,10 @@ endif
 # SCRIPTED=1: the scripted input and the dumps alone, without a test build's
 # checks: for timing.
 SCRIPTED ?= 0
+# TURNS=1 / TURNS=0: smoothing as in an emulator, or as on a PS2, whatever it runs on (gs_display.c, gs_emulated).
+ifdef TURNS
+EE_CFLAGS += -DAC3_GS_TURNS=$(TURNS)
+endif
 ifeq ($(SCRIPTED),1)
 EE_CFLAGS += -DAC3_SCRIPTED
 endif

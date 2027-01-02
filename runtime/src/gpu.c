@@ -492,7 +492,24 @@ static void draw_record(const GsRec *r)
 }
 static void draw_records(uint32_t start, uint32_t count)
 {
-    for (const GsRec *r = &s_gr[start], *end = r + count; r < end; ++r) draw_record(r);
+    extern int g_gs_turns;
+    const GsRec *ahead = NULL;
+    for (const GsRec *r = &s_gr[start], *end = r + count; r < end; ++r) {
+        /* (an exhaust's puffs: a copy of 16 pixels and a rectangle, and again. In an
+         * emulator each copy costs a wait for the graphics card: gsb_looks_ahead) */
+        if (r->kind == GR_COPY && g_gs_turns && r >= ahead && r->transfer.size == 0x00010010u) {
+            void gsb_looks_ahead(const uint32_t *source, int n);
+            uint32_t source[16];
+            int n = 0;
+            for (ahead = r; ahead < end && n < 16; ++ahead) {
+                if (ahead->kind == GR_RECT) continue;
+                if (ahead->kind != GR_COPY || ahead->transfer.size != r->transfer.size || ahead->transfer.dest != r->transfer.dest) break;
+                source[n++] = ahead->transfer.source;
+            }
+            gsb_looks_ahead(source, n);
+        }
+        draw_record(r);
+    }
 }
 
 void gpu_vblank(void)

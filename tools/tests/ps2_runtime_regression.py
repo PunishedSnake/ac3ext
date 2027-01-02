@@ -300,7 +300,7 @@ def main():
     bands = ("#include <math.h>\n#include \"" + (ROOT / "game/include/ac3/far_vu.h").as_posix() + "\"\n"
              + region(source("runtime/src/gs/gs_vu1.c"), "#define VU_PLACES", "\n") + "\n"
              + "static int s_kept, s_sfy = 65536;\nstatic inline int world_kept(void) { return s_kept; }\n"
-             + "static struct { int t, bands, rows, y0; } s_world;\nstatic struct { int y; } s_hr[2];\n"
+             + "static struct { int t, bands, rows, y0, turns; } s_world;\nstatic struct { int y; } s_hr[2];\n"
              + source("runtime/src/gs/gs_bands.h"))
     with tempfile.TemporaryDirectory() as tmp:
         check_heartbeat(cc, tmp)
@@ -846,7 +846,7 @@ enum { R_OTHER, R_FRAME, R_OFFSET, R_SCISSOR, R_TEX0, R_ALPHA, R_PRIM };
 #define GS_REG_ALPHA_2 R_ALPHA
 #define GS_REG_PRIM R_PRIM
 enum { GS_REG_TEXFLUSH, GS_REG_DTHE = 0, GS_REG_TEXA = 0, GS_REG_ZBUF_2 = 0, GS_REG_TEST_2 = 0, GS_REG_FBA_2 = 0, GS_REG_TEX1_2 = 0, GS_REG_CLAMP_2 = 0,
-       GS_REG_PABE = 0, GS_REG_DIMX = 0, GS_REG_RGBAQ = 0, GS_REG_UV = 0, GS_REG_XYZ2 = 0, GIF_AD = 14, K_DIMX = 0 };
+       GS_REG_PABE = 0, GS_REG_DIMX = 0, GS_REG_RGBAQ = 0, GS_REG_UV = 0, GS_REG_XYZ2 = 0, GS_REG_COLCLAMP = 0, GIF_AD = 14, K_DIMX = 0 };
 #define GS_SET_FRAME(page,w,psm,mask) ((uint64_t)(page))
 #define GS_SET_XYOFFSET(x,y) ((uint64_t)(x) | (uint64_t)(y) << 32)
 #define GS_SET_SCISSOR(x0,x1,y0,y1) ((uint64_t)(y0) | (uint64_t)(y1) << 32)
@@ -866,7 +866,7 @@ enum { GS_REG_TEXFLUSH, GS_REG_DTHE = 0, GS_REG_TEXA = 0, GS_REG_ZBUF_2 = 0, GS_
 #define DMA_TAG(...) 0
 #define VIF_DIRECT(n) (n)
 #define UNCACHED(p) (p)
-static struct { int samples, direct, rows, bands, x0, x1, y0, y1; } s_world;
+static struct { int samples, direct, turns, rows, bands, x0, x1, y0, y1; } s_world;
 static struct { int samples; } s_map = { W };
 static int target_fbw(void) { return 10; }
 """ + region(samples, "enum { COLUMNS_QW", "/* ---- is there time ---- */") + r"""
@@ -881,15 +881,16 @@ static void gs(const volatile qword *q, int n) {
         /* the sprite: texel row 0 at 1024, a row a line. A picture that was drawn
          * is looked at from the page where it begins, not from further down: PCSX2's
          * hardware renderers would show old memory (2 January 2027). */
-        assert(r[R_TEX0] == W * 32);
+        assert(r[R_TEX0] == W * 32 || (s_world.turns && r[R_TEX0] == T * 32));
+        const Row *const from = r[R_TEX0] == W * 32 ? w : t;
         Row *const d = r[R_FRAME] == W ? w : t;
         assert(r[R_FRAME] == W || r[R_FRAME] == T);
         for (int y = (int)(r[R_SCISSOR] & 2047); y <= (int)(r[R_SCISSOR] >> 32); ++y) {
             const int v = y + (int)(r[R_OFFSET] >> 32) / 16 - 1024;
             const double f = r[R_PRIM] ? (double)r[R_ALPHA] / 128 : 1;
-            assert(v >= 0 && v < 512 && (f == 1 || d[y].row == w[v].row));
-            d[y].row = w[v].row;
-            for (int s = 0; s < 4; ++s) d[y].of[s] = w[v].of[s] * f + d[y].of[s] * (1 - f);
+            assert(v >= 0 && v < 512 && (f == 1 || d[y].row == from[v].row));
+            d[y].row = from[v].row;
+            for (int s = 0; s < 4; ++s) d[y].of[s] = from[v].of[s] * f + d[y].of[s] * (1 - f);
         }
     }
 }
@@ -920,6 +921,21 @@ int main(void) {
             }
         }
     }
+    /* an emulator's: the whole picture a sample at a time, the last of two straight into it */
+    s_world.turns = s_world.direct = 1;
+    for (int n = 2; n <= 4; n += 2) for (int lower = 0; lower < 2; ++lower) {
+        const int y0 = lower ? 240 : 0, y1 = 479;
+        s_world.samples = s_world.bands = n; s_world.rows = 512; s_world.y0 = y0; s_world.y1 = y1;
+        for (int y = 0; y < 512; ++y) { t[y] = (Row){ y, {0, 0, 0, 9} }; w[y].row = -1; }
+        for (int b = 0; b < n; ++b) {
+            for (int y = y0; y <= y1; ++y) { Row r = { y, {0} }; r.of[b] = 1; (n == 2 && b ? t : w)[y] = r; }
+            const int k = average_make(q, b, T);
+            assert(k <= AVERAGE_QW);
+            gs(q, k);
+        }
+        for (int y = 0; y < 480; ++y) for (int s = 0; s < 4; ++s)
+            assert(t[y].row == y && (y < y0 ? t[y].of[s] == (s == 3 ? 9 : 0) : s < n ? t[y].of[s] > .7 / n && t[y].of[s] < 1.3 / n : t[y].of[s] == 0));
+    }
 }
 """)
         run(cc, tmp, "palette_blends", include + r"""
@@ -945,6 +961,30 @@ int main(void) {
     s_fr_any = 1; assert(!palette_blends(320, 260) && palette_blends(320, 330) && !palette_blends(1016, 0));
 }
 """)
+        land = source("game/logic/ports/exe_a/far_mesh.c")
+        line = lambda text: next(l for l in land.splitlines() if l.strip().startswith(text)) + "\n"
+        run(cc, tmp, "ring_rows", include + r"""
+#include <math.h>
+/* Each ring of the far land looks at so many rows about the camera. All it has
+ * to draw has to be in them, in the picture's corners too and whichever way one
+ * looks. They used to end short of it, and a tile or two of sky stood there. */
+typedef int32_t s32;
+enum { FM_TILE = 2048 };
+int main(void) {
+    for (int k = 0; k < 4000; ++k) {
+        const float tan_x = 0.5f + 0.1f * (float)(k % 6), tan_y = 0.3f + 0.1f * (float)(k % 5), yaw = (float)k * 0.01f, pitch = (float)(k % 90) * 0.0174f;
+        const s32 step = 1 << k % 4;
+        const float hi_d = 20000.0f + 977.0f * (float)(k % 97);
+""" + line("const float corner_far") + line("const s32 reach") + line("const s32 n = reach") + r"""
+        for (int c = 0; c < 4; ++c) {
+            const float x = c & 1 ? tan_x : -tan_x, y = c & 2 ? tan_y : -tan_y;
+            const float ahead = hi_d * (cosf(pitch) - y * sinf(pitch)), side = hi_d * x;
+            const float wx = ahead * sinf(yaw) + side * cosf(yaw), wz = ahead * cosf(yaw) - side * sinf(yaw), cells = (float)(n * step * FM_TILE);
+            assert(fabsf(wx) < cells && fabsf(wz) < cells);
+        }
+    }
+}
+""", ("-lm",))
         run(cc, tmp, "screen_bands", include + bands + r"""
 #include <stdio.h>
 /* Whatever a box holds, the word for VU1 names the band it is seen in: else it

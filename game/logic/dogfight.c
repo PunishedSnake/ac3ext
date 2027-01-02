@@ -108,6 +108,7 @@ static u32 level(void)
     default: return mem_r32(mem_r32(G_SCENE) + 916) & 3u;
     }
 }
+bool enemies_fight(void) { return level() > EASY; }
 /* 0 to 5: the mission's record of the pilot and the level; a wingman's: 2 to 5 */
 static u32 skill(u32 i)
 {

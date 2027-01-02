@@ -41,6 +41,7 @@ static void hires_bind(int t, int cx0, int cy0, int cx1, int cy1)
     const uint64_t sc = hires_scissor(t, cx0, cy0, cx1, cy1);
     if (world_kept()) {                         /* (its offset and scissor are its samples': gs_samples.c) */
         if (t == s_world.t && sc == s_world.scissor) {
+            s_world.drawn = 1;
             if (s_hr_cur != t) world_frame(0, 0);
             s_hr_cur = t; s_scissor2 = sc;
             return;

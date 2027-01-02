@@ -212,6 +212,7 @@ u32 draw_central_annular_glow(u32 context);
 u32 draw_cloud_layers(void);
 void clouds_draw(void);                       /* clouds.c */
 bool clouds_hide_sun(void);
+float clouds_about(u32 pos);                  /* how much cloud there is about a place */
 u32 draw_effect_segment(u32 context, u32 work, u32 record);
 u32 draw_effect_segments_0(u32 orderTable, u32 packets);
 void draw_effect_segments_1(u32 records);

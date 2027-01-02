@@ -1369,6 +1369,8 @@ static inline int fl_seen(const FlSides *s, const FmModel *m, float ox, float ry
     return !fl_outside(s, m, ox, ry, oz);
 }
 u32 g_land_nodata;    /* (cumulative: cells whose faces could not be baked) */
+u32 g_land_seams;     /* (cumulative: triangles between patched cells and coarse ones) */
+#define FL_SEAM 2.0f   /* (no wider, and it may stay open) */
 u32 g_land_outside;   /* (cumulative: tiles of patched cells left out so) */
 #define FL_PATCH_STRIPS (FL_MAX_STRIPS / 2)
 #define FL_PATCH_VERTS (FM_MAX_VERTS / 2)
@@ -1390,6 +1392,75 @@ static inline int fl_over(u32 li, u32 pending)
     return s_fl_ns + pending + 3 > strips || s_patch_used + 6 > FL_BANK_VERTS;
 }
 
+/* Where a cell drawn from its tiles borders on a coarse one. The coarse cell
+ * has a straight edge from corner to corner, the tiles have a corner of their
+ * own in its middle: what is between the two was open, and the sky showed
+ * through it as small bright strips all over a far city. A triangle upright
+ * on the edge closes it. To be drawn before the cell's tiles: what of it
+ * stands in front of them they paint over, and the cells nearer in the rest.
+ * How many were written, from *made on, each a run of its own. */
+typedef struct { float y; s16 x, z; u32 rgb; } FlSeamPoint;
+static void fl_seam(FlArena *to, u32 *made, u32 *runs, const FlSeamPoint p[4], const s32 at[3])
+{
+    FlQuad *const q = &to->quad[*made];
+    FlQuadRgb *const c = &to->rgb[*made];
+    float top = 0, foot = 0;
+    for (u32 k = 0; k < 4; ++k) {
+        top = AC3_MIN(top, p[k].y); foot = AC3_MAX(foot, p[k].y);
+        q->v[k][0] = p[k].x; q->v[k][1] = (s16)p[k].y; q->v[k][2] = p[k].z; q->v[k][3] = k < 2 ? 2048 : 0;
+        c->c[k] = p[k].rgb;
+    }
+    FarPatchRun *const r = &to->run[(*runs)++];
+    *r = (FarPatchRun){ .corners = q->v[0], .rgb = c->c, .n = 4, .at = { at[0], at[1], at[2] } };
+    far_vu_heights(1.5f * FM_TILE, top, foot, &r->top, &r->foot);
+    ++*made; ++g_land_seams;
+}
+static const s8 k_side[4][6] = { { 0, 0, 2, 0, 0, -2 }, { 0, 2, 2, 2, 0, 2 }, { 0, 0, 0, 2, -2, 0 }, { 2, 0, 2, 2, 2, 0 } };   /* of a cell of two tiles: from, to, what lies beyond */
+/* an edge's two ends and its middle as the grid has them; 0: not land all along, -1: not known yet */
+static int fl_edge(s32 gx, s32 gz, const s8 *e, FlSeamPoint p[4])
+{
+    for (u32 k = 0; k < 3; ++k) {
+        const s32 x = k < 2 ? e[2 * k] : (e[0] + e[2]) / 2, z = k < 2 ? e[2 * k + 1] : (e[1] + e[3]) / 2;
+        const FmCorner c = corner(gx + x, gz + z);
+        if (c.state != 1) return c.state ? 0 : -1;
+        p[k] = (FlSeamPoint){ (float)c.y, (s16)((x - 1) * FM_TILE), (s16)((z - 1) * FM_TILE), c.rgb };
+    }
+    p[3] = p[2];
+    return 1;
+}
+/* A cell's open edges, a bit each, found once (bit 7: they have been) */
+static u8 s_seam[FM_CG / 2][FM_CG / 2];
+static u32 fl_open_edges(s32 gx, s32 gz)
+{
+    u8 *const kept = (u32)gx < FM_CG && (u32)gz < FM_CG ? &s_seam[gz / 2][gx / 2] : NULL;
+    if (kept && *kept) return *kept & 15u;
+    u32 open = 0;
+    int known = 1;
+    for (u32 i = 0; i < 4; ++i) {
+        FlSeamPoint p[4];
+        const int land = fl_edge(gx, gz, k_side[i], p);
+        if (land < 0) known = 0;
+        if (land > 0 && fabsf(2.0f * p[2].y - p[0].y - p[1].y) >= 2 * FL_SEAM &&
+            !fl_mixed(gx + k_side[i][4], gz + k_side[i][5], 2)) open |= 1u << i;      /* (mixed: from its tiles too, with the same corner) */
+    }
+    if (kept && known) *kept = (u8)(open | 128u);
+    return open;
+}
+static u32 fl_seams(const FlRows *w, s32 b, FlArena *to, u32 *made, u32 *runs, u32 room)
+{
+    if (w->step != 2) return 0;
+    const s32 gx = 2 * (w->along_z ? b : w->rA), gz = 2 * (w->along_z ? w->rA : b);
+    const s32 at[3] = { (gx + 1 - 128) * FM_TILE - w->cam_x, (s32)w->ry, (gz + 1 - 128) * FM_TILE - w->cam_z };
+    u32 n = 0;
+    for (u32 open = fl_open_edges(gx, gz), i = 0; open && n < room; open >>= 1, ++i) {
+        FlSeamPoint p[4];
+        if (!(open & 1) || fl_edge(gx, gz, k_side[i], p) <= 0) continue;
+        fl_seam(to, made, runs, p, at);
+        ++n;
+    }
+    return n;
+}
+
 /* A cell's tiles as runs of faces, each tile where the ring
  * and the view want it. 1: drawn; 2: every tile looked at, nothing of it
  * shows; 0: no room or no data, the cell stays coarse and nothing is kept. */
@@ -1402,7 +1473,9 @@ static int fl_tiles(const FlRows *w, s32 b, int dir)
     if (fl_over(w->li, 0)) { ++g_land_budget; return 0; }
     FlArena *const to = fl_arena(w->buf);
     const u32 room = (FL_BANK_VERTS - s_patch_used) / 4;
-    u32 quads = 0, runs = s_fl_runs, made = s_fl_made;
+    u32 runs = s_fl_runs, made = s_fl_made;
+    const u32 seams = fl_seams(w, b, to, &made, &runs, room);
+    u32 quads = seams;
     for (s32 row = 0; row < step; ++row) for (s32 col = 0; col < step; ++col) {
         const s32 i = a + (dir < 0 ? step - 1 - row : row), j = b * step + col;
         const s32 x = w->along_z ? j : i, z = w->along_z ? i : j;
@@ -1453,7 +1526,7 @@ static int fl_tiles(const FlRows *w, s32 b, int dir)
             open = r;
         }
     }
-    if (!quads) { ++g_land_hidden; return 2; }
+    if (quads == seams) { ++g_land_hidden; return 2; }
     if (merge) { last->skip += (u16)(4 * quads); last->nruns += runs - s_fl_runs; }
     else {
         FarLandStrip *s = &s_fl_strip[w->buf][s_fl_ns++];
@@ -1698,6 +1771,7 @@ static void fl_repair(void)
         box[k].x0 = AC3_MIN(box[k].x0, x); box[k].x1 = AC3_MAX(box[k].x1, x);
         box[k].z0 = AC3_MIN(box[k].z0, z); box[k].z1 = AC3_MAX(box[k].z1, z);
     }
+    if (count) memset(s_seam, 0, sizeof s_seam);
     class_models();
     for (u32 i = 0; i < boxes; ++i)
         for (u32 li = 0; li < 4; ++li) {
@@ -1792,6 +1866,7 @@ static int fm_sync(void)
         s_warm = 0;
         memset(s_fl_h, 0, FM_CG * FM_CG * 4); memset(s_fl_c, 0, FM_CG * FM_CG * 4);   /* (level 1: the corners) */
         fl_reset();
+        memset(s_seam, 0, sizeof s_seam);
         memset(s_map_used, 0, sizeof s_map_used);
         for (u32 tz = 0; tz < 256; ++tz) {
             for (u32 tx = 0; tx < 256; tx += 2) {
@@ -2049,6 +2124,7 @@ restart_land:
     /* rings, farthest first: (inner edge, step in tiles) */
     const float ring_in[4] = { inner, (float)FM_CUT * 2.0f, (float)FM_CUT * 6.0f, (float)FM_CUT * 12.0f };
     const s32 ring_step[4] = { 1, 2, 4, 8 };
+    const float corner_far = sqrtf(1.0f + tan_x * tan_x + tan_y * tan_y);
     for (s32 ring = 3; ring >= 0; --ring) {
         const s32 step = ring_step[ring];
         /* each ring starts a cell and a half under the next one in (cells
@@ -2077,7 +2153,11 @@ restart_land:
             pad[j] = land ? fm_pad(eye.side[j], cell, s_height_bound) : cell * 1.5f;
             if (two) pad2[j] = fm_pad(second.side[j], cell, s_height_bound);
         }
-        const s32 reach = (s32)(hi_d / FM_TILE) + 2 * step;
+        /* (hi_d is a depth: the picture's corners lie that much farther off
+         * than its middle. Rows counted by the depth alone ended short of
+         * them whenever the view ran along a diagonal of the grid: a tile or
+         * two of sky at the picture's edges where each ring stops.) */
+        const s32 reach = (s32)(hi_d * corner_far / FM_TILE) + 2 * step;
         /* cells in units of step tiles, on a grid aligned to step */
         const s32 ca = (along_z ? cgz : cgx) / step, cb = (along_z ? cgx : cgz) / step;
         const s32 n = reach / step + 1;

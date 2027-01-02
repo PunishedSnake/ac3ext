@@ -711,6 +711,36 @@ static void crt_mode(int interlace, int mode, int ffmd)
 /* Another picture on the cable. All that was given to the GS is drawn before, for
  * it goes by registers that may be gone afterwards (crt_mode): with PRMODECONT at 0
  * nothing was ever drawn again, and the screen kept the strip it had, or none. */
+/* Is this an emulator? On a PS2 what the EE writes stays in its data cache until
+ * somebody sends it on, and memory read past the cache still has what was there
+ * before. No emulator takes the trouble to keep the two apart. Interrupts are off,
+ * or the line might be needed for something else meanwhile. */
+static int gs_emulated(void)
+{
+#ifdef AC3_GS_TURNS
+    return AC3_GS_TURNS;                        /* (test builds: either way, wherever they run) */
+#elif defined(HOST_GS) || defined(AC3_SCRIPTED)
+    return 0;                                   /* (the pictures they are compared with were made in bands) */
+#else
+    static volatile uint32_t line[16] __attribute__((aligned(64)));
+    volatile uint32_t *const past = UNCACHED(&line[0]);
+    int seen = 0;
+    for (uint32_t i = 1; i <= 8; ++i) {
+        DI();
+        SyncDCache((void *)line, (void *)(line + 16));
+        *past = 0;
+        __asm__ volatile("sync.l");
+        (void)line[1];                          /* (the line into the cache) */
+        line[0] = 0x5A5A0000u | i;
+        __asm__ volatile("sync.l");
+        seen += *past == (0x5A5A0000u | i);
+        EI();
+    }
+    SyncDCache((void *)line, (void *)(line + 16));
+    return seen == 8;
+#endif
+}
+
 static void gs_set_crt(int interlace, int mode, int ffmd)
 {
 #ifdef AC3_NATIVE_PS2
@@ -1107,6 +1137,8 @@ int gsb_init(void)
     gs_fixed_state();
     vram_store_init();                                           /* the PS1 VRAM image (gs_vram.c) */
     gsb_drain();
+    g_gs_turns = gs_emulated();
+    if (g_gs_turns) rt_log("gs: an emulator: smoothing takes the picture a sample at a time, not a band\n");
     rt_log("gs: native backend: targets CT16 @pages %d/%d, Z @%d, %d texture slots, %d palette rows, "
            "PS1 VRAM texture area CT16 @%d, movie frames CT24 @%d/%d\n",
            TARGET_FBP0, TARGET_FBP1, ZBUF_FBP, TEXC_SLOTS, CLUT_ROWS, IMG_PAGE, MOV_PAGE(0), MOV_PAGE(256));

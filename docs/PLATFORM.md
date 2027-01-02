@@ -557,6 +557,8 @@ sees), and every puff after the first was drawn with the first one's
 colours, so blocks of the flame's white trailed below the engines and over
 the aircraft (it looked see-through). With a slot per puff the result
 matches the PS1 frame for frame.
+In an emulator all of an exhaust's are taken with the first (`gsb_looks_ahead`): each was a
+wait for the graphics card. The puffs then do not show one another, which nobody sees.
 
 ### Mirrored textures at 2x
 
@@ -870,6 +872,12 @@ held by the script is none of these (`keen`), the goals, counts and flags the sc
 for are not written, an aircraft goes no further than 1.25 to 2.2 times the room its
 mission gives it, and evasion, the ground and the area's edge still come first. In a test
 the missions' clocks and events ran as before; how long a fight takes is another matter.
+Clouds are cover, as in Ace Combat 7: an aircraft that has been in one for a third of a
+second (ten ticks) is lost to every missile that is after it, for good, and the warning
+ends with that. It goes for both sides, so the player's missiles lose an enemy in a cloud too;
+a homing laser does not. Where it is white around the aircraft is where it counts
+(`clouds_about`). It needs CLOUDS with a volume and ENEMIES: AGGRESSIVE, from NORMAL on.
+
 Geofront, space, the net and Bug Hunt are the original's, and so is EASY. With ENEMIES:
 ORIGINAL the flight is the same to the bit (`flight_compare.py`: 5,400 pictures of three missions, the simulated memory included).
 

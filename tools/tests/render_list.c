@@ -17,6 +17,8 @@ u8 *g_mem_ram = g_ram, *g_mem_scratch;
 u32 mem_slow_read(u32 a, u32 n) { (void)a; (void)n; abort(); }
 void mem_slow_write(u32 a, u32 v, u32 n) { (void)a; (void)v; (void)n; abort(); }
 int g_gs_dropped;
+int g_gs_turns;
+void gsb_looks_ahead(const uint32_t *source, int n) { (void)source; (void)n; }
 static int s_drop;                      /* everything to the software rasteriser */
 static int s_logs;
 void rt_log(const char *fmt, ...) { s_logs += !strncmp(fmt, "draw ", 5); }

@@ -46,6 +46,26 @@ With SCREEN 16:9 the black beside a 4:3 picture is in the picture here too: menu
 (`boxed_snapshot`, on the PS2 too), films are 360 of 480. Left: PCSX2's hardware renderers keep old pixels beside a film if the output
 changes during that film, which no menu allows. A test's TESTPAD.TXT can change an option: `=1500 video_output=2`.
 
+**PCSX2's hardware renderers were slower than its software one** (owner's log and dumps, 2 January). To a GS another FRAME is a
+register, to PCSX2 another render pass, and the smoothing in bands changes it with every packet VU1 sends: 1,232 and 2,548 passes a picture in his
+two dumps, and 16 and 126 waits for the card (a palette drawn by it, for every puff of an exhaust in every sample and band). In an emulator
+the world is now drawn whole, a sample at a time (`s_world.turns`, gs_samples.c), and an exhaust's palettes are taken together
+(`gsb_looks_ahead`). Measured with one scene and both ways, OpenGL: 5,157 passes, 8,930 draws and 13 waits became 15, 6,391 and 4; the time for
+a picture on this machine's software OpenGL from 371 to 110 ms (the ratio is what counts, not the figure). The pictures are the same but for some 100 to 400
+pixels at the exhausts, and the averages come out nearer to the software renderer's than before (COLCLAMP off while they are made: then PCSX2
+adds the 3 itself). `gs_emulated` decides by the data cache, which no emulator keeps apart from memory, so ISO and ELF both
+have it. On a PS2 nothing changes. Builds: `TURNS=1` / `TURNS=0`; scripted ones are as on a PS2. **Every change of the smoothing has to be looked at in both ways.**
+
+**Bright strips in the far land** were two holes, both old. Each ring looked at too few rows for the picture's corners when one flew along a
+diagonal of the grid (test `ring_rows`): a tile or two of sky at the edges, where a ring ends. And a cell drawn from its tiles has a corner in the middle of each
+edge, its coarse neighbour has not: a triangle closes the gap now (`fl_seams`, 126 a picture over the city of mission 1, 0.19 ms). Open pixels in the owner's scene: 232, now about 25, single ones.
+
+**A flight that is left went dark every other field**: the last picture is copied to the other buffer and both are darkened by turns. The
+smoothing began a world for it, nobody drew one, and what W still held was averaged over one of the two (`s_world.drawn`).
+
+**Clouds break a missile's lock** (`flares_decoy`, docs/PLATFORM.md, Enemies): where the enemy's pilots are aggressive, ten ticks in a cloud and every missile
+after that aircraft has lost it. Tests: `cloud_lock`; where the clouds are agrees with what whitens the picture (log line `clouds:`). Nobody has flown a fight with it yet.
+
 **EDGE SMOOTHING is now the most a picture may have** (`gs_quality.h`): the Emotion Clock knows how long each picture's chain
 had work and takes one step off when that was why a picture came late. If the EE was late it leaves the samples alone.
 

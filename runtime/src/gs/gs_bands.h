@@ -30,7 +30,7 @@ typedef struct {
 /* middle: the row of what is straight ahead; y0, y1: the first and the last that is drawn */
 static void band_view(BandLines *b, const float r[3][3], float h, float middle, int y0, int y1)
 {
-    b->lines = world_kept() ? s_world.bands - 1 : 0;
+    b->lines = world_kept() && !s_world.turns ? s_world.bands - 1 : 0;
     const float scale = 1.0f / h;
     b->near_by = 2.0f * scale;
     float rows[5];
