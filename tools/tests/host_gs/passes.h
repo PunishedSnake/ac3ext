@@ -81,7 +81,8 @@ static uint64_t registers(int ctx, int textured, int blended)
     static const uint8_t k_always[] = { 0x18, 0x40, 0x47, 0x4C, 0x4E }, k_texture[] = { 0x06, 0x08, 0x14 };
     uint64_t h = 1;
     MIX(h, s_gs[0x00]);
-    if (~s_gs[0x4C + ctx] >> 32) { MIX(h, s_gs[0x45]); MIX(h, s_gs[0x4A + ctx]); }      /* (dithering, the mask bit: not where the colour is masked off, as the depths' clear) */
+    const int depth_alone = !(~s_gs[0x4C + ctx] >> 32) || (s_gs[0x47 + ctx] & 0x300F) == 0x2001;      /* (or nothing passes the alpha test, and what fails writes depth) */
+    if (!depth_alone) { MIX(h, s_gs[0x45]); MIX(h, s_gs[0x4A + ctx]); }      /* (dithering, the mask bit: not where the colour is masked off, as the depths' clear) */
     for (unsigned i = 0; i < sizeof k_always; ++i) MIX(h, s_gs[k_always[i] + ctx]);
     if (blended) { MIX(h, s_gs[0x42 + ctx]); MIX(h, s_gs[0x46]); MIX(h, s_gs[0x49]); }
     if (textured) {
@@ -211,7 +212,7 @@ static void piece(const void *at, uint32_t qwc)
     if (s == 8) return;
     if (s == 0) { s_piece_from = s_evs; s_piece = 0; }
     else if (s > 0) { s_piece = s; if (s == 1) s_piece_things = s_evs - s_piece_from; }
-    if (s >= 0) s_piece_nowhere = s > 0 && qwc == 5 && !((const uint64_t *)at)[2];
+    if (s >= 0) s_piece_nowhere = s > 0 && qwc < 8 && !((const uint64_t *)at)[2];
 }
 static void piece_read(void)
 {

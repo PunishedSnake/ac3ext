@@ -288,6 +288,9 @@ static void on_field(void)
                   if (g_load_pictures) rt_log("emotion clock: the chain at work us a picture mean %u peak %u (%u pictures)\n",
                                               (unsigned)(g_load_sum / g_load_pictures * 64u / 295u), (unsigned)(g_load_peak / 295u), (unsigned)g_load_pictures);
                   g_load_sum = g_load_peak = g_load_pictures = 0; }
+#ifdef AC3_TEST_SCRIPT
+                { extern uint32_t g_band_tests, g_band_wrong; rt_log("bands on VU0: tiles asked %u, not as the FPU has it %u\n", (unsigned)g_band_tests, (unsigned)g_band_wrong); }
+#endif
                 rt_log("near objects cut up cumulative polygons %u\n", g_patch_polys);
                 extern u32 g_land_bake_full, g_land_faces_baked;
                 rt_log("land cliff faces baked %u of 4096, bake full or no memory %u\n", g_land_faces_baked, g_land_bake_full);

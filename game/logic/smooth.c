@@ -299,19 +299,28 @@ static bool heap_known(void)
     s_cursor = (weapons + WEAPON_CURSOR) & ~63u;
     return true;
 }
+/* (on the console by DMA, past the cache: platform/ps2/block_copy.c. All blocks are of 64 bytes and lie so.) */
+#if defined(_EE)
+void blocks_begin(void), block_copy(void *to, const void *from, u32 size);
+#else
+#define blocks_begin() ((void)0)
+#define block_copy memcpy
+#endif
 static u8 *keep_one(u8 *at, u32 from, u32 size, int back)
 {
     u8 *ram = g_mem_ram + (from & 0x1FFFFFu);
-    if (back) memcpy(ram, at, size); else memcpy(at, ram, size);
+    if (back) block_copy(ram, at, size); else block_copy(at, ram, size);
     return at + size;
 }
 static void keep(int back)
 {
     u8 *at = s_keep;
+    blocks_begin();
     for (u32 i = 0; i < AC3_COUNT(k_keep); ++i) at = keep_one(at, k_keep[i].at, k_keep[i].size, back);
     at = keep_one(at, s_heap, s_heap_size, back);
     at = keep_one(at, s_cursor, WEAPON_CURSOR_SIZE, back);
-    keep_one(at, mem_r32(K_FX) + FX_FLAGS, 8, back);      /* (what the tick asks of the sky, which takes it back once drawn; how deep the sun lies) */
+    u8 *const flags = g_mem_ram + ((mem_r32(K_FX) + FX_FLAGS) & 0x1FFFFFu);
+    if (back) memcpy(flags, at, 8); else memcpy(at, flags, 8);      /* (what the tick asks of the sky, which takes it back once drawn; how deep the sun lies) */
     if (back) { memcpy(g_mem_scratch, s_keep_scratch, sizeof s_keep_scratch); g_ac3 = s_keep_ac3; geom = s_keep_geom; }
     else { memcpy(s_keep_scratch, g_mem_scratch, sizeof s_keep_scratch); s_keep_ac3 = g_ac3; s_keep_geom = geom; }
 }

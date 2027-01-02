@@ -251,7 +251,8 @@ void gsb_z_frame(void)
         hires_bind(t, r->x, r->y, r->x + r->w - 1, r->y + r->h - 1);
         ad(GS_REG_FRAME_2, GS_SET_FRAME(r->fbp, target_fbw(), T_PSM, 0xFFFFFFFFu));
     }
-    ad(GS_REG_TEST_2, GS_SET_TEST(0, 0, 0, 0, 0, 0, 1, 1));
+    /* (a sample's FRAME may come with its place and have no mask: then an alpha test that nothing passes, and what fails writes depth alone) */
+    ad(GS_REG_TEST_2, world_kept() && s_world.direct ? GS_SET_TEST(1, 0, 0, 2, 0, 0, 1, 1) : GS_SET_TEST(0, 0, 0, 0, 0, 0, 1, 1));
     ad(GS_REG_ZBUF_2, GS_SET_ZBUF(ZBUF_FBP, Z_PSM, 0));
     ad(GS_REG_PRIM, GS_SET_PRIM(6, 0, 0, 0, 0, 0, 1, 1, 0));
     ad(GS_REG_RGBAQ, GS_SET_RGBAQ(0, 0, 0, 0, 0));

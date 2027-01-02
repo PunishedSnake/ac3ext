@@ -27,7 +27,7 @@ int host_side_packet(const void *at) { return (const char *)at >= (const char *)
 int host_place(const void *at)
 {
     for (int k = 0; k < 2; ++k) for (int v = 0; v < VIEWS; ++v) for (int s = 0; s < 4; ++s) {
-        if (at == (const void *)&s_places[k][v][1 + PLACE_QW * s]) return s;
+        if (at == (const void *)&s_places[k][v][1 + s_world.place * s]) return s;
         if (at == (const void *)&s_places[k][v][SCREENS + SCREEN_QW * s]) return 8;
     }
     return -1;

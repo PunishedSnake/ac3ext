@@ -348,7 +348,7 @@ static void pace_field(void)
 uint32_t g_between_late, g_between_paused;      /* (heartbeat) */
 static int samples_now(void);                   /* (gs_samples.c) */
 static int s_samples_heavy;
-static void world_over(void);
+static void world_leave(void);
 static void samples_shown(int behind, int fields);
 int display_room_between(void)
 {
@@ -797,7 +797,7 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
 #ifdef AC3_NATIVE_PS2
     s_idle.last = s_idle.now; s_idle.now = 0;
 #endif
-    world_over();                       /* (one whose HUD never came) */
+    world_leave();                      /* (one whose HUD never came) */
     s_state_epoch++;
     s_clut_frame = s_use_clock;
     s_frame_clock[++s_frame_no & 7] = s_use_clock;

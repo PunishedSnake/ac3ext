@@ -215,6 +215,8 @@ static void far_patch_runs(const FarMeshFrame *f, const FarLandStrip *s, const B
  * 16-byte boundary at or before the first column (up to three extra
  * vertices, not drawn). */
 #define VUL_COLS 80
+#define VUL_SPLIT 16                    /* columns from which a piece that reaches several bands is halved */
+uint32_t g_land_strips_out;              /* (cumulative: above or below the picture) */
 void gsb_far_land(RasterState *rs, const FarLandStrip *st, uint32_t n, const FarMeshFrame *f)
 {
     if (!n) return;
@@ -223,7 +225,7 @@ void gsb_far_land(RasterState *rs, const FarLandStrip *st, uint32_t n, const Far
     if (!far_mesh_state(rs)) return;
     far_mesh_consts(rs, f);
     BandLines reach;
-    band_view(&reach, f->r, f->h, f->ofy + (float)rs->off_y);
+    band_view(&reach, f->r, f->h, f->ofy + (float)rs->off_y, rs->clip_y0, rs->clip_y1);
     for (uint32_t i = 0; i < n; i++) {
         const FarLandStrip *s = &st[i];
         if (!s->cols) {
@@ -237,6 +239,15 @@ void gsb_far_land(RasterState *rs, const FarLandStrip *st, uint32_t n, const Far
         for (uint32_t j = 0;;) {
             uint32_t k = (uint32_t)s->cols - j;
             if (k > VUL_COLS) k = VUL_COLS;
+            float o[4];
+            for (int c = 0; c < 3; c++) o[c] = s->org[c] + (float)j * col[c];
+            o[3] = 0.0f;
+            uint32_t bands = band_strip(&reach, o, s->ab, col, (float)(k - 1), s->top, s->foot);
+            while (reach.lines && k > VUL_SPLIT && (bands & (bands - 1))) {     /* (of two halves each may reach fewer) */
+                k = (k + 1) / 2;
+                bands = band_strip(&reach, o, s->ab, col, (float)(k - 1), s->top, s->foot);
+            }
+            if (!bands) { ++g_land_strips_out; if (j + k >= s->cols) break; j += k - 1; continue; }
             const uint32_t idx = s->skip + j, a = idx & ~3u, sk = idx & 3u, n4 = (sk + k + 3) & ~3u;
             /* Eight setup qwords, six contiguous REFs, a CNT and MSCAL. */
             room(8 + 6 + 2);
@@ -245,10 +256,8 @@ void gsb_far_land(RasterState *rs, const FarLandStrip *st, uint32_t n, const Far
             uint32_t *ci = (uint32_t *)&h[1];
             ci[0] = 2 * k; ci[1] = 17 + 6 * sk; ci[3] = 0;
             h[2].lo = GIF_TAG(2 * k, 1, 1, FAR_MESH_PRIM & 0x7FF, 0, 2); h[2].hi = 0x51;   /* RGBAQ, XYZ2 */
-            float *o = (float *)&h[3];
-            for (int c = 0; c < 3; c++) o[c] = s->org[c] + (float)j * col[c];
-            o[3] = 0.0f;
-            ci[2] = band_strip(&reach, o, s->ab, col, (float)(k - 1), f->height);
+            memcpy(&h[3], o, 16);
+            ci[2] = bands;
             vif_qword(&h[4], VIF_NOP, VIF_NOP, VIF_NOP, VIF_UNPACK_V4_32(3, 14));
             memcpy(&h[5], s->ab, 16); memcpy(&h[6], s->ba, 16); memcpy(&h[7], s->morph, 16);
             s_n += 8;

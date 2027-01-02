@@ -843,7 +843,7 @@ static float any(float lo, float hi) { seed = seed * 1664525u + 1013904223u; ret
 int main(void) {
     BandLines b;
     unsigned asked = 0, less = 0;
-    band_view(&b, (const float[3][3]){{1,0,0},{0,1,0},{0,0,1}}, 256, 120);
+    band_view(&b, (const float[3][3]){{1,0,0},{0,1,0},{0,0,1}}, 256, 120, 0, 239);
     assert(band_tile(&b, 0, 5000, -1, 1) == BANDS_ALL);           /* (no bands) */
     s_kept = 1;
     for (int i = 0; i < 60000; ++i) {
@@ -859,18 +859,19 @@ int main(void) {
                                 { k * (cp * sw), k * (cp * cw), k * -sp },
                                 { -sl * cw + cl * sp * sw, sl * sw + cl * sp * cw, cl * cp } };
         const float h = any(150, 600), middle = s_hr[0].y + any(60, 180);
-        band_view(&b, r, h, middle);
+        const int view0 = s_hr[0].y + (lower ? 120 : 0), view1 = view0 + (lower ? 119 : 239);
+        band_view(&b, r, h, middle, view0, view1);
         int8_t top, foot;
         far_vu_heights(any(0, 1) < 0.05f ? 1e9f : 1000, any(-3000, 200), any(-200, 3000), &top, &foot);
         const float size = any(0, 1) < 0.3f ? 3000 : 30000;
         const int32_t at[3] = { (int32_t)any(-size, size), (int32_t)any(-6000, 6000), (int32_t)any(-size, size) };
         float o[3] = { (float)at[0], (float)at[1], (float)at[2] };
         const int turn = i >> 4 & 1, count = 1 + i % 79;
-        const float cell = (float)(256 << (i >> 5 & 3)), a[3] = { turn ? cell : 0, 0, turn ? 0 : cell }, c[3] = { turn ? 0 : -cell, 0, turn ? cell : 0 }, height = any(100, 3000);
+        const float cell = (float)(256 << (i >> 5 & 3)), a[3] = { turn ? cell : 0, 0, turn ? 0 : cell }, c[3] = { turn ? 0 : -cell, 0, turn ? cell : 0 }, height = any(100, 3000), low = any(-500, height);
         uint32_t bits;
         if (kind == 0) bits = band_ground(&b, at, top, foot);
         else if (kind == 1) bits = band_tile(&b, r[1][0] * o[0] + r[1][1] * o[1] + r[1][2] * o[2], r[2][0] * o[0] + r[2][1] * o[1] + r[2][2] * o[2], top, foot);
-        else bits = band_strip(&b, o, a, c, (float)count, height);
+        else bits = band_strip(&b, o, a, c, (float)count, -height, low);
         assert(bits == BANDS_ALL || !(bits & ~(((1u << s_world.bands) - 1) << 8)));
         ++asked; less += bits != ((1u << s_world.bands) - 1) << 8 && bits != BANDS_ALL;
         for (int j = 0; j < 40; ++j) {
@@ -880,7 +881,7 @@ int main(void) {
                 x = o[0] + e * cosf(t); z = o[2] + e * sinf(t); y = o[1] + 64.0f * (top | foot ? any(top, foot) : any(-100, 100));
             } else {
                 const float t = any(0, 1), e = any(0, (float)count);
-                x = o[0] + t * a[0] + e * c[0]; z = o[2] + t * a[2] + e * c[2]; y = o[1] + any(-height, height);
+                x = o[0] + t * a[0] + e * c[0]; z = o[2] + t * a[2] + e * c[2]; y = o[1] + any(-height, low);
             }
             const float vy = r[1][0] * x + r[1][1] * y + r[1][2] * z, vz = r[2][0] * x + r[2][1] * y + r[2][2] * z;
             if (vz < 16) continue;
@@ -893,11 +894,12 @@ int main(void) {
 }
 """, libs=["-lm"])
         run(cc, tmp, "overflow_runs", include + bands.replace(source("game/include/ac3/far_vu.h"), "") + r"""
-typedef int RasterState;
+typedef struct { int off_y, clip_y0, clip_y1; } RasterState;
 #define AC3_TEST_SCRIPT 1
 #define Z_MEET 2048.0f
 static int s_vuf_near, batches, total;
 """ + region(far, "#define VUF_CONSTS", "void gsb_vu_far(") + r"""
+static BandLines s_reach;
 static void vuf_batch(RasterState *r, const FarVuFrame *f, const FarVuTile *tiles, int n, const VufRun *run) {
     assert(f->nmat && f->nmat<=FAR_VU_MATS);
     ++batches;
@@ -925,25 +927,25 @@ int main(void) {
     FarVuTile t[4]={0};
     for(int i=0;i<4;i++){ t[i].quads=q; t[i].nq=4; t[i].local_mats=1; }
     t[2].nq=Q;
-    gsb_vu_far(NULL,&f,t,4);
+    gsb_vu_far(&(RasterState){0},&f,t,4);
     assert(batches==4 && total==12+Q);
     batches=total=0;
     for(int i=0;i<4;i++) t[i].nq=Q;
-    gsb_vu_far(NULL,&f,t,4);
+    gsb_vu_far(&(RasterState){0},&f,t,4);
     assert(batches==8 && total==4*Q);
     float model[2];
     uint32_t second[9]={0};
     t[0].verts=model; t[0].nq=1;
     t[1].verts=model+1; t[1].nq=1; t[1].quads=second;
     batches=total=0;
-    gsb_vu_far(NULL,&f,t,2);
+    gsb_vu_far(&(RasterState){0},&f,t,2);
     assert(batches==1 && total==2);
     /* Equal-length near slices of one model can have different materials. */
     s_vuf_near=1;
     t[1].verts=model;
     second[4]=0x02000000;
     batches=total=0;
-    gsb_vu_far(NULL,&f,t,2);
+    gsb_vu_far(&(RasterState){0},&f,t,2);
     assert(batches==2 && total==2);
     {   /* tiles with the map's tables: a call for each run of one table */
         static FarVuTable tables[3];
@@ -963,7 +965,7 @@ int main(void) {
         }
         f.tables=tables;
         batches=total=0;
-        gsb_vu_far(NULL,&f,run,7);
+        gsb_vu_far(&(RasterState){0},&f,run,7);
         assert(batches==4 && total==28);
         f.tables=NULL;
         /* one look at a run's tiles: what they name, solid and fading, and the slots that leaves */

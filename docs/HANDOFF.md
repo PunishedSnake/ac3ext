@@ -13,7 +13,12 @@ Rules for whoever draws in the world: [contract, "A world that is drawn in bands
   world is drawn once and unsmoothed.
 
 Log: `edge smoothing cumulative pictures ... a look at the picture` counts worlds that were drawn once, by cause. In flight only
-the first picture should be one. **EDGE SMOOTHING is now the most a picture may have** (`gs_quality.h`): the Emotion Clock knows how long each picture's chain
+the first picture should be one. The same day, from the list of what was left ([all eight, with what was promised and what came out](RENDER_STUDY.md#where-the-time-goes-now-and-what-is-left)):
+the last sample goes straight into the picture, far land knows its heights, VU0 asks the bands, and what the picture between
+must not change is kept by DMA (`platform/ps2/block_copy.c`). If a PS2 shows odd state after the picture between (HUD, messages,
+radar), look at that one first: PCSX2 has no data cache to be wrong about.
+
+**EDGE SMOOTHING is now the most a picture may have** (`gs_quality.h`): the Emotion Clock knows how long each picture's chain
 had work and takes one step off when that was why a picture came late. If the EE was late it leaves the samples alone.
 
 **Not tested on a console**: PCSX2's GS takes no time, and a kick that has to wait for the one

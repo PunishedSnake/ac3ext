@@ -366,6 +366,7 @@ static void vuf_head_keep(VufHead *k, const uint32_t *key, const uint8_t *op, un
     ++g_vuf_heads_made;
 }
 
+static BandLines s_reach;                /* (gsb_vu_far: one camera for all its batches) */
 static void vuf_batch(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, int n, const VufRun *run)
 {
     VufRun own_run = { 0 };
@@ -748,8 +749,6 @@ materials_known:
     int pending = 0;
     uint32_t next = 0;
     int next_at = -1;
-    BandLines reach;
-    band_view(&reach, f->r, f->h, f->ofy + (float)rs->off_y);
     /* the tiles */
     for (int t = 0; t < n; t++) {
         const FarVuTile *tl = &tiles[t];
@@ -761,10 +760,10 @@ materials_known:
         uint32_t total;
         int group = vuf_group(tl, n - t, chunk, &total);
         uint32_t bands = BANDS_ALL;
-        if (reach.lines) {                      /* (a cluster's tiles reach the same bands: one of more would keep the others there) */
-            bands = next_at == t ? next : band_tile(&reach, tl->o[1], tl->o[2], tl->top, tl->foot);
+        if (s_reach.lines) {                      /* (a cluster's tiles reach the same bands: one of more would keep the others there) */
+            bands = next_at == t ? next : band_tile(&s_reach, tl->o[1], tl->o[2], tl->top, tl->foot);
             for (int i = 1; i < group; ++i) {
-                const uint32_t its = band_tile(&reach, tl[i].o[1], tl[i].o[2], tl[i].top, tl[i].foot);
+                const uint32_t its = band_tile(&s_reach, tl[i].o[1], tl[i].o[2], tl[i].top, tl[i].foot);
                 if (its == bands) continue;
                 while (group > i) total -= tl[--group].nq;
                 next = its; next_at = t + i;
@@ -966,6 +965,7 @@ void gsb_vu_far(RasterState *rs, const FarVuFrame *f, const FarVuTile *tiles, in
     /* Near and far share the local-table path. A near tile may hold
      * just one palette band of a model, so vertex identity and count
      * alone cannot prove it has the same material sequence. */
+    band_view(&s_reach, f->r, f->h, f->ofy + (float)rs->off_y, rs->clip_y0, rs->clip_y1);
     int start = 0;
     for (int i = 0; i < n; ++i) {
         if (tiles[i].table && f->tables) {   /* a run of tiles with one of the map's tables */

@@ -407,15 +407,17 @@ each word of the game's RAM that was not put back.
 **A world that is drawn in bands.** With EDGE SMOOTHING the screen is drawn in two
 (2X) or four (4X) bands of whole GS pages, one after the other. The packets between `gsb_world_begin`
 (gpu.c) and the HUD's entry are queued once a band (`gs_samples.c`), and every primitive in them is given to
-the GS once a sample, each time at another place: a *place* is a packet of five quadwords with XYOFFSET
-and SCISSOR of both contexts. The samples of a band lie under one another in W and in the one depth
-buffer; then they are averaged into the picture. So, in the world:
+the GS once a sample, each time at another place: a *place* is a packet with XYOFFSET, SCISSOR and FRAME
+(`s_world.place` quadwords; of context 1 too if GROUND DETAIL draws with it). The samples of a band lie under one another in W and in the one depth
+buffer; then they are averaged into the picture. The last sample is drawn into the picture itself, if
+`s_world.direct`: its rows there are the band's own, and nobody else may have those in the depth buffer (`sample_slot`).
+So, in the world:
 
 - a packet may lean only on what the same world set before it: a new register
   shadow, or a new note of what VU1's memory holds, is forgotten in
   `gsb_world_begin` with the others;
-- a VU1 program kicks what it made once a place: the loop runs from `VU_PLACES` + 1 to the address in
-  `VU_PLACES`.x. Outside a kept world there is one, empty place (`places_none`). Five programs, one rule:
+- a VU1 program kicks what it made once a place: the loop begins at `VU_PLACES` + 1, finds each next place by the
+  address in the tag of the one before (bits 32 to 45, which the GIF does not read), and ends at the address in `VU_PLACES`.x. Outside a kept world there is one, empty place (`places_none`). Five programs, one rule:
   a new one has the same loop;
 - a call to VU1 names the bands it can reach (`gs_bands.h`), and is over after seven instructions in the others.
   The word may name a band too many, never one too few: `BANDS_ALL` where nothing is known. `screen_bands` in
@@ -424,7 +426,8 @@ buffer; then they are averaged into the picture. So, in the world:
   Such a piece has to bring all the state its primitives need, so whoever draws that way calls
   `draw_begin()` **before** it looks at any state shadow;
 - XYOFFSET, SCISSOR and FRAME are the places' and the world's: only `hires_bind` writes them, and `world_frame`
-  where a mask is wanted (it notes where, since a world that cannot be repeated goes to the picture itself).
+  where a mask is wanted (it notes where, since a world that cannot be repeated goes to the picture itself). With `s_world.direct` every
+  place brings FRAME, so nothing in the world may mask colours by it: what writes depth alone fails the alpha test (`gsb_z_frame`).
   Another draw area inside the world (a scene between bars) has places of its own (`world_view`), three a world;
 - the picture so far is in no one place. Who wants to read it as a texture asks for each sample's own
   (`world_screen`: the engines' heat haze) in context 1, or gives the bands up (`world_spoilt(SPOILT_VIEW)`);
@@ -433,6 +436,9 @@ buffer; then they are averaged into the picture. So, in the world:
   band reads the new one from the start. What there is of the world is then drawn once, without smoothing;
 - what a packet reads in place stays as it is until the last band has gone
   (`s_ref_seq`, by arena);
+- once `world_end` has run, `PLACES` is the next world's: nothing may open a piece of packet before the world is over
+  (`gsb_world_again`). A piece with the other world's count of quadwords stops the GIF for good; split screen has two
+  kinds of places, and hung there;
 - each band's places are worked out when the world begins (`s_moves`, twice: one world may still be
   drawn while the EE writes the next) and copied to where packets and VU1 read them by the interrupt that
   starts the band's first packet (`world_move`), past the cache.
@@ -514,6 +520,10 @@ colours like every other (`up_clut`). No levels, no replacement pictures, no sha
 haze is in the colours of its corners. A page's `version` moves when what is on it changes.
 The last two of the eight pages, and palettes 64 to 79 of the 128, are the players' own, when they fly
 an ace's aircraft (`logic/skins.c`); `wing_planes.c` hands out the others.
+
+**VU0 and the scratchpad.** VU0 is used in macro mode only, and nobody's registers outlive his own piece of assembler:
+load what you need. A test build works out the bands on the FPU as well and counts differences (log: `bands on VU0`).
+The terrain walk's part of the scratchpad (0400-24FF) is free outside the walk, and `block_copy` goes through it.
 
 **VU memory and microprograms.** `vu1_tris` row 2 is (su, sv, 16, 16384):
 S and T per texel are per batch (`gsb_vu_open`), a PS1 page 1/256, a cached

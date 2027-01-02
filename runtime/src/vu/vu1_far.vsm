@@ -482,7 +482,7 @@ rest:
 	NOP					iaddiu VI14, VI00, 950
 kick1:
 	NOP					xgkick VI14
-	NOP					iaddiu VI14, VI14, 5
+	NOP					ilw.y VI14, 0(VI14)	; (the next place: in its tag)
 	NOP					xgkick VI04
 	NOP					NOP
 	NOP					ibne VI14, VI13, kick1
@@ -506,7 +506,7 @@ draw:
 	NOP					iaddiu VI07, VI00, 950
 kick2:
 	NOP					xgkick VI07
-	NOP					iaddiu VI07, VI07, 5
+	NOP					ilw.y VI07, 0(VI07)	; (the next place: in its tag)
 	NOP					xgkick VI04
 	NOP					NOP
 	NOP					ibne VI07, VI06, kick2

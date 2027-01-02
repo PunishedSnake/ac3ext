@@ -37,7 +37,6 @@ typedef struct {
      * brighter colour by tint x (cos of the angle to the sun)^2 x the haze
      * amount; sun: unit direction, world axes; tint 0 when off */
     float sun[3], tint[3];
-    float height;                  /* no corner of the land lies higher or lower than this from its level */
     uint32_t arena_bit;            /* what the EE made for it lies there (GROUND_ARENA) */
 } FarMeshFrame;
 
@@ -64,6 +63,7 @@ typedef struct {
     uint16_t skip, cols;                   /* the first vertex drawn in the rows, columns drawn (>= 2) */
     const FarPatchRun *runs;               /* cols == 0: tile faces in runs, read where they lie; skip is their vertex count */
     uint32_t nruns;
+    float top, foot;                       /* no vertex of it lies higher or lower than these from its level (y down) */
     float org[4];                          /* the first A vertex at height 0: relative to the camera (x, ground y, z), - */
     float ab[4];                           /* from an A vertex to its B vertex (world axes), - */
     float ba[4];                           /* from a B vertex to the next A vertex, - */

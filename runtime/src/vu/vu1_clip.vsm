@@ -129,7 +129,7 @@ qloop:
 	NOP					iaddiu VI08, VI00, 950
 kick1:
 	NOP					xgkick VI08
-	NOP					iaddiu VI08, VI08, 5
+	NOP					ilw.y VI08, 0(VI08)	; (the next place: in its tag)
 	NOP					xgkick VI04
 	NOP					NOP
 	NOP					ibne VI08, VI07, kick1
@@ -233,7 +233,7 @@ room:
 	NOP					iaddiu VI08, VI00, 950
 kick2:
 	NOP					xgkick VI08
-	NOP					iaddiu VI08, VI08, 5
+	NOP					ilw.y VI08, 0(VI08)	; (the next place: in its tag)
 	NOP					xgkick VI04
 	NOP					NOP
 	NOP					ibne VI08, VI07, kick2
@@ -391,7 +391,7 @@ next:
 	NOP					iaddiu VI08, VI00, 950
 kick3:
 	NOP					xgkick VI08
-	NOP					iaddiu VI08, VI08, 5
+	NOP					ilw.y VI08, 0(VI08)	; (the next place: in its tag)
 	NOP					xgkick VI04
 	NOP					NOP
 	NOP					ibne VI08, VI07, kick3

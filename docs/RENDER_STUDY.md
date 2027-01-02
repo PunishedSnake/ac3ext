@@ -84,16 +84,29 @@ The EE's 19.5 in the densest city: ground 8.7 (writing its packets 4.5, picking 
 models and polygons 1.7, clouds 1.0, copies of memory 1.0 (half of it the game's RAM put aside for the picture between),
 projection 0.8, all else 3.6. VU0 does next to nothing.
 
-| # | What could be done | Gain a tick | Worth it? |
-|---|---|---|---|
-| Q1 | **VU0 picks the ground.** Tiles, bands and hidden land in microcode, 2,600 tiles a tick. The one processor that stands idle | EE 2 to 3 in the city, an estimate | the largest piece left on the EE; large work |
-| Q2 | **Quads by direction.** Of 100 quads VU1 looks at 21 face away. A steep tile's quads kept in four orders, by where it is seen from, and only the part that can face the eye sent. Costs 1 to 2 MB, and 9 are free | VU1 0.9 at 2X, 1.3 at 4X in the city, and their bus time | good, medium work |
-| Q3 | Far land with each piece's own heights instead of one bound for the map | VU1 0.3 at 2X, 1.0 at 4X | small work |
-| Q4 | The last sample drawn straight into the picture: one averaging pass less | GS 0.5, at 2X and 4X | fiddly: FRAME becomes part of a place |
-| Q5 | Only what the draw passes wrote put back after the picture between | EE 0.3 | small work |
-| Q6 | Bands skipped by the DMA, not by VU1 | at most 1.0 at 2X and 2.0 at 4X, **with every byte on the bus for free**. Really less than half | no |
-| Q7 | The depth buffer not cleared, each picture in its own slice of depth | GS 0.5 to 1.0 | no: depth has 16 bits |
-| Q8 | One packet for both pictures of a tick | EE 1.8 in the city, 0.4 elsewhere | no, as before |
+Eight things could still be done. The first five were tried the same day; three of the five promises were too high:
+
+| # | What | Promised | Measured | |
+|---|---|---|---|---|
+| Q1 | VU0 picks the ground | EE 2 to 3 | **at most 0.9** of it is arithmetic; the rest waits for memory or decides, and VU0 can do neither | built for the largest part, which bands a tile reaches (`band_sides`): 24 operations of VU0 instead of some 15 a line on the FPU |
+| Q2 | Quads by direction: lists without those that face away, for 16 directions and 7 slopes a model | VU1 0.9 at 2X, 1.3 at 4X | chain 0.3 and 0.45; **EE 0.5 to 0.8 more** | taken out again. 17.7 of 24.6 % were found, but a quad that faces away has cost VU1 only some 18 cycles since P4, not 77 |
+| Q3 | Far land with each strip's own heights | VU1 0.3 and 1.0 | 0.05 and 0.15 by the heights; with long strips halved where they reach several bands **0.16 and 0.44** | built (`fl_heights`, `band_strip`). A strip that runs away from the eye crosses the bands whatever its heights are |
+| Q4 | The last sample straight into the picture | GS 0.5 | **0.5 to 0.6** of the chain | built, but for 4X with GROUND DETAIL: four places with both contexts' FRAME find no room in VU1's memory |
+| Q5 | What the picture between must not change, kept and put back cheaper | EE 0.3 | by count **about 0.5**: 75 KB there and back by DMA, past the cache (`block_copy.c`) | built. Only a console can show it |
+| Q6 | Bands skipped by the DMA, not by VU1 | at most 1.0 at 2X and 2.0 at 4X, with every byte on the bus for free | | no |
+| Q7 | The depth buffer not cleared, each picture in its own slice of depth | GS 0.5 to 1.0 | | no: depth has 16 bits |
+| Q8 | One packet for both pictures of a tick | EE 1.8 in the city, 0.4 elsewhere | | no, as before |
+
+The densest picture's chain (city 6600), ms a tick, this morning and now:
+
+| | 2X | 4X |
+|---|---:|---:|
+| GROUND DETAIL on (the benchmark's setting, and the owner's) | 15.0, **14.4** | 25.0, **24.6** |
+| GROUND DETAIL off (the game's default) | about 13.4, **12.7** | about 22, **21.1** |
+| Canyon 6180, on | 7.8, **7.3** | 15.3, 15.3 |
+| Canyon 6180, off | 7.3, **6.7** | 14.3, **13.8** |
+
+GROUND DETAIL costs 1.7 ms of chain at 2X and 3.5 at 4X there, more than anything left on this list could save.
 
 None of it is needed to hold 60 pictures a second in these scenes, by the models. What a console says comes first: it
 may put a bill on the table that no model has.

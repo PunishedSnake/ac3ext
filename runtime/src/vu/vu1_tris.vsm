@@ -102,7 +102,7 @@ loop:
 	NOP					iaddiu VI06, VI00, 950
 kick:
 	NOP					xgkick VI06
-	NOP					iaddiu VI06, VI06, 5
+	NOP					ilw.y VI06, 0(VI06)	; (the next place: in its tag)
 	NOP					xgkick VI04
 	NOP					NOP
 	NOP					ibne VI06, VI05, kick

@@ -249,10 +249,13 @@ static struct {
     int samples, packets;
     int t, bands, rows, x0, x1, y0, y1; /* the target, the screen's bands, their rows, the rectangle that is averaged */
     int view;                           /* which part of it is drawn in (world_view) */
+    int place;                          /* quadwords of a place */
+    int direct;                         /* a band's last sample goes straight into the picture (gs_samples.c) */
     uint64_t scissor;                   /* ... as a scissor */
     uint32_t clock, arenas, fog_sets;
     int buffer[WORLD_PKTS], qwords[WORLD_PKTS];
 } s_world;
+#define DETAIL_MASK (0xFF000000ull << 32)       /* FRAME_1 of GROUND DETAIL (gs_detail.c): the second look at the ground leaves the mask bit */
 static inline int world_kept(void) { return __builtin_expect(s_world.state > 0, 0); }
 static uint16_t s_img_read[512];        /* the rows of the VRAM image it took palettes from: a bit for 64 pixels */
 extern uint32_t g_samples_spoiled[5];

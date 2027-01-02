@@ -174,7 +174,7 @@ static void detail_context(int blk, int k)
 #ifdef AC3_NATIVE_PS2
     ++hw_stats.detail_setups;
 #endif
-    if (world_kept()) world_frame(1, 0xFF000000ull << 32);      /* (its offset and scissor are its samples') */
+    if (world_kept()) world_frame(1, DETAIL_MASK);      /* (its offset and scissor are its samples') */
     else {
         ad(GS_REG_FRAME_1, now.frame);
         ad(GS_REG_XYOFFSET_1, now.offset);

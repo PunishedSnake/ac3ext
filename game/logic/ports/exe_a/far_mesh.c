@@ -771,7 +771,12 @@ static u32 s_fl_faces_next, s_fill_kept[4];
 /* the part of the map baked first, round the camera (tiles; multiples of 8):
  * see fl_build_step */
 static struct { s32 x0, x1, z0, z1, cx, cz; u32 stage, li, row, ready; } s_fl_win;
-static void fl_reset(void) { memset(&s_fl_win, 0, sizeof s_fl_win); s_fill_kept[3] = ~0u; s_fl_faces_next = 0; s_budget_world = 0; s_fl_ticks = 0; s_fl_stage = 0; s_fl_col = 0; memset(s_mix_x,0,sizeof s_mix_x); memset(s_mix_z,0,sizeof s_mix_z); memset(s_fl_bx, 0, sizeof s_fl_bx); memset(s_fl_bz, 0, sizeof s_fl_bz); }
+/* The heights the grids hold in every eight tiles by eight, the coarser ones of
+ * the morph too: a strip says from them what it can reach (fl_heights). They
+ * only widen until the map changes: a repair may leave them wider than need be. */
+enum { FL_BLOCK = 8, FL_BLOCKS = FM_CG / FL_BLOCK };
+static struct { s16 top, foot; } s_fl_range[FL_BLOCKS][FL_BLOCKS];
+static void fl_reset(void) { for (u32 i = 0; i < FL_BLOCKS; ++i) for (u32 k = 0; k < FL_BLOCKS; ++k) { s_fl_range[i][k].top = 0x7FFF; s_fl_range[i][k].foot = -0x8000; } memset(&s_fl_win, 0, sizeof s_fl_win); s_fill_kept[3] = ~0u; s_fl_faces_next = 0; s_budget_world = 0; s_fl_ticks = 0; s_fl_stage = 0; s_fl_col = 0; memset(s_mix_x,0,sizeof s_mix_x); memset(s_mix_z,0,sizeof s_mix_z); memset(s_fl_bx, 0, sizeof s_fl_bx); memset(s_fl_bz, 0, sizeof s_fl_bz); }
 
 /* vertex (gx, gz) of level L (multiples of L, any position: the border
  * repeats) as the grids keep it; 0 if no land there */
@@ -886,6 +891,11 @@ static void fl_fill(u32 li, u32 row, u32 begin, u32 end, int repair)
             fixed = class_mixed(cu[0][k]) || (!(ix & 1) && class_mixed(cu[0][k - 1])) || (!(row & 1) && class_mixed(cu[1][k]));
         }
         const int ok = fl_vertex(gx, gz, (s32)L, fixed, &h, &c, &cc);
+        if (ok) {
+            __typeof__(s_fl_range[0][0]) *const r = &s_fl_range[gz / FL_BLOCK][gx / FL_BLOCK];
+            const s16 y = (s16)h, cy = (s16)(h >> 16);
+            r->top = AC3_MIN(r->top, AC3_MIN(y, cy)); r->foot = AC3_MAX(r->foot, AC3_MAX(y, cy));
+        }
         s_fl_cc[at + ix] = cc;
         /* Store finished cell masks, with the current corner at bottom
          * right. Both traversal directions then need one bit fetch. */
@@ -1098,6 +1108,18 @@ typedef struct { float n[4][3], reach[4], fwd[3]; } FlSides;
 /* the tick's other camera: what it is off from this one (added to a place seen from here), and its sides */
 typedef struct { FlSides sides; float off[3]; } FlOther;
 typedef struct { u32 buf, li; int along_z, in_place; s32 rA, rB, step; float ab, col, ry; s32 cam_x, cam_z; const FlSides *sides; const FlOther *other; float from; } FlRows;   /* from: tiles nearer than this are the next ring's in */
+/* the heights of a strip's vertices, from corner (x0, z0) to (x1, z1) */
+static void fl_heights(FarLandStrip *st, s32 x0, s32 z0, s32 x1, s32 z1)
+{
+    st->top = -s_height_bound - 8.0f; st->foot = s_height_bound + 8.0f;
+    if (x0 < 0 || z0 < 0 || x1 >= FM_CG || z1 >= FM_CG) return;     /* (the border: not in the grids) */
+    s32 top = 0x7FFF, foot = -0x8000;
+    for (s32 z = z0 / FL_BLOCK; z <= z1 / FL_BLOCK; ++z)
+        for (s32 x = x0 / FL_BLOCK; x <= x1 / FL_BLOCK; ++x) {
+            top = AC3_MIN(top, s_fl_range[z][x].top); foot = AC3_MAX(foot, s_fl_range[z][x].foot);
+        }
+    if (top <= foot) { st->top = (float)top; st->foot = (float)foot; }
+}
 static int fl_strip(const FlRows *w, s32 start, u32 ncol)
 {
     if (s_fl_ns >= FL_MAX_STRIPS) return 0;
@@ -1110,6 +1132,8 @@ static int fl_strip(const FlRows *w, s32 start, u32 ncol)
     for (u32 k = 0; k < 2; ++k) { st->h[k] = k ? pb[0] : pa[0]; st->c[k] = k ? pb[1] : pa[1]; st->cc[k] = k ? pb[2] : pa[2]; }
     st->skip = sa; st->cols = (u16)ncol;
     const s32 gx0 = w->along_z ? start * step : gA, gz0 = w->along_z ? gA : start * step;
+    const s32 gB = w->rB * step, last = (start + (s32)ncol - 1) * step;
+    if (w->along_z) fl_heights(st, gx0, AC3_MIN(gA, gB), last, AC3_MAX(gA, gB)); else fl_heights(st, AC3_MIN(gA, gB), gz0, AC3_MAX(gA, gB), last);
     st->org[0] = (float)((gx0 - 128) * FM_TILE - w->cam_x); st->org[1] = w->ry; st->org[2] = (float)((gz0 - 128) * FM_TILE - w->cam_z); st->org[3] = 0.0f;
     st->ab[0] = w->along_z ? 0.0f : w->ab; st->ab[1] = 0.0f; st->ab[2] = w->along_z ? w->ab : 0.0f; st->ab[3] = 0.0f;
     st->ba[0] = (w->along_z ? w->col : 0.0f) - st->ab[0]; st->ba[1] = 0.0f; st->ba[2] = (w->along_z ? 0.0f : w->col) - st->ab[2]; st->ba[3] = 0.0f;
@@ -1909,7 +1933,7 @@ static FarMeshFrame *mesh_frame(const FarMeshView *v, FmFrame *f)
     if (!s_vu) return NULL;
     static FarMeshFrame s_mf[2];
     FarMeshFrame *m = &s_mf[v->buf];
-    m->arena_bit = GROUND_ARENA << v->arena; m->height = s_height_bound + 8.0f;
+    m->arena_bit = GROUND_ARENA << v->arena;
     for (u32 i = 0; i < 3; ++i) for (u32 j = 0; j < 3; ++j) m->r[i][j] = v->eye.r[i][j];
     m->h = v->h; m->ofx = v->ofx; m->ofy = v->ofy; m->squeeze = v->squeeze;
     m->band0 = f->band0; m->band_inv = f->band_inv; m->alpha0 = f->alpha0; m->alpha_inv = f->alpha_inv;
