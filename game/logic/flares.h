@@ -19,6 +19,7 @@ void flares_put(u32 pos, u32 vel);      /* one more (the replay's record) */
 void flares_launched(u32 weapon);       /* a new weapon in its place */
 void weapons_forget(u32 slot);          /* those after him lose him */
 void flares_decoy(void);                /* before the weapons act */
+s32  cloud_turn(u32 weapon, s32 most);  /* ... and how fast, in a cloud */
 bool flares_lead(u32 weapon, u32 lead); /* where a fooled one steers */
 void flares_draw(void);
 void flares_count_draw(u32 lines);      /* the HUD's line, over so many of the weapon's name */

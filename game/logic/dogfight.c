@@ -109,6 +109,8 @@ static u32 level(void)
     }
 }
 bool enemies_fight(void) { return level() > EASY; }
+bool cloud_cover(u32 pos) { return enemies_fight() && clouds_about(pos) > 0.5f; }
+s32 cloud_reach(s32 reach, u32 pos) { return cloud_cover(pos) ? reach * 4 / 5 : reach; }
 /* 0 to 5: the mission's record of the pilot and the level; a wingman's: 2 to 5 */
 static u32 skill(u32 i)
 {

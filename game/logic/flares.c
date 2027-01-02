@@ -18,10 +18,11 @@
  * The enemy's work the same way on the player's side's missiles. Each flare
  * draws what is after the aircraft it came from, nothing else.
  *
- * Where the enemy's pilots are aggressive (ENEMIES, from NORMAL up) a cloud
- * does it too, as in Ace Combat 7: an aircraft that has been in one for a third
- * of a second is lost to every missile that is after it, for good. That goes for
- * both sides, and needs clouds with a volume (CLOUDS) to be in.
+ * Where the enemy's pilots are aggressive (ENEMIES, from NORMAL up) clouds are
+ * cover, as in Ace Combat 7 (docs/PLATFORM.md has the sources): a missile inside
+ * of one turns 30% slower, until it is out again. What it is after has to do the
+ * rest: a missile in a cloud that has its target more than 75 degrees off its
+ * nose has lost it. Both sides' missiles; the homing laser not.
  *
  * What is seen is the round glow of the game's explosions (page 17h) in their
  * fire palette, small, and a thin trail behind it as its missiles have one.
@@ -37,14 +38,14 @@
 #include "logic/dogfight.h"
 
 enum { LIVE = 24, WEAPONS = 32, NONE = 255 };
-enum { LOST = 10 };                     /* ticks in a cloud, and it is out of sight */
+#define CONE 0.2588f                    /* cosine of 75 degrees: how far to the side a missile sees */
 enum { BURN = 90, DRAWS = 60, TRAIL = 20, STEP = 2, SHOWN = 60, CHORD = 4 };    /* (a trail's points: one each STEP ticks) */
 #define REACH 7000.0f                   /* units, 0.2 m each: about 1,400 m */
 
 typedef struct { s32 was[3], at[3], trail[TRAIL][3]; float v[3]; u8 age, seed, points, from; bool live; } Flare;
 static Flare s_flare[LIVE];
 static u8 s_after[WEAPONS];             /* the flare each weapon goes after, + 1; NONE: none any more; 0: not fooled */
-static u8 s_blind[WEAPONS];             /* ticks its target has been in a cloud */
+static u8 s_blind[WEAPONS];             /* it is in a cloud */
 static u8 s_left, s_salvo, s_next;
 static u8 s_more[32];                   /* ticks to an enemy's second pair */
 static u32 s_random = 1, s_shown;
@@ -267,14 +268,24 @@ static void give_up(u32 w, u32 at)
     }
 }
 
+/* (its target is further to the side than it sees) */
+static bool out_of_sight(u32 w, u32 at)
+{
+    float dot = 0, far = 0, fast = 0;
+    for (u32 k = 0; k < 3; ++k) {
+        const float way = (float)((mem_r32s(slot(at) + 8 + 4 * k) >> 12) - (mem_r32s(w + 28 + 4 * k) >> 12)), v = (float)mem_r32s(w + 56 + 4 * k) / 4096.0f;
+        dot += way * v; far += way * way; fast += v * v;
+    }
+    return dot < CONE * sqrtf(far) * sqrtf(fast);
+}
+
 /* Before the weapons act (weapons_update): who goes after a flare from now on,
- * and who has lost his target in a cloud. */
+ * who is in a cloud, and who has lost his target there. */
 u32 g_clouds_lost;                      /* (missiles that have; for the log and the tests) */
 void flares_decoy(void)
 {
     const u32 base = mem_r32(G_WEAPONS), mask = mem_r32(base + 5448);
     const bool clouds = mask && enemies_fight();
-    u32 asked = 0, hidden = 0;          /* (an aircraft is asked about once) */
     for (u32 i = 0; i < WEAPONS; ++i) {
         if (!(mask >> i & 1u)) { s_after[i] = s_blind[i] = 0; continue; }
         const u32 w = weapon_at(i), target = mem_r32(w + 112), at = target & 0x3Fu;
@@ -285,16 +296,20 @@ void flares_decoy(void)
         }
         if (s_after[i] || target == 0xFFFFFFFFu || at >= 32 || mem_r8(w + 4) == 2) continue;                       /* (2: it has hit) */
         if (at && mem_r8(w + 5) > 1) continue;                          /* (an enemy's fool missiles, not the homing laser) */
-        if (clouds) {
-            if (!(asked >> at & 1u)) { asked |= 1u << at; if (clouds_about(slot(at) + 8) > 0.5f) hidden |= 1u << at; }
-            s_blind[i] = hidden >> at & 1u ? (u8)(s_blind[i] + 1) : 0;
-            if (s_blind[i] >= LOST) { s_after[i] = NONE; give_up(w, at); ++g_clouds_lost; continue; }
-        }
+        s_blind[i] = clouds && cloud_cover(w + 28);
+        if (s_blind[i] && out_of_sight(w, at)) { s_after[i] = NONE; give_up(w, at); ++g_clouds_lost; continue; }
         const s32 lure = lure_of(at);
         if (lure < 0 || distance(s_flare[lure].at, w + 28) > REACH) continue;
         s_after[i] = (u8)(lure + 1);
         give_up(w, at);
     }
+}
+
+/* How far a weapon may turn in a tick, of what it can (wpn_homing). */
+s32 cloud_turn(u32 w, s32 most)
+{
+    const u32 i = weapon_number(w);
+    return i < WEAPONS && s_blind[i] ? most * 7 / 10 : most;
 }
 
 /* Where a fooled missile steers; false: it is none (wpn_homing). */

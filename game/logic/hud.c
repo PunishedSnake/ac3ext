@@ -4,6 +4,7 @@
  */
 #include "logic/hud_draw.h"
 #include "logic/seat.h"
+#include "logic/dogfight.h"
 
 #define K_BLIPS (0x800C67A0u)
 
@@ -243,6 +244,8 @@ void lock_box_update(void)
             return;
         }
     }
+    /* From inside a cloud the seeker takes half as long again (dogfight.h). */
+    if (mem_r8(K_LOCK) == 1 && mem_r32(world_of() + 12) % 3 == 2 && cloud_cover(slot(g_seat ? seat_who() : 0) + 8)) return;
     void arrived(s32 dy) {
         if (mem_r8(K_LOCK) != 2) {
             const s32 mission = mem_r16s(scene_of() + 908);

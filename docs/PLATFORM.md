@@ -872,11 +872,20 @@ held by the script is none of these (`keen`), the goals, counts and flags the sc
 for are not written, an aircraft goes no further than 1.25 to 2.2 times the room its
 mission gives it, and evasion, the ground and the area's edge still come first. In a test
 the missions' clocks and events ran as before; how long a fight takes is another matter.
-Clouds are cover, as in Ace Combat 7: an aircraft that has been in one for a third of a
-second (ten ticks) is lost to every missile that is after it, for good, and the warning
-ends with that. It goes for both sides, so the player's missiles lose an enemy in a cloud too;
-a homing laser does not. Where it is white around the aircraft is where it counts
-(`clouds_about`). It needs CLOUDS with a volume and ENEMIES: AGGRESSIVE, from NORMAL on.
+Clouds are cover, by the rules of Ace Combat 7 as far as they are known. They need CLOUDS
+with a volume and ENEMIES: AGGRESSIVE, from NORMAL on, and hold for both sides:
+
+| | here | where it is from |
+|---|---|---|
+| a missile inside a cloud | turns 30% slower, until it is out again (`cloud_turn`) | AC7's `HomingReductionInCloud`, standard missile, campaign: 0.3 (online 0.61), from a mod's list of the game's values (nexusmods.com/acecombat7skiesunknown/mods/3633). That 0.3 is what is lost, not what is left, is a reading: its neighbour `LockonRangeReductionInCloud` is |
+| ... with its target over 75 degrees off its nose | has lost it for good (`flares_decoy`) | both games have such an angle; 75 is AC8's standard missile (ac8-database.pages.dev). Out of clouds this game's missiles go on turning, as they always did |
+| a target inside a cloud | a missile locks on from a fifth less far (`cloud_reach`), so a lock near the limit breaks | AC8: 20% of the standard missile's range; AC7 has the same field and does the same by all accounts |
+| from inside a cloud | the seeker, and an enemy's patience, takes half as long again (`lock_box_update`, `ai_missile`) | AC7 does this; **how much is a guess**, nobody gives a figure |
+| special weapons | not the homing laser, and no change of reach for the player's | the sources say most of AC7's are spared; not all |
+
+Where it is white around the aircraft is where it counts (`clouds_about`). Both games also ice an
+aircraft up that stays in; not here. What it comes to (`fight_bench.py`, twelve missions, VERY HARD, clouds
+everywhere against none): missiles at the player 4.0 and 2.6 a minute, damage 41 and 25%; for a pilot who evades 5.3 and 2.8, 49 and 26%.
 
 Geofront, space, the net and Bug Hunt are the original's, and so is EASY. With ENEMIES:
 ORIGINAL the flight is the same to the bit (`flight_compare.py`: 5,400 pictures of three missions, the simulated memory included).

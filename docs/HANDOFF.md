@@ -63,8 +63,9 @@ edge, its coarse neighbour has not: a triangle closes the gap now (`fl_seams`, 1
 **A flight that is left went dark every other field**: the last picture is copied to the other buffer and both are darkened by turns. The
 smoothing began a world for it, nobody drew one, and what W still held was averaged over one of the two (`s_world.drawn`).
 
-**Clouds break a missile's lock** (`flares_decoy`, docs/PLATFORM.md, Enemies): where the enemy's pilots are aggressive, ten ticks in a cloud and every missile
-after that aircraft has lost it. Tests: `cloud_lock`; where the clouds are agrees with what whitens the picture (log line `clouds:`). Nobody has flown a fight with it yet.
+**Clouds are cover from missiles** where the enemy's pilots are aggressive, by AC7's and AC8's own numbers: 30% less turn for a missile in one, a
+fifth less reach to lock on to who is in one (docs/PLATFORM.md, Enemies, has each rule's source and which are guesses). 41c0099 had a rule of its own, ten ticks and every
+missile was lost: gone. Tests: `cloud_lock`, `relation_flags`; where the clouds are agrees with what whitens the picture (log line `clouds:`). Nobody has flown a fight with it yet.
 
 **EDGE SMOOTHING is now the most a picture may have** (`gs_quality.h`): the Emotion Clock knows how long each picture's chain
 had work and takes one step off when that was why a picture came late. If the EE was late it leaves the samples alone.

@@ -1629,7 +1629,8 @@ void ai_missile(u32 i)
         mem_w16(a + 94, 0);
         return;
     }
-    if (!(mem_r16s(a + 180) < mem_r32s(ms + 4) && (u32)wing_reach(i, mem_r32s(ms + 8)) >= mem_r32(a + 160))) {
+    const u32 reach = (u32)wing_reach(i, mem_r32s(ms + 8)), far = mem_r32(a + 160);
+    if (!(mem_r16s(a + 180) < mem_r32s(ms + 4) && reach >= far) || (far > reach / 5 * 4 && (u32)cloud_reach((s32)reach, t + 8) < far)) {
         mem_w16(a + 94, 0);
         return;
     }
@@ -1644,6 +1645,7 @@ void ai_missile(u32 i)
         }
     }
     interval = enemy_patience(i, wing_patience(i, interval));
+    if (interval < 0x7FFF && cloud_cover(e + 8)) interval += interval / 2;      /* (from inside a cloud it takes longer: hud.c) */
     if (mem_r16s(a + 94) >= interval || (mem_r8(a + 96) && (~mem_r16(sflag(mem_r8(a + 96))) & 0x400u))) {
         u32 k = mem_r16(ms);
         if (k == 3 && (mem_r32(sflag(mem_r8(a + 96))) & 0x400u)) k = 1;
