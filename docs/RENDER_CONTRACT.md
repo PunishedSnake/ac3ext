@@ -86,6 +86,18 @@ whoever clears `CSR`'s FINISH bit (`finish_frame`, a read-back) first lets the q
 resets `s_fenced`. Movies, menus, SCANLINES and debug builds wait as before. The
 `flip_queue` test in `ps2_runtime_regression.py` runs all of it against a DMA, a GS and blanks that take their time.
 
+**Who gives way when a picture is late (Emotion Clock).** Every start and end of the VIF1 channel is noted
+(`s_load`), so each picture has the time its chain was at work. `gs_quality.h` decides from it, in `samples_shown`:
+
+- the chain had work for three quarters of the picture's time: one step of EDGE SMOOTHING down, at once (4, 2, 1);
+- it had not: the EE was late, fewer samples would not help, and they stay. FRAME RATE 60's picture between gives way
+  (`display_room_between`), which is the EE's largest single piece of work;
+- half a second of pictures with room for twice the work: one step up. A step that does not hold makes the next try wait longer.
+
+Work of the EE's that can wait (the land's bake, map levels) takes its budget from `display_spare`: half of what the last
+picture had to spare. New work of that kind asks there too. Test builds have none of this: what they draw must not depend
+on time.
+
 **Copies (AB, AC, AJ).** Keep authoritative page, palette and layout versions. A tile
 kept aside must be clean. Traces record their losses, and hints stay hints.
 
@@ -412,7 +424,8 @@ buffer; then they are averaged into the picture. So, in the world:
   Such a piece has to bring all the state its primitives need, so whoever draws that way calls
   `draw_begin()` **before** it looks at any state shadow;
 - XYOFFSET, SCISSOR and FRAME are the places' and the world's: only `hires_bind` writes them, and `world_frame`
-  where a mask is wanted (it notes where, since a world that cannot be repeated goes to the picture itself);
+  where a mask is wanted (it notes where, since a world that cannot be repeated goes to the picture itself).
+  Another draw area inside the world (a scene between bars) has places of its own (`world_view`), three a world;
 - the picture so far is in no one place. Who wants to read it as a texture asks for each sample's own
   (`world_screen`: the engines' heat haze) in context 1, or gives the bands up (`world_spoilt(SPOILT_VIEW)`);
 - whoever overwrites a texture, a palette or a row of the VRAM image in GS

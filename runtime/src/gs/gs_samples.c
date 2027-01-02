@@ -43,7 +43,7 @@
  * W takes 80 pages. The 480-line map has 21 or 24 texture slots
  * with sampling enabled. The other modes omit W.
  */
-uint32_t g_samples_pictures, g_samples_spoiled[5], g_samples_late, g_samples_held;    /* (heartbeat) */
+uint32_t g_samples_pictures, g_samples_spoiled[5], g_samples_late, g_samples_held;    /* (heartbeat; steps down, pictures without for want of time) */
 uint32_t g_samples_bands, g_samples_again;      /* (cumulative: bands drawn; quadwords the EE's own packets were read again) */
 
 /* the samples' places, 1/16 pixel: every one another row and another column */
@@ -61,13 +61,15 @@ int g_samples_test;                     /* (flight_passes.py: every sample and e
  * picture's bounds for the programs that drop what lies outside (VU 1022).
  * Behind them, for the EE's own packets alone, each sample's picture as a texture
  * of context 1 (world_screen). */
-enum { PLACE_QW = 5, PLACES_QW = 1 + 4 * PLACE_QW, SCREEN_QW = 4, SCREENS = PLACES_QW + 2, TABLE_QW = SCREENS + 4 * SCREEN_QW, BANDS = 4, SINGLE = BANDS };
-static qword s_places[2][(TABLE_QW + 3) & ~3] __attribute__((aligned(64)));
+enum { PLACE_QW = 5, PLACES_QW = 1 + 4 * PLACE_QW, SCREEN_QW = 4, SCREENS = PLACES_QW + 2, TABLE_QW = SCREENS + 4 * SCREEN_QW, BANDS = 4, SINGLE = BANDS, VIEWS = 3 };
+static qword s_places[2][VIEWS][(TABLE_QW + 3) & ~3] __attribute__((aligned(64)));
+#define PLACES (s_places[s_moves_at ^ 1][s_world.view])      /* of the world being written, where it is drawing */
 /* Two worlds: one is drawn while the EE writes the next. */
 static struct {
     uint32_t last;                              /* the last packet that is one of its bands */
-    qword table[BANDS + 1][TABLE_QW];           /* each band's; the last: the whole picture, once */
-    int frames, single;
+    qword table[BANDS + 1][VIEWS][TABLE_QW];    /* each band's; the last: the whole picture, once */
+    uint64_t view[VIEWS];                       /* the parts of the picture it draws in, as scissors: the first is all of it */
+    int views, frames;
     uint64_t frame[2];                          /* W's, and the target's */
     struct { volatile uint64_t *at; uint64_t mask; } f[WORLD_FRAMES];
 } s_moves[2];
@@ -100,9 +102,11 @@ static void world_move(int pass)
 {
     __typeof__(s_moves[0]) *const m = &s_moves[pass >> 8];
     const int band = (pass & 255) - 1;
-    const uint64_t *from = &m->table[band][0].lo;
-    volatile uint64_t *to = &UNCACHED(&s_places[pass >> 8][0])->lo;
-    for (int i = 0; i < 2 * TABLE_QW; ++i) to[i] = from[i];
+    for (int v = 0; v < m->views; ++v) {
+        const uint64_t *from = &m->table[band][v][0].lo;
+        volatile uint64_t *to = &UNCACHED(&s_places[pass >> 8][v][0])->lo;
+        for (int i = 0; i < 2 * TABLE_QW; ++i) to[i] = from[i];
+    }
     if (band == SINGLE) for (int i = 0; i < m->frames; ++i) *m->f[i].at = m->frame[1] | m->f[i].mask;
 }
 
@@ -132,8 +136,8 @@ static void world_direct_open(int kind)
 {
     s_dir_draws = 0;
     if (world_kept()) {
-        dma_ref(0, &s_places[s_moves_at ^ 1][1], PLACE_QW, s_after_vu ? VIF_FLUSH : VIF_NOP, VIF_DIRECT(PLACE_QW));
-        if (s_dir_screen) dma_ref(0, &s_places[s_moves_at ^ 1][SCREENS], SCREEN_QW, VIF_NOP, VIF_DIRECT(SCREEN_QW));
+        dma_ref(0, &PLACES[1], PLACE_QW, s_after_vu ? VIF_FLUSH : VIF_NOP, VIF_DIRECT(PLACE_QW));
+        if (s_dir_screen) dma_ref(0, &PLACES[SCREENS], SCREEN_QW, VIF_NOP, VIF_DIRECT(SCREEN_QW));
         s_after_vu = 0;
         s_dir_draws = kind;
     }
@@ -168,8 +172,8 @@ static void world_direct_again(int body, int qwords)
     s_dir_screen = 0;
     if (!world_kept() || qwords < 2) return;
     for (int s = 1; s < s_world.samples; ++s) {
-        dma_ref(0, &s_places[s_moves_at ^ 1][1 + PLACE_QW * s], PLACE_QW, VIF_NOP, VIF_DIRECT(PLACE_QW));
-        if (screen) dma_ref(0, &s_places[s_moves_at ^ 1][SCREENS + SCREEN_QW * s], SCREEN_QW, VIF_NOP, VIF_DIRECT(SCREEN_QW));
+        dma_ref(0, &PLACES[1 + PLACE_QW * s], PLACE_QW, VIF_NOP, VIF_DIRECT(PLACE_QW));
+        if (screen) dma_ref(0, &PLACES[SCREENS + SCREEN_QW * s], SCREEN_QW, VIF_NOP, VIF_DIRECT(SCREEN_QW));
         dma_ref(0, &s_pkt_memory[s_cur][body], qwords, VIF_NOP, VIF_DIRECT(qwords));
     }
     g_samples_again += (unsigned)qwords * (unsigned)(s_world.samples - 1);
@@ -222,7 +226,7 @@ static int average_step(volatile qword *const q, int n, int first, int src, int 
     STEP(GS_REG_TEXFLUSH, 0);
     STEP(GS_REG_FRAME_2, GS_SET_FRAME(dst, target_fbw(), T_PSM, fix < 128 ? 0x80000000u : 0));   /* (the mask bits are the copied sample's) */
     STEP(GS_REG_XYOFFSET_2, GS_SET_XYOFFSET(1024 << 4, (1024 - row) << 4));
-    STEP(GS_REG_SCISSOR_2, GS_SET_SCISSOR(0, s_world.x1, row, to));
+    STEP(GS_REG_SCISSOR_2, GS_SET_SCISSOR(s_world.x0, s_world.x1, row, to));
     STEP(GS_REG_TEX0_2, GS_SET_TEX0(src * 32, target_fbw(), T_PSM, 10, 10, 1, 1, 0, 0, 0, 0, 0));
     STEP(GS_REG_ALPHA_2, GS_SET_ALPHA(0, 1, 2, 1, fix));                  /* (Cs - Cd) x fix / 128 + Cd */
     STEP(GS_REG_DTHE, fix < 128);
@@ -252,10 +256,10 @@ static int average_step(volatile qword *const q, int n, int first, int src, int 
 static int average_make(volatile qword *q, int b, int t)
 {
     const int w = s_map.samples, step = target_fbw() * s_world.rows / 64, row = s_world.y0 + b * s_world.rows;
-    const int y1 = (int)(s_world.scissor >> 48 & 2047), to = row + s_world.rows > y1 ? y1 : row + s_world.rows - 1;
+    const int to = row + s_world.rows > s_world.y1 ? s_world.y1 : row + s_world.rows - 1;
     int n;
     if (s_world.samples == 2) {
-        n = average_step(q, 0, 1, w + step, t, row, to, 128);       /* the second; the first at about 1/2 */
+        n = average_step(q, 0, 1, w + step, t, row, to, 128);             /* the second; the first at about 1/2 */
         n = average_step(q, n, 0, w, t, row, to, 80);
     } else {                                                              /* (about 1/2, 1/3; then the last, and the three at 3/4) */
         n = average_step(q, 0, 1, w + step, w, 0, to - row, 80);
@@ -272,36 +276,87 @@ static int average_make(volatile qword *q, int b, int t)
     return n + 6;
 }
 
-/* ---- is there time ----
- * Four pictures with the passes shown later than they should be, and they
- * stay away for a second or two, twice as long each time it happens again.
+/* ---- is there time ---- */
+#include "gs_quality.h"
+static Quality s_quality = QUALITY_NEW;
+static int s_samples_drawn, s_samples_heavy;    /* a world was begun; the last picture's chain had most of its time to work */
+uint32_t g_samples_up, g_load_peak, g_load_sum, g_load_pictures;    /* (heartbeat: steps up; the chain's work, EE clocks, in 64ths for the sum) */
+static int samples_now(void) { return s_map.samples && !s_hr_off ? quality_samples(&s_quality, g_gs_samples) : 1; }
+/* a picture is shown, so many fields behind: it was late if that is more than before.
  * (Test builds are slow, and what they draw must not depend on it.) */
-static int s_samples_hold, s_samples_pause = 60, s_samples_lates, s_samples_good, s_samples_drawn;
-static int samples_wanted(void) { return s_map.samples && !s_hr_off && g_gs_samples > 1 && !s_samples_hold; }
-/* a picture is shown, so many fields behind: it was late if that is more than before */
-static void samples_shown(int behind)
+static void samples_shown(int behind, int fields)
 {
     static int was;
     const int late = behind > was;
     was = behind > 0 ? behind : 0;
-#ifndef AC3_TEST_SCRIPT
-    if (s_samples_hold) { if (s_samples_drawn) { --s_samples_hold; ++g_samples_held; } }
-    else if (s_samples_drawn && late) {
-        s_samples_good = 0;
-        ++g_samples_late;
-        if (++s_samples_lates == 4) {
-            s_samples_lates = 0;
-            s_samples_hold = s_samples_pause;
-            if (s_samples_pause < 960) s_samples_pause *= 2;
-        }
-    } else if (s_samples_drawn && ++s_samples_good >= 300) {
-        s_samples_good = s_samples_lates = 0;
-        if (s_samples_pause > 60) s_samples_pause /= 2;
-    }
-#endif
+    if (!s_samples_drawn) return;
     s_samples_drawn = 0;
+#if defined(AC3_NATIVE_PS2) && !defined(HOST_GS)
+    const uint32_t load = s_load.last;
+    s_samples_heavy = quality_heavy(load, fields);
+    if (load > g_load_peak) g_load_peak = load;
+    g_load_sum += load / 64; ++g_load_pictures;
+#ifndef AC3_TEST_SCRIPT
+    const int step = quality_shown(&s_quality, g_gs_samples, load, fields, late);
+    g_samples_late += step < 0; g_samples_up += step > 0;
+#endif
+#endif
+    (void)late; (void)fields;
 }
 
+/* View v's places in each band, and in the whole picture */
+static void world_tables(int v)
+{
+    __typeof__(s_moves[0]) *const m = &s_moves[s_moves_at ^ 1];
+    const HiresTarget *r = &s_hr[s_world.t];
+    const uint64_t view = m->view[v];
+    const int n = s_world.samples, top0 = s_world.y0;
+    const int x0 = (int)(view & 2047), x1 = (int)(view >> 16 & 2047), y0 = (int)(view >> 32 & 2047), y1 = (int)(view >> 48 & 2047);
+    const int ox = txx((1024 + r->x) << 4), oy = txy((1024 + r->y) << 4);
+    for (int b = 0; b <= s_world.bands; ++b) {
+        int whole = b == s_world.bands;
+        const int single = whole;
+#ifdef HOST_GS
+        whole |= g_samples_test;
+#endif
+        const int top = whole ? 0 : top0 + b * s_world.rows;                   /* (its first row in W) */
+        const int first = top > y0 ? top : y0, last = whole || top + s_world.rows > y1 ? y1 : top + s_world.rows - 1;
+        const int empty = first > last;         /* (nothing of the view in this band) */
+        uint64_t place[4][4];
+        for (int s = 0; s < 4; ++s) {
+            const uint8_t *const to = k_samples[n > 2][s];
+            const int sx = to[0], sy = to[1];
+            if (whole && (!s || !single)) {     /* (drawn once: the picture where it is) */
+                place[s][0] = GS_SET_XYOFFSET(ox, oy); place[s][1] = view;
+            } else if (whole || s >= n || empty) {  /* (and nowhere else) */
+                place[s][0] = 0; place[s][1] = GS_SET_SCISSOR(0, 0, 0, 0);
+            } else {
+                place[s][0] = GS_SET_XYOFFSET(ox + sx, oy + sy + (top - s * s_world.rows) * 16);
+                place[s][1] = GS_SET_SCISSOR(x0, x1, s * s_world.rows + first - top, s * s_world.rows + last - top);
+            }
+            /* Its own picture as a texture, by the picture's rows: W's pages
+             * as if it began where it would. Split screen's lower half begins
+             * within a page, and its rows are counted from there (world_screen). */
+            const int page = whole ? r->fbp + top0 / 64 * target_fbw() * !!(top0 & 63) : top0 & 63 ? s_map.samples : s_map.samples + (s * s_world.rows - top) / 64 * target_fbw();
+            place[s][2] = GS_SET_TEX0(page * 32, target_fbw(), T_PSM, 10, 10, 1, 1, 0, 0, 0, 0, 0);
+            place[s][3] = whole || !(top0 & 63) ? GS_SET_CLAMP(2, 2, x0, x1, whole && (top0 & 63) ? 0 : first, last)
+                                              : GS_SET_CLAMP(2, 3, x0, x1, s_world.rows - 1, s * s_world.rows);      /* (v & rows - 1 | the sample's first) */
+        }
+        const float bounds[8] = { (float)(ox + 16 * x0 - 16), (float)(oy + 16 * first - 16), 0, 0,
+                                  (float)(ox + 16 * x1 + 32), (float)(oy + 16 * last + 32), 0, 0 };
+        places_table(m->table[single ? SINGLE : b][v], single ? 1 : n, whole ? BANDS_ALL : 0x100u << b, (const uint64_t (*)[4])place, bounds);
+    }
+}
+
+/* the places and the bounds into VU1's memory, when it has come to this */
+static void world_places(void)
+{
+    close_direct();
+    vif_qword(&s_pkt[s_cur][s_n++], VIF_FLUSH, VIF_STCYCL11, VIF_NOP, VIF_NOP);
+    dma_ref(0, PLACES, PLACES_QW, VIF_NOP, VIF_UNPACK_V4_32(PLACES_QW, VU_PLACES));
+    dma_ref(0, &PLACES[PLACES_QW], 2, VIF_NOP, VIF_UNPACK_V4_32(2, 1022));
+    s_after_vu = 0;
+}
 
 /* A picture with a 3D world begins (gpu.c, before its draw environment
  * clears anything), in the rectangle x, y, w, h: from here on its packets are
@@ -311,8 +366,9 @@ void gsb_world_begin(int x, int y, int w, int h)
     ep_stats.cloud_pending = 0;
     s_world.state = 0;
     s_samples_drawn = 1;                        /* (a world, however often) */
-    if (!samples_wanted()) return;
-    const int t = hires_target_of(x, y, x + w - 1, y + h - 1), n = g_gs_samples;
+    const int n = samples_now();
+    if (n < 2) { if (s_map.samples && quality_most(g_gs_samples)) ++g_samples_held; return; }
+    const int t = hires_target_of(x, y, x + w - 1, y + h - 1);
     if (t < 0) return;
     gsb_flush();
 #ifdef AC3_NATIVE_PS2
@@ -330,63 +386,28 @@ void gsb_world_begin(int x, int y, int w, int h)
     s_detail_valid = 0;
     memset(s_img_read, 0, sizeof s_img_read);
     /* the bands: W's rows shared among the samples */
-    const HiresTarget *r = &s_hr[t];
     const uint64_t view = hires_scissor(t, x, y, x + w - 1, y + h - 1);
-    const int x0 = (int)(view & 2047), x1 = (int)(view >> 16 & 2047), y0 = (int)(view >> 32 & 2047), y1 = (int)(view >> 48 & 2047);
     s_world.samples = n;
-    s_world.t = t; s_world.scissor = view; s_world.y0 = y0; s_world.x1 = x1;
+    s_world.t = t; s_world.scissor = view;
+    s_world.x0 = (int)(view & 2047); s_world.x1 = (int)(view >> 16 & 2047);
+    s_world.y0 = (int)(view >> 32 & 2047); s_world.y1 = (int)(view >> 48 & 2047);
     s_world.rows = 512 / n;
-    s_world.bands = (y1 - s_world.y0 + s_world.rows) / s_world.rows;
-    s_world.packets = 0;
+    s_world.bands = (s_world.y1 - s_world.y0 + s_world.rows) / s_world.rows;
+    s_world.packets = s_world.view = 0;
     s_world.arenas = s_world.fog_sets = 0;
     s_world.clock = s_use_clock;
     __typeof__(s_moves[0]) *const m = &s_moves[k];
     m->frames = 0;
+    m->view[0] = view; m->views = 1;
     m->frame[0] = GS_SET_FRAME(s_map.samples, target_fbw(), T_PSM, 0);
-    m->frame[1] = GS_SET_FRAME(r->fbp, target_fbw(), T_PSM, 0);
-    const int ox = txx((1024 + r->x) << 4), oy = txy((1024 + r->y) << 4);
-    for (int b = 0; b <= s_world.bands; ++b) {
-        int whole = b == s_world.bands;
-        const int single = whole;
-#ifdef HOST_GS
-        whole |= g_samples_test;
-#endif
-        const int top = whole ? 0 : y0 + b * s_world.rows;                     /* (its first row in W) */
-        const int first = whole ? y0 : top, last = whole || top + s_world.rows > y1 ? y1 : top + s_world.rows - 1;
-        uint64_t place[4][4];
-        for (int s = 0; s < 4; ++s) {
-            const uint8_t *const to = k_samples[n > 2][s];
-            const int sx = to[0], sy = to[1];
-            if (whole && (!s || !single)) {     /* (drawn once: the picture where it is) */
-                place[s][0] = GS_SET_XYOFFSET(ox, oy); place[s][1] = view;
-            } else if (whole || s >= n) {       /* (and nowhere else) */
-                place[s][0] = 0; place[s][1] = GS_SET_SCISSOR(0, 0, 0, 0);
-            } else {
-                place[s][0] = GS_SET_XYOFFSET(ox + sx, oy + sy + (top - s * s_world.rows) * 16);
-                place[s][1] = GS_SET_SCISSOR(x0, x1, s * s_world.rows + first - top, s * s_world.rows + last - top);
-            }
-            /* Its own picture as a texture, by the picture's rows: W's pages
-             * as if it began where it would. Split screen's lower half begins
-             * within a page, and its rows are counted from there (world_screen). */
-            const int page = whole ? r->fbp + y0 / 64 * target_fbw() * !!(y0 & 63) : y0 & 63 ? s_map.samples : s_map.samples + (s * s_world.rows - top) / 64 * target_fbw();
-            place[s][2] = GS_SET_TEX0(page * 32, target_fbw(), T_PSM, 10, 10, 1, 1, 0, 0, 0, 0, 0);
-            place[s][3] = whole || !(y0 & 63) ? GS_SET_CLAMP(2, 2, x0, x1, whole && (y0 & 63) ? 0 : first, last)
-                                              : GS_SET_CLAMP(2, 3, x0, x1, s_world.rows - 1, s * s_world.rows);      /* (v & rows - 1 | the sample's first) */
-        }
-        const float bounds[8] = { (float)(ox + 16 * x0 - 16), (float)(oy + 16 * first - 16), 0, 0,
-                                  (float)(ox + 16 * x1 + 32), (float)(oy + 16 * last + 32), 0, 0 };
-        places_table(m->table[single ? SINGLE : b], single ? 1 : n, whole ? BANDS_ALL : 0x100u << b, (const uint64_t (*)[4])place, bounds);
-    }
+    m->frame[1] = GS_SET_FRAME(s_hr[t].fbp, target_fbw(), T_PSM, 0);
+    world_tables(0);
     world_move(1 | k << 8);                     /* (nobody reads them yet) */
     s_world.state = s_places_set = 1;
     /* every band's first: the blending the average leaves another (a call that
      * blends nothing does not set it), VU1 idle, the places and the bounds into its memory */
     set_reg(GS_REG_ALPHA_2, GS_SET_ALPHA(0, 1, 0, 1, 0), &s_alpha);
-    close_direct();
-    vif_qword(&s_pkt[s_cur][s_n++], VIF_FLUSH, VIF_STCYCL11, VIF_NOP, VIF_NOP);
-    dma_ref(0, s_places[k], PLACES_QW, VIF_NOP, VIF_UNPACK_V4_32(PLACES_QW, VU_PLACES));
-    dma_ref(0, &s_places[k][PLACES_QW], 2, VIF_NOP, VIF_UNPACK_V4_32(2, 1022));
-    s_after_vu = 0;
+    world_places();
 }
 
 /* the kept packets once more, for band b (SINGLE: the whole picture) */
@@ -422,6 +443,31 @@ static void world_give_up(void)
 {
     gsb_flush();
     if (s_world.state > 0) world_single();
+}
+/* What follows is drawn in another part of the picture (a scene between bars, and what is
+ * written over it): with places of its own. 0: it cannot be. */
+static int world_view(uint64_t scissor)
+{
+    const int k = s_moves_at ^ 1;
+    __typeof__(s_moves[0]) *const m = &s_moves[k];
+    int v = 0;
+    while (v < m->views && m->view[v] != scissor) ++v;
+    if (v == VIEWS || (int)(scissor & 2047) < s_world.x0 || (int)(scissor >> 16 & 2047) > s_world.x1 ||
+        (int)(scissor >> 32 & 2047) < s_world.y0 || (int)(scissor >> 48) > s_world.y1) return 0;
+    if (v == m->views) {
+        m->view[v] = scissor;
+        world_tables(v);
+        const uint64_t *from = &m->table[0][v][0].lo;       /* (the first band's: it is being drawn, and nobody reads these yet) */
+        volatile uint64_t *to = &UNCACHED(&s_places[k][v][0])->lo;
+        for (int i = 0; i < 2 * TABLE_QW; ++i) to[i] = from[i];
+        ++m->views;
+    }
+    gsb_vu_close();
+    close_direct();
+    s_world.view = v; s_world.scissor = scissor;
+    world_places();
+    world_direct();                             /* (whoever asks may have begun a piece in the old places) */
+    return 1;
 }
 /* rows of the PS1's screen, both ends included, as a call's bands */
 static uint32_t band_rows(int from, int to)

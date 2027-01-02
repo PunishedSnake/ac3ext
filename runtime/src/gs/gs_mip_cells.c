@@ -54,8 +54,9 @@ uint32_t g_mip_layers, g_mip_layer_pairs, g_mip_pairs_alone;   /* (of the map; t
 /* The levels of one layer at a time, a slice of about 1 ms a frame: a page
  * of the city takes 5 (the EE worked one out whole, 4 to 5 ms, in each of
  * the first frames of a mission). Drawn from the page itself until then. */
-#define MPL_SLICE 14000
-#define MPL_FIRST 56000               /* in a map's first pictures: about 4 ms */
+#define MPL_US 14                     /* a microsecond's share of a budget */
+#define MPL_SLICE (1000 * MPL_US)
+#define MPL_FIRST (4000 * MPL_US)               /* in a map's first pictures: about 4 ms */
 static int s_mpl_first, s_mpl_turn;
 static uint16_t s_mp_page[64 * 256] __attribute__((aligned(16)));
 /* Shared refresh and unlayered build scratch. All three destinations
@@ -398,8 +399,9 @@ static void mpl_pump(void)
     s_mpl_pumped = s_img_frame;
     if (s_mpj.ready) ++ep_stats.job_missed;
     s_mpj.ready = 0; /* readbacks during setup must never run the old job */
-    int left = MPL_SLICE;
-    if (s_mpl_first) { --s_mpl_first; left = MPL_FIRST; }
+    /* more where the last picture had time to spare, less where it had none (Emotion Clock) */
+    int left = (int)display_spare(MPL_SLICE / MPL_US, 300, 3000) * MPL_US;
+    if (s_mpl_first) { --s_mpl_first; left = (int)display_spare(MPL_FIRST / MPL_US, 2000, 6000) * MPL_US; }
     int turn = s_mpj.layer ? s_mpj.layer - 1 : s_mpl_turn;
     uint8_t order[MPL_MAX];
     const int rank=s_mpl_first && !demand_pressure();

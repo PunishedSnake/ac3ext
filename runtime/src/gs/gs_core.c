@@ -247,8 +247,9 @@ static uint32_t s_ref_pending, s_ref_reading, s_ref_seq[8];     /* (seq: the las
 static struct {
     int state;                          /* 1: being written, -1: it could not be repeated, and is drawn as if there were no smoothing */
     int samples, packets;
-    int t, bands, rows, y0, x1;         /* the target, the screen's bands, their rows, where the first begins; the last column */
-    uint64_t scissor;                   /* the view's own */
+    int t, bands, rows, x0, x1, y0, y1; /* the target, the screen's bands, their rows, the rectangle that is averaged */
+    int view;                           /* which part of it is drawn in (world_view) */
+    uint64_t scissor;                   /* ... as a scissor */
     uint32_t clock, arenas, fog_sets;
     int buffer[WORLD_PKTS], qwords[WORLD_PKTS];
 } s_world;
@@ -257,7 +258,7 @@ static uint16_t s_img_read[512];        /* the rows of the VRAM image it took pa
 extern uint32_t g_samples_spoiled[5];
 enum { SPOILT_SLOT, SPOILT_PALETTE, SPOILT_IMAGE, SPOILT_SIZE, SPOILT_VIEW };
 static void world_give_up(void);
-static int world_screen(void);
+static int world_screen(void), world_view(uint64_t scissor);
 /* before whatever spoils it is written */
 static inline void world_spoilt(int why)
 {
@@ -366,15 +367,23 @@ static inline int flips_open(void) { return s_flip_pending | s_flips; }
 static struct { const qword *volatile at; volatile int n, pass; volatile uint64_t fb; } s_queue[QUEUE];   /* (at NULL: a flip to fb) */
 static uint32_t s_pkt_seq[PKTS];
 static void world_move(int pass);               /* (gs_samples.c) */
+/* How long the channel is at work, a picture: VU1 and the GS behind it hold it up, so
+ * that is their work too. Kept by whoever starts a chain and whoever sees it end. */
+static volatile struct { uint32_t began, open, sum, last; } s_load;
+static inline uint32_t clock_stamp(void);
+static inline void load_end(uint32_t now) { if (s_load.open) { s_load.sum += now - s_load.began; s_load.open = 0; } }
 static inline void vif1_kick(void)               /* (interrupts off, or in a handler) */
 {
     if (s_flip_pending || (D1_CHCR & 0x100) || s_started == s_sent) return;
     const uint32_t k = s_started % QUEUE;
 #ifdef AC3_NATIVE_PS2
+    const uint32_t now = clock_stamp();
+    load_end(now);
     if (!s_queue[k].at) {                        /* (asked again in the blank, and by whoever waits) */
         if (!(*GS_REG_CSR & 2)) return;
         *GS_REG_CSR = 2;
         s_started++; s_flips--;
+        s_load.last = s_load.sum; s_load.sum = 0;
         flip_ready(s_queue[k].fb);
         return;
     }
@@ -383,6 +392,9 @@ static inline void vif1_kick(void)               /* (interrupts off, or in a han
     D1_QWC = 0;
     D1_TADR = (uint32_t)(uintptr_t)s_queue[k].at & 0x1FFFFFFF;
     s_started++;
+#ifdef AC3_NATIVE_PS2
+    s_load.began = now; s_load.open = 1;
+#endif
 #ifdef HOST_GS
     dma_channel_send_chain(DMA_CHANNEL_VIF1, (void *)s_queue[k].at, s_queue[k].n, DMA_FLAG_TRANSFERTAG, 0);
 #else
@@ -399,6 +411,7 @@ static inline void mpl_idle_packet(uint32_t start, uint32_t seq);
  * share from there, and next to nothing when a picture had none. */
 static struct { uint32_t now, last; } s_idle;
 static inline int flight_reserve(uint32_t start);
+uint32_t display_spare(uint32_t steady, uint32_t least, uint32_t most);
 static inline uint32_t clock_stamp(void)
 {
     uint32_t c;
@@ -410,6 +423,7 @@ static int vif1_done(int channel)
     (void)channel;
     if (!(D1_CHCR & 0x100)) {
         s_clock.done = clock_stamp();
+        load_end(s_clock.done);
         s_clock.seq = s_started;
         ++s_clock.serial;
     }

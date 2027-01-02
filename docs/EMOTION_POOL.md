@@ -55,6 +55,8 @@ Counters are cumulative across maps unless noted. Use differences within one boo
 | `emotion cache` | How often the price of a slot changed the choice. `forced` must be 0 |
 | `emotion clock` | Waits for the gate, what the interrupt released, timed mip work |
 | `emotion clock: flips in the queue` | Flips that waited in the DMA queue, and what the EE still waited for: a flip, lists that a picture on its way reads, a kept world. Milliseconds since the last such line, then the longest single wait of the first two in µs |
+| `emotion clock: the chain at work` | µs a picture that DMA, VU1 and GS had work for, mean and longest since the last such line. At 60 pictures 16,683 is all there is, and from 12,500 on a late picture costs a step of smoothing. PCSX2 says almost nothing here: its VU1 takes no time |
+| `edge smoothing ... fewer samples` | How often a step went down, how often up again, and pictures that had one sample although more were asked for |
 | `memory: phase` | At each change of phase: free, the largest block, the pool by owner, and what is still open from **earlier missions**. Land or mip storage there is a leak; the disc's shelves may stay |
 | `memory: mission N took` | At a mission's end: its least free memory, the pool's peak, the pressure, trims. `tools/mission_memory.py` makes a table of any number of logs |
 | `render stages` | Model bounds accepted, whole chains left out near the camera, post buffers borrowed |

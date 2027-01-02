@@ -120,7 +120,7 @@ now, or closed with the number that closed it. Times are a tick (33.4 ms) in the
 
 | Row | State |
 |---|---|
-| Emotion Clock: use idle time | **built now.** The longest idle time was the wait for the GS before each flip: 9.7 ms in the dense city. It is gone, the flip stands in the DMA queue. What waits remain are counted, and the Clock's jobs run in them |
+| Emotion Clock: use idle time | **built now.** The longest idle time was the wait for the GS before each flip: 9.7 ms in the dense city. It is gone, the flip stands in the DMA queue. What waits remain are counted, and the Clock's jobs run in them. Since 2 January it also says who gives way when a picture is late: a step of smoothing if VU1 and GS were busy, the picture between if the EE was ([rules](RENDER_CONTRACT.md)); map levels take more of a tick that has time and less of one that has none |
 | Predictive mip generation | built (U, AJ): the ground round the start, then what draws went without |
 | Texture prefetch by camera | closed (U): in flight 0 draws go without, 0 evictions |
 | Geometry shared by the two pictures | **built now**: near and far tiles, far land and cliffs are picked once for both cameras, and a batch's materials are kept. EE -2.2 ms a tick in the dense city, about -1 elsewhere ([figures](RENDER_STUDY.md#the-night-after-one-ground-for-both-pictures-p3)). One *packet* for both would give 1.8 ms more in the city, 0.4 in a canyon, and is left: origins on VU1, and textures that two pictures own |

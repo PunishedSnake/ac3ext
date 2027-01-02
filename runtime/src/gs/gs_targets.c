@@ -45,6 +45,7 @@ static void hires_bind(int t, int cx0, int cy0, int cx1, int cy1)
             s_hr_cur = t; s_scissor2 = sc;
             return;
         }
+        if (t == s_world.t && world_view(sc)) { hires_bind(t, cx0, cy0, cx1, cy1); return; }
         world_spoilt(SPOILT_VIEW);
     }
     if (s_hr_cur != t) {

@@ -346,9 +346,10 @@ static void pace_field(void)
  * stay away for two seconds, then longer: a steady 30 is better than one that
  * comes and goes. */
 uint32_t g_between_late, g_between_paused;      /* (heartbeat) */
-static int samples_wanted(void);                /* (gs_samples.c) */
+static int samples_now(void);                   /* (gs_samples.c) */
+static int s_samples_heavy;
 static void world_over(void);
-static void samples_shown(int behind);
+static void samples_shown(int behind, int fields);
 int display_room_between(void)
 {
 #ifdef AC3_TEST_SCRIPT
@@ -363,7 +364,7 @@ int display_room_between(void)
         return 1;
     }
     if (!more) return 0;
-    if (samples_wanted()) return 0;             /* (EDGE SMOOTHING gives way first: samples_shown) */
+    if (samples_now() > 1 && s_samples_heavy) return 0;     /* (EDGE SMOOTHING gives way first, where that helps: gs_quality.h) */
     good = 0;
     ++g_between_late;
     if (++lates == 4) { lates = 0; hold = pause; if (pause < 480) pause *= 2; }
@@ -936,7 +937,10 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
 
     uint32_t t1 = prof_now();
     pace_field();
-    samples_shown((int32_t)(s_vsyncs - s_due));
+    static uint32_t due;                        /* (the picture's fields: one at FRAME RATE 60) */
+    const int fields = s_due - due == 1 ? 1 : 2;
+    due = s_due;
+    samples_shown((int32_t)(s_vsyncs - s_due), fields);
     prof_add(PROF_VSYNC_WAIT, t1);
 
     s_shown = hr;

@@ -799,6 +799,41 @@ int main(void) {
     }
 }
 """)
+        run(cc, tmp, "quality", include + source("runtime/src/gs/gs_quality.h") + r"""
+/* A machine whose chain takes cost[step] of a field and whose EE is late now and then. */
+typedef struct { unsigned at[3], late, down, up; } Seen;
+static Seen fly(Quality *q, int wish, const double cost[3], int fields, int pictures, int ee_late_every) {
+    Seen s = {{0}};
+    for (int i = 1; i <= pictures; ++i) {
+        const int n = quality_samples(q, wish), step = n == 4 ? 2 : n == 2;
+        const double c = cost[step];
+        const int late = c > fields || (ee_late_every && i % ee_late_every == 0);
+        ++s.at[step]; s.late += late;
+        const int did = quality_shown(q, wish, (uint32_t)(c * QUALITY_FIELD), fields, late);
+        s.down += did < 0; s.up += did > 0;
+    }
+    return s;
+}
+int main(void) {
+    { Quality q = QUALITY_NEW; Seen s = fly(&q, 4, (double[]){.25,.4,.75}, 1, 6000, 0); assert(s.at[2] == 6000 && !s.late); }
+    /* the EE is late, the chain has time: nothing is taken away */
+    { Quality q = QUALITY_NEW; Seen s = fly(&q, 4, (double[]){.2,.35,.6}, 1, 6000, 7); assert(s.at[2] == 6000 && !s.down); }
+    /* four samples are too many, two are not: one late picture, and it stays at two */
+    { Quality q = QUALITY_NEW; Seen s = fly(&q, 4, (double[]){.35,.65,1.2}, 1, 6000, 0); assert(s.late == 1 && s.at[1] == 5999 && !s.up); }
+    /* ... and even two; the setting is two */
+    { Quality q = QUALITY_NEW; Seen s = fly(&q, 2, (double[]){.6,1.1,2.}, 1, 6000, 0); assert(s.late == 1 && s.at[0] == 5999); }
+    /* no smoothing asked for */
+    { Quality q = QUALITY_NEW; Seen s = fly(&q, 0, (double[]){.5,1.,2.}, 1, 600, 0); assert(s.at[0] == 600 && !s.down); }
+    /* out of the city again: back to four within two seconds, and there it stays */
+    { Quality q = QUALITY_NEW; fly(&q, 4, (double[]){.6,1.1,2.}, 1, 300, 0); assert(q.step == 0);
+      fly(&q, 4, (double[]){.15,.25,.45}, 1, 400, 0); assert(q.step == 2);
+      Seen s = fly(&q, 4, (double[]){.15,.25,.45}, 1, 6000, 0); assert(!s.down && s.at[2] == 6000); }
+    /* a cost that lies about itself (twice as much is three times as dear): the tries get rare */
+    { Quality q = QUALITY_NEW; Seen s = fly(&q, 4, (double[]){.2,.4,1.2}, 1, 20000, 0); assert(s.late < 30 && s.at[1] > 19900); }
+    /* at 30 pictures a second there are two fields for each */
+    { Quality q = QUALITY_NEW; Seen s = fly(&q, 4, (double[]){.6,1.,1.9}, 2, 6000, 0); assert(s.at[2] == 6000); }
+}
+""")
         run(cc, tmp, "screen_bands", include + bands + r"""
 #include <stdio.h>
 /* Whatever a box holds, the word for VU1 names the band it is seen in: else it
@@ -2055,7 +2090,7 @@ int main(void) {
 }
 """)
         run(cc, tmp, "mip_lut", source("tools/tests/mip_lut.c").replace('#include "gs_mip.h"', source("runtime/src/gs/gs_mip.h")))
-        run(cc, tmp, "mip_layers", include + demand + r"""
+        run(cc, tmp, "mip_layers", include + "static uint32_t display_spare(uint32_t steady, uint32_t least, uint32_t most) { (void)least; (void)most; return steady; }\n" + demand + r"""
 #include <stdio.h>
 #define AC3_CLOCK_H
 static int s_flip_pending; static volatile uint32_t s_started;
@@ -2292,7 +2327,7 @@ int main(void)
         # Actual layer generation, negative/positive memos, allocation and upload.
         # The footprint is synthetic. The host mocks VRAM, pins and the GS sink.
         cache = source("runtime/src/gs/gs_texcache.c")
-        run(cc, tmp, "mip_capacity", include + pool_host() + layout
+        run(cc, tmp, "mip_capacity", include + "static uint32_t display_spare(uint32_t steady, uint32_t least, uint32_t most) { (void)least; (void)most; return steady; }\n" + pool_host() + layout
             + source("game/include/ac3/far_vu.h") + source("runtime/src/gs/gs_terrain_demand.h") + r"""
 #include <stdio.h>
 #define AC3_NATIVE_PS2
