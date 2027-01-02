@@ -59,15 +59,44 @@ means of 24 ticks; before is dff478c:
 - **The plan promised 27 for the densest picture; it is 24.9** (37.5 before). Clusters end where a tile reaches other bands
   than the one before; that is worth 0.8 of it.
 - **The EE pays**: 0.4 to 0.8 ms a tick by its instructions, for asking 2,600 tiles which bands they reach. By the
-  model with cache misses it is 0.7 to 1.8, which new counts and a new order of the code should bring down.
+  model with cache misses it is 0.7 to 1.8.
+- **New counts and a new order of the code** the same night: misses of the instruction cache a picture, city 21,849 to 11,172
+  and 16,838 to 10,674, canyon 18,163 to 9,985 and 14,771 to 9,199. At 40 cycles a miss that is 1.5 to 2.9 ms a tick, which
+  none of the EE figures here hold, and two days of changes had cost it.
 - **The harness had left something out**: the packets that average the samples. All "before" figures above have them,
   the ones further up do not (1 to 2 ms a tick at 4X).
 - The pictures are the same: in 7 scenes 2X gives the same pixels or differs in up to 900 of 307,200 by one step of 31,
   4X in up to 1,500. One thing looks better than before: the heat behind the engines now bends each sample's own picture.
   It used to read the target, a mix of the samples drawn until then.
 
-Left: half of 4X's 2.9 ms of cut tiles and 2.3 of far land is work on what other bands hold; the land's pieces have only one
-height bound for the whole map. The DMA and VIF1 still bring every call to VU1 in every band (5.7 ms at 4X in the city).
+### Where the time goes now, and what is left
+
+A tick has 33.4 ms, and the EE and the chain of DMA, VU1 and GS work side by side. By the models:
+
+| ms a tick | EE | Chain at 2X | Chain at 4X | The chain's longer half |
+|---|---:|---:|---:|---|
+| City, 6600 | 18.6 | 13.3 | 22.5 | VU1 |
+| City in a fight, 6000 | 21.0 | 10.3 | 18.3 | even |
+| Canyon, 6180 | 17.1 | 7.5 | 14.8 | GS |
+| Mesa, 6500 | 11.6 | 7.7 | 15.1 | GS |
+
+The EE's 19.5 in the densest city: ground 8.7 (writing its packets 4.5, picking 3.5), the packets' frame and GS state 2.7,
+models and polygons 1.7, clouds 1.0, copies of memory 1.0 (half of it the game's RAM put aside for the picture between),
+projection 0.8, all else 3.6. VU0 does next to nothing.
+
+| # | What could be done | Gain a tick | Worth it? |
+|---|---|---|---|
+| Q1 | **VU0 picks the ground.** Tiles, bands and hidden land in microcode, 2,600 tiles a tick. The one processor that stands idle | EE 2 to 3 in the city, an estimate | the largest piece left on the EE; large work |
+| Q2 | **Quads by direction.** Of 100 quads VU1 looks at 21 face away. A steep tile's quads kept in four orders, by where it is seen from, and only the part that can face the eye sent. Costs 1 to 2 MB, and 9 are free | VU1 0.9 at 2X, 1.3 at 4X in the city, and their bus time | good, medium work |
+| Q3 | Far land with each piece's own heights instead of one bound for the map | VU1 0.3 at 2X, 1.0 at 4X | small work |
+| Q4 | The last sample drawn straight into the picture: one averaging pass less | GS 0.5, at 2X and 4X | fiddly: FRAME becomes part of a place |
+| Q5 | Only what the draw passes wrote put back after the picture between | EE 0.3 | small work |
+| Q6 | Bands skipped by the DMA, not by VU1 | at most 1.0 at 2X and 2.0 at 4X, **with every byte on the bus for free**. Really less than half | no |
+| Q7 | The depth buffer not cleared, each picture in its own slice of depth | GS 0.5 to 1.0 | no: depth has 16 bits |
+| Q8 | One packet for both pictures of a tick | EE 1.8 in the city, 0.4 elsewhere | no, as before |
+
+None of it is needed to hold 60 pictures a second in these scenes, by the models. What a console says comes first: it
+may put a bill on the table that no model has.
 
 ### The night after: one ground for both pictures (P3)
 
