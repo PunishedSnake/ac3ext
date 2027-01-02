@@ -29,13 +29,15 @@
 ; VU1 data memory: as vu1_far.vsm, and
 ;   584    (A, -A, C, -C): GS X = vx / vz A + B, Y = vy / vz C + D
 ;   585    (B - lo, hi - B, D - lo, hi - D), the range
-;   586    the same for the picture's scissor: quads wholly outside go first
+;   586    (B, -B, D, -D): with 1022 and 1023, the picture's (or the band's) least and
+;          greatest X and Y, the same for that: quads wholly outside go first
 ;   587    (sx, sy, bias x, bias y): the grid's sixteenths to the target
 ;   588    (1/2, 65520, -, Z_MEET); z: B of the depth, from 9.x
 ;   589    the output bank being filled, 1: the quad reaches across Z_MEET;
 ;          kept while a piece is drawn: the way back, the far piece's start
 ;   590    the quad's second triangle
-;   613, 792   two output banks of 179 qwords, kicked in turn
+;   613, 781   two output banks of 168 qwords, kicked in turn
+;   949 .. 969   where the picture is drawn: see vu1_far.vsm
 ;   971, 992   a polygon and the next: 7 corners of (x y z u) (r g b v) (the
 ;              four distances, turned by one at every side)
 ;   992 .. 1021   then its two pieces, two qwords a corner: the near one
@@ -49,6 +51,13 @@
 		.global	vu1_clip_start
 		.global	vu1_clip_end
 vu1_clip_start:
+	NOP					ilw.w VI05, 4(VI00)	; the bands of the screen it can reach, and this one's bit (gs_samples.c)
+	NOP					ilw.y VI06, 949(VI00)
+	NOP					NOP
+	NOP					iand VI05, VI05, VI06
+	NOP					NOP
+	NOP					ibeq VI05, VI00, done
+	NOP					NOP
 	NOP					ilw.y VI01, 4(VI00)
 	NOP					ilw.z VI06, 4(VI00)
 	NOP					ilw.x VI07, 4(VI00)
@@ -62,7 +71,14 @@ vu1_clip_start:
 	NOP					lq VF31, 588(VI00)
 	NOP					lq VF30, 12(VI00)
 	NOP					iaddiu VI08, VI00, 1
-	addx.z VF31, VF00, VF06x		NOP	; (588.z: the near depths' slope B)
+	addx.z VF31, VF00, VF06x		lq VF20, 1022(VI00)	; (588.z: the near depths' slope B)
+	NOP					lq VF21, 1023(VI00)
+	NOP					NOP
+	NOP					NOP
+	subx.x VF03, VF03, VF20x		NOP
+	addx.y VF03, VF03, VF21x		NOP
+	suby.z VF03, VF03, VF20y		NOP
+	addy.w VF03, VF03, VF21y		NOP
 	NOP					ibeq VI06, VI08, quads
 	NOP					NOP
 ; ---- the corners into view space, in place ----
@@ -94,10 +110,10 @@ quads:
 	NOP					isw.x VI04, 589(VI00)
 qloop:
 ; room for the longest quad (two triangles of 7 corners in two pieces, twice
-; with GROUND DETAIL, and two closing tags: 142 of 179)? else the bank goes
+; with GROUND DETAIL, and two closing tags: 142 of 168)? else the bank goes
 ; and the other one starts
 	NOP					ilw.x VI06, 589(VI00)
-	NOP					iaddiu VI07, VI00, 37
+	NOP					iaddiu VI07, VI00, 26
 	NOP					NOP
 	NOP					NOP
 	NOP					isub VI08, VI03, VI06
@@ -109,9 +125,17 @@ qloop:
 	NOP					NOP
 	NOP					sq VF30, 0(VI03)
 	NOP					NOP
+	NOP					ilw.x VI07, 949(VI00)	; once for every place the picture is drawn at (gs_samples.c)
+	NOP					iaddiu VI08, VI00, 950
+kick1:
+	NOP					xgkick VI08
+	NOP					iaddiu VI08, VI08, 5
 	NOP					xgkick VI04
+	NOP					NOP
+	NOP					ibne VI08, VI07, kick1
+	NOP					NOP
 turn:
-	NOP					iaddiu VI07, VI00, 1405
+	NOP					iaddiu VI07, VI00, 1394
 	NOP					isub VI03, VI07, VI06
 	NOP					iadd VI04, VI03, VI00
 	NOP					isw.x VI03, 589(VI00)
@@ -205,7 +229,15 @@ room:
 	NOP					NOP
 	NOP					sq VF30, 0(VI03)
 	NOP					iaddiu VI03, VI03, 1
+	NOP					ilw.x VI07, 949(VI00)	; once for every place the picture is drawn at (gs_samples.c)
+	NOP					iaddiu VI08, VI00, 950
+kick2:
+	NOP					xgkick VI08
+	NOP					iaddiu VI08, VI08, 5
 	NOP					xgkick VI04
+	NOP					NOP
+	NOP					ibne VI08, VI07, kick2
+	NOP					NOP
 nochunk:
 	NOP					iadd VI12, VI10, VI10
 	NOP					iadd VI12, VI12, VI12
@@ -355,7 +387,15 @@ next:
 	NOP					NOP
 	NOP					sq VF30, 0(VI03)
 	NOP					NOP
+	NOP					ilw.x VI07, 949(VI00)	; once for every place the picture is drawn at (gs_samples.c)
+	NOP					iaddiu VI08, VI00, 950
+kick3:
+	NOP					xgkick VI08
+	NOP					iaddiu VI08, VI08, 5
 	NOP					xgkick VI04
+	NOP					NOP
+	NOP					ibne VI08, VI07, kick3
+	NOP					NOP
 done:
 	NOP[E]					NOP
 	NOP					NOP

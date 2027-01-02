@@ -340,6 +340,12 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
 #ifdef AC3_NATIVE_PS2
         ++hw_stats.model_ee;
 #endif
+        if (world_kept() && s_dir_draws != 1) {         /* (by the EE's own hand, and its state is not all there: once more, with all of it) */
+            world_direct();
+            have_state = s_nlast.valid = 0;
+            --li;
+            continue;
+        }
         qword *qw = ad_reserve(1 + n * (tex ? 3 : 2));
         const uint64_t prim = prim_bits(quad ? 4 : 3, &p);
         AD_PUT(qw, GS_REG_PRIM, persp ? prim & ~(1ull << 8) : prim);   /* FST off: ST and Q */

@@ -127,13 +127,13 @@ VU1 does the rest.
 
 | Program | Work | Instructions |
 |---|---|---|
-| `vu1_far.vsm` | whole ground tiles, near and far | 420 |
-| `vu1_clip.vsm` | tiles that reach behind the camera: cut on VU1 | 602 |
-| `vu1_land.vsm` | far land from grids baked when the map loads | 82 |
-| `vu1_mesh.vsm` | the far land's cliffs and odd pieces | 62 |
-| `vu1_tris.vsm` | batches of triangles (models) | 66 |
+| `vu1_far.vsm` | whole ground tiles, near and far | 466 |
+| `vu1_clip.vsm` | tiles that reach behind the camera: cut on VU1 | 636 |
+| `vu1_land.vsm` | far land from grids baked when the map loads | 96 |
+| `vu1_mesh.vsm` | the far land's cliffs and odd pieces | 76 |
+| `vu1_tris.vsm` | batches of triangles (models) | 80 |
 
-All five stay in VU1's memory together (1,232 of 2,048 instructions). The two
+All five stay in VU1's memory together (1,354 of 2,048 instructions). The two
 loops for the far land are overlapped by a tool of our own (`tools/vu_loop.py`):
 36 cycles a vertex instead of 127, and 51 instead of 170, by count.
 

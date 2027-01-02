@@ -294,7 +294,14 @@ def main():
     # EDGE SMOOTHING's notes of who reads and overwrites GS memory (gs_core.c): flight_passes.py tests them
     include += ("#define world_reuses(...) ((void)0)\n#define world_spoilt(...) ((void)0)\n"
                 "#define world_reads_image(...) ((void)0)\n#define world_writes_image(...) ((void)0)\n"
-                "#define world_reads_fog(...) ((void)0)\n#define world_loads_fog(...) ((void)0)\n")
+                "#define world_reads_fog(...) ((void)0)\n#define world_loads_fog(...) ((void)0)\n"
+                "#define draw_begin() ((void)0)\n")
+    # ... and the screen's bands (gs_bands.h)
+    bands = ("#include <math.h>\n#include \"" + (ROOT / "game/include/ac3/far_vu.h").as_posix() + "\"\n"
+             + region(source("runtime/src/gs/gs_vu1.c"), "#define VU_PLACES", "\n") + "\n"
+             + "static int s_kept, s_sfy = 65536;\nstatic inline int world_kept(void) { return s_kept; }\n"
+             + "static struct { int t, bands, rows, y0; } s_world;\nstatic struct { int y; } s_hr[2];\n"
+             + source("runtime/src/gs/gs_bands.h"))
     with tempfile.TemporaryDirectory() as tmp:
         check_heartbeat(cc, tmp)
         check_trials(cc, tmp, include)
@@ -792,8 +799,65 @@ int main(void) {
     }
 }
 """)
-        run(cc, tmp, "overflow_runs", include
-            + source("game/include/ac3/far_vu.h") + r"""
+        run(cc, tmp, "screen_bands", include + bands + r"""
+#include <stdio.h>
+/* Whatever a box holds, the word for VU1 names the band it is seen in: else it
+ * would be missing there. And it is worth asking: most boxes do not reach all. */
+static uint32_t seed = 1;
+static float any(float lo, float hi) { seed = seed * 1664525u + 1013904223u; return lo + (hi - lo) * (float)(seed >> 8) / 16777216.0f; }
+int main(void) {
+    BandLines b;
+    unsigned asked = 0, less = 0;
+    band_view(&b, (const float[3][3]){{1,0,0},{0,1,0},{0,0,1}}, 256, 120);
+    assert(band_tile(&b, 0, 5000, -1, 1) == BANDS_ALL);           /* (no bands) */
+    s_kept = 1;
+    for (int i = 0; i < 60000; ++i) {
+        const int n = i & 1 ? 4 : 2, lower = i >> 1 & 1, kind = i % 3;
+        s_sfy = i & 4 ? 2 * 65536 : 65536;
+        s_world.rows = 512 / n; s_world.y0 = lower ? 120 * (s_sfy >> 16) : 0;
+        const int rows = (lower ? 120 : 240) * (s_sfy >> 16);
+        s_world.bands = (rows - 1 + s_world.rows) / s_world.rows;
+        s_hr[0].y = i & 8 ? 256 : 0;
+        const float p = any(-1.5f, 1.5f), l = any(-3.1f, 3.1f), w = any(-3.1f, 3.1f), k = any(0.9f, 1.3f);      /* (the screen's height has a scale of its own) */
+        const float cp = cosf(p), sp = sinf(p), cl = cosf(l), sl = sinf(l), cw = cosf(w), sw = sinf(w);
+        const float r[3][3] = { { cl * cw + sl * sp * sw, -cl * sw + sl * sp * cw, sl * cp },
+                                { k * (cp * sw), k * (cp * cw), k * -sp },
+                                { -sl * cw + cl * sp * sw, sl * sw + cl * sp * cw, cl * cp } };
+        const float h = any(150, 600), middle = s_hr[0].y + any(60, 180);
+        band_view(&b, r, h, middle);
+        int8_t top, foot;
+        far_vu_heights(any(0, 1) < 0.05f ? 1e9f : 1000, any(-3000, 200), any(-200, 3000), &top, &foot);
+        const float size = any(0, 1) < 0.3f ? 3000 : 30000;
+        const int32_t at[3] = { (int32_t)any(-size, size), (int32_t)any(-6000, 6000), (int32_t)any(-size, size) };
+        float o[3] = { (float)at[0], (float)at[1], (float)at[2] };
+        const int turn = i >> 4 & 1, count = 1 + i % 79;
+        const float cell = (float)(256 << (i >> 5 & 3)), a[3] = { turn ? cell : 0, 0, turn ? 0 : cell }, c[3] = { turn ? 0 : -cell, 0, turn ? cell : 0 }, height = any(100, 3000);
+        uint32_t bits;
+        if (kind == 0) bits = band_ground(&b, at, top, foot);
+        else if (kind == 1) bits = band_tile(&b, r[1][0] * o[0] + r[1][1] * o[1] + r[1][2] * o[2], r[2][0] * o[0] + r[2][1] * o[1] + r[2][2] * o[2], top, foot);
+        else bits = band_strip(&b, o, a, c, (float)count, height);
+        assert(bits == BANDS_ALL || !(bits & ~(((1u << s_world.bands) - 1) << 8)));
+        ++asked; less += bits != ((1u << s_world.bands) - 1) << 8 && bits != BANDS_ALL;
+        for (int j = 0; j < 40; ++j) {
+            float x, y, z;
+            if (kind < 2) {
+                const float t = any(0, 6.2832f), e = any(0, 1) < 0.5f ? FAR_VU_AROUND : any(0, FAR_VU_AROUND);
+                x = o[0] + e * cosf(t); z = o[2] + e * sinf(t); y = o[1] + 64.0f * (top | foot ? any(top, foot) : any(-100, 100));
+            } else {
+                const float t = any(0, 1), e = any(0, (float)count);
+                x = o[0] + t * a[0] + e * c[0]; z = o[2] + t * a[2] + e * c[2]; y = o[1] + any(-height, height);
+            }
+            const float vy = r[1][0] * x + r[1][1] * y + r[1][2] * z, vz = r[2][0] * x + r[2][1] * y + r[2][2] * z;
+            if (vz < 16) continue;
+            const float row = (h * vy / vz + middle - s_hr[0].y) * (s_sfy >> 16) - s_world.y0 + any(0, 1);     /* (a sample's place) */
+            if (row < 0 || row >= rows) continue;
+            assert(bits >> (8 + (int)row / s_world.rows) & 1);
+        }
+    }
+    if (less <= asked / 4) { printf("%u of %u reach less than all\n", less, asked); abort(); }
+}
+""", libs=["-lm"])
+        run(cc, tmp, "overflow_runs", include + bands.replace(source("game/include/ac3/far_vu.h"), "") + r"""
 typedef int RasterState;
 #define AC3_TEST_SCRIPT 1
 #define Z_MEET 2048.0f
@@ -897,9 +961,11 @@ static inline uint32_t tile_model(uint32_t models, uint32_t number) { (void)mode
 typedef uint8_t u8;
 typedef uint16_t u16;
 typedef int16_t s16;
+typedef int8_t s8;
 typedef uint32_t u32;
 typedef int32_t s32;
 typedef uint64_t u64;
+#include """ + '"' + (ROOT / "game/include/ac3/far_vu.h").as_posix() + '"' + r"""
 #include <""" + (ROOT / "game/include/ac3/far_mesh.h").as_posix() + r""">
 #define memalign(align, size) malloc(size)   /* (no malloc.h on macOS; 16 bytes are malloc's own) */
 #define FM_MAX_VERTS 12288
@@ -1153,6 +1219,7 @@ int main(void) {
 #include <""" + (ROOT / "game/include/ac3/far_mesh.h").as_posix() + r""">
 typedef struct { uint64_t lo, hi; } __attribute__((aligned(16))) qword;
 typedef struct { int off_x, off_y; } RasterState;
+""" + bands + r"""
 static qword s_pkt[1][400000];
 static int s_cur, s_n, s_after_vu, s_state_epoch;
 static void room(int n) { assert(s_n+n<400000); }
@@ -1233,7 +1300,7 @@ int main(void) {
         uint32_t n=0, runs=0;
         for (int i=0;i<quads;i++) {
             const int len=1+(i*2654435761u>>29)*(i%5?1:17), tile=(int)runs/3;          /* runs of 1 to 120 faces, three a tile */
-            if (!i || (uint32_t)(run[runs-1].n/4)>=(uint32_t)len) run[runs++]=(FarPatchRun){q[i][0],c[i],0,{tile*2048-90000,-777,50000-tile*2048}};
+            if (!i || (uint32_t)(run[runs-1].n/4)>=(uint32_t)len) run[runs++]=(FarPatchRun){.corners=q[i][0],.rgb=c[i],.at={tile*2048-90000,-777,50000-tile*2048}};
             FarPatchRun *r=&run[runs-1]; r->n+=4;
             if (i) { v[n]=v[n-1]; n+=2; }
             for (int k=0;k<4;k++,n++) {
@@ -1249,7 +1316,7 @@ int main(void) {
         s_n=0; far_mesh_vu(NULL,v,n,&len,1,NULL,FAR_MESH_PRIM); vif(0);
         const int copied=s_n;
         places[0]=q; place_bytes[0]=sizeof q; places[1]=c; place_bytes[1]=sizeof c;
-        s_n=1; s_cnt=0; s_ref_qw=0; far_patch_runs(&f,&s); dma_play(); vif(1);
+        s_n=1; s_cnt=0; s_ref_qw=0; { BandLines reach={0}; far_patch_runs(&f,&s,&reach); } assert(((const uint32_t *)&s_pkt[0][2])[1]==BANDS_ALL); dma_play(); vif(1);
         assert(ntri[0]==2*quads && ntri[1]==2*quads && !memcmp(tri[0],tri[1],ntri[0]*sizeof(Tri)));
         (void)copied;
     }
@@ -1477,22 +1544,21 @@ int main(void) {
     vary(70,1,1,1,0); assert(g_quad_spills==1);
 }
 """)
-        run(cc, tmp, "terrain_chunks", include + r"""
+        run(cc, tmp, "terrain_chunks", include + bands + r"""
 #define Z_MEET 2048.0f
-#define FAR_VU_QUAD_WORDS 9
-typedef struct { const uint32_t *quads; uint32_t nq, nv, fade, material_mask, packed, clip; } FarVuTile;
 static int s_vuf_near;
 """ + region(far, "#define VUF_CONSTS", "void gsb_vu_far(") + r"""
 int main(void)
 {
     uint32_t src[9]={0x03020100,0,0,0,0,0,0,0,0x205}, total;
     FarVuTile tiles[25];
-    for(int i=0;i<25;i++) tiles[i]=(FarVuTile){src,1,6,0,0};
+    for(int i=0;i<25;i++) tiles[i]=(FarVuTile){.quads=src,.nq=1,.nv=6};
     int pending=0;
-    assert(!vuf_bank(&pending,13,13,0));
-    assert(vuf_bank(&pending,13,13,0)==192);
-    assert(!vuf_bank(&pending,7,7,1));
-    assert(!vuf_bank(&pending,8,8,1) && !pending);
+    assert(!vuf_bank(&pending,10,10,0));
+    assert(vuf_bank(&pending,10,10,0)==192);
+    assert(!vuf_bank(&pending,5,5,1));
+    assert(!vuf_bank(&pending,6,6,1) && !pending);            /* (more than a bank) */
+    assert(!vuf_bank(&pending,10,10,0) && !vuf_bank(&pending,11,11,0) && !pending);
     assert(!vuf_bank(&pending,1,1,0));
     assert(!vuf_bank(&pending,12,24,0) && !pending);
     uint8_t ops[8]={2};
@@ -1526,12 +1592,12 @@ int main(void)
     tiles[1].nv=9;
     tiles[1].nv=0;
     assert(vuf_group(tiles,25,12,&total)==1);
-    for(int i=0;i<25;i++) tiles[i]=(FarVuTile){src,8,24,0,0};
+    for(int i=0;i<25;i++) tiles[i]=(FarVuTile){.quads=src,.nq=8,.nv=24};
     assert(vuf_group(tiles,25,24,&total)==3 && total==24);
     assert(vuf_group(tiles,25,12,&total)==1 && total==8);
     for(int i=0;i<25;i++) tiles[i].nq=1;
     assert(vuf_group(tiles,25,24,&total)==8 && total==8);
-    for(int i=0;i<3;i++) tiles[i]=(FarVuTile){src,11,104,0,0};
+    for(int i=0;i<3;i++) tiles[i]=(FarVuTile){.quads=src,.nq=11,.nv=104};
     assert(vuf_group(tiles,3,24,&total)==2 && total==22);
     assert(vuf_group(tiles,3,12,&total)==1);
     tiles[0].nv=tiles[1].nv=105;
@@ -1540,7 +1606,7 @@ int main(void)
     for (int detail = 0; detail <= 1; ++detail) {
         uint32_t chunk = detail ? VUF_CHUNK_D : VUF_CHUNK;
         for (uint32_t n = 1; n <= 8192; ++n) {
-            FarVuTile tile = { words, n };
+            FarVuTile tile = { .quads = words, .nq = n };
             uint32_t first = vuf_first(&tile, chunk);
             assert(first == (n < chunk ? n : chunk));
             assert(first == n || (first * FAR_VU_QUAD_WORDS) % 4 == 0);
@@ -1946,7 +2012,7 @@ int main(void) {
     demand_request(2); demand_reset(); assert(!s_demand.requests);
     ep_sample(7,100); assert(demand_pressure());
     ep_sample(60,100); assert(!demand_pressure());
-    t.o[2]=1024; t.radius=256;
+    t.o[2]=1024; t.radius=1;              /* (256 units) */
     assert(demand_near(&f,&t,1,65536));
     t.o[2]=2816;
     assert(!demand_near(&f,&t,1,65536));  /* sphere crosses the safety margin */
@@ -1959,7 +2025,7 @@ int main(void) {
     f.r[2][2]=1; t.radius=0; assert(!demand_near(&f,&t,1,65536));
     /* said of a tile, it holds for its farthest corner: a quarter short of the first smaller level */
     unsigned yes=0;
-    t.radius=256;
+    t.radius=1;
     for (int i=1;i<60000;i+=53) {
         t.o[2]=(float)i;
         if (demand_near(&f,&t,1,65536)) { ++yes; assert(t.o[2]+10 < 32.f*f.h); }
@@ -2913,7 +2979,7 @@ int main(void){
 typedef struct { uint64_t lo, hi; } qword;
 static volatile uint32_t s_sent, s_started;
 enum { PKTS=4, WORLD_OFFSETS=4, DMA_CHANNEL_VIF1=1, DMA_FLAG_TRANSFERTAG=1 };
-static uint64_t world_place(int n,int p){(void)n;return (uint64_t)p;}
+static void world_move(int pass){(void)pass;}
 static uint32_t D1_CHCR_, t, dma_end, gs_end; static uint64_t csr; static int gs_busy, blank, dis;
 static uint64_t shown; static uint32_t shown_at=UINT32_MAX, s_vsyncs, started_of; static int finish_of;
 static struct { uint32_t flips,release; } s_clock;
@@ -3571,7 +3637,11 @@ static uint32_t clock_stamp(void) { return 0; }
 #define EIntr() 0
 #define ExitHandler() ((void)0)
 #define SyncDCache(a,b) ((void)0)
-uint32_t g_samples_spoiled[4];
+uint32_t g_samples_spoiled[5];
+static int s_dir=-1, s_dir_draws;
+static void world_give_up(void){abort();}
+static void world_single(void){abort();}
+static void world_move(int pass){(void)pass;abort();}   /* (gs_samples.c; no world is kept here) */
 static int waits, sends, refs, last_n;
 static uint32_t d1[16];                       /* VIF1's channel: busy from a send until time passes */
 static uint32_t prof_now(void){ if (d1[0] & 0x100) { d1[0] = 0; ++waits; } return 0; }
@@ -3581,7 +3651,6 @@ static void close_direct(void){}
 """ + region(core, "typedef struct { uint64_t lo, hi; }", "static int s_ref_dirty;")
     + region(core, "static int s_after_vu;", "static int s_stream_finished;") + r"""
 static int s_stream_finished;
-static inline uint64_t world_place(int n, int pass) { return 0; }      /* (gs_samples.c; no world is kept here) */
 static void dma_channel_send_chain(int ch, qword *p, int n, int flags, int x);
 """ + region(core, "static inline void vif_qword(", "static void gsb_vu_close(void);")
     + (region(core, "#define D1_CHCR", '#include "gs_clock.h"') + region(core, "static int vif1_done(", "static void close_tag(")).replace("0x10009000)", "&d1[0])").replace("0x10009020)", "&d1[1])").replace("0x10009030)", "&d1[2])") + r"""

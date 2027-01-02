@@ -392,24 +392,40 @@ the same picture twice. It only sees what its RAM images lead to. A test build
 looks at every picture between of a real run: `between check:` in the log names
 each word of the game's RAM that was not put back.
 
-**A world that is drawn more than once.** With EDGE SMOOTHING the packets
-between `gsb_world_begin` (gpu.c) and the HUD's entry are queued two or four
-times (`gs_samples.c`). So, in the world:
+**A world that is drawn in bands.** With EDGE SMOOTHING the screen is drawn in two
+(2X) or four (4X) bands of whole GS pages, one after the other. The packets between `gsb_world_begin`
+(gpu.c) and the HUD's entry are queued once a band (`gs_samples.c`), and every primitive in them is given to
+the GS once a sample, each time at another place: a *place* is a packet of five quadwords with XYOFFSET
+and SCISSOR of both contexts. The samples of a band lie under one another in W and in the one depth
+buffer; then they are averaged into the picture. So, in the world:
 
 - a packet may lean only on what the same world set before it: a new register
   shadow, or a new note of what VU1's memory holds, is forgotten in
   `gsb_world_begin` with the others;
+- a VU1 program kicks what it made once a place: the loop runs from `VU_PLACES` + 1 to the address in
+  `VU_PLACES`.x. Outside a kept world there is one, empty place (`places_none`). Five programs, one rule:
+  a new one has the same loop;
+- a call to VU1 names the bands it can reach (`gs_bands.h`), and is over after seven instructions in the others.
+  The word may name a band too many, never one too few: `BANDS_ALL` where nothing is known. `screen_bands` in
+  ps2_runtime_regression.py tries the boxes at random;
+- what the EE gives the GS itself (sprites, lines, clouds, polygons) is read once a sample, by reference.
+  Such a piece has to bring all the state its primitives need, so whoever draws that way calls
+  `draw_begin()` **before** it looks at any state shadow;
+- XYOFFSET, SCISSOR and FRAME are the places' and the world's: only `hires_bind` writes them, and `world_frame`
+  where a mask is wanted (it notes where, since a world that cannot be repeated goes to the picture itself);
+- the picture so far is in no one place. Who wants to read it as a texture asks for each sample's own
+  (`world_screen`: the engines' heat haze) in context 1, or gives the bands up (`world_spoilt(SPOILT_VIEW)`);
 - whoever overwrites a texture, a palette or a row of the VRAM image in GS
   memory calls `world_reuses` or `world_spoilt` (gs_core.c), or the second
-  pass reads the new one from the start;
-- what a packet reads in place stays as it is until the last pass has gone
+  band reads the new one from the start. What there is of the world is then drawn once, without smoothing;
+- what a packet reads in place stays as it is until the last band has gone
   (`s_ref_seq`, by arena);
-- what the other passes need to know of the packets lies in `s_moves`, twice: one world may still be
-  drawn while the EE writes the next. Whoever changes a side packet (`sides_make`) waits for the DMA first;
-- XYOFFSET_2 of a target is written by `hires_bind` alone.
+- each band's places are worked out when the world begins (`s_moves`, twice: one world may still be
+  drawn while the EE writes the next) and copied to where packets and VU1 read them by the interrupt that
+  starts the band's first packet (`world_move`), past the cache.
 
-`flight_passes.py` tests it: the passes in one place, everything drawn compared
-with all it depends on.
+`flight_passes.py` tests it: every band and sample the whole picture in one place, everything drawn compared
+with all it depends on, and every piece read again with its first time.
 
 **Projection and rounding.** Everything the EE projects goes through one
 place, `geom_project` and `geom_project3` (`game/logic/geom.h`,
@@ -489,8 +505,9 @@ an ace's aircraft (`logic/skins.c`); `wing_planes.c` hands out the others.
 **VU memory and microprograms.** `vu1_tris` row 2 is (su, sv, 16, 16384):
 S and T per texel are per batch (`gsb_vu_open`), a PS1 page 1/256, a cached
 image its own size. Micro memory: tris 0, far 512,
-mesh 1024, land 1152, clip 1288 to 1889 of 2048 (`gs_vu1.c`). Data
-memory is 1024 qwords; each `.vsm` header lists its layout. The loops of
+mesh 1024, land 1152, clip 1288 to 1923 of 2048 (`gs_vu1.c`). Data
+memory is 1024 qwords; each `.vsm` header lists its layout. All keep off 949 to 969 (the samples' places)
+and 1022, 1023 (the picture's bounds, or the band's). The loops of
 `vu1_mesh.vsm`, `vu1_land.vsm` and `vu1_far.vsm` are generated: change the operations in the
 comments and run `tools/vu_loop.py` over the file (selftest.py compares), then
 `tools/tests/vu_compare.py` against the version before. Overlapped loops store

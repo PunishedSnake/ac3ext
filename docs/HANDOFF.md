@@ -1,6 +1,22 @@
 # Handoff: taking over AC3ext development
 
-## Start here, the night of 1 January 2027: both pictures of a tick take one ground
+## Start here, 2 January 2027: smoothing in bands
+
+EDGE SMOOTHING no longer sends the world through VU1 once a sample. The screen is drawn in 2 or 4 bands, and VU1 gives each
+primitive to the GS 2 or 4 times. 4X holds its blanks in the dense city by the model: [figures](RENDER_STUDY.md#2-january-2027-smoothing-in-bands-p2).
+Rules for whoever draws in the world: [contract, "A world that is drawn in bands"](RENDER_CONTRACT.md). The three that bite:
+
+* **`draw_begin()` before any look at a state shadow** in everything the EE draws itself. Forgotten, a sprite has another
+  sample's state in every sample but the first. The host's `flight_passes.py` finds it.
+* **A call to VU1 carries its bands** (`gs_bands.h`). A new kind of call says `BANDS_ALL` until it knows better.
+* **The picture so far lies in no one place.** Who wants it as a texture uses `world_screen`, as the heat haze does, or the
+  world is drawn once and unsmoothed.
+
+Log: `edge smoothing cumulative pictures ... a look at the picture` counts worlds that were drawn once, by cause. In flight only
+the first picture should be one. **Not tested on a console**: PCSX2's GS takes no time, and a kick that has to wait for the one
+before is where a mistake in the new loops would show.
+
+## The night of 1 January 2027: both pictures of a tick take one ground
 
 On top of the evening's work below. With FRAME RATE 60 the picture between picks the ground for both cameras:
 near tiles, far tiles, far land, cliffs (`g_ground`, `ground_pair`, `far_mesh_again`). A batch's materials are kept whole

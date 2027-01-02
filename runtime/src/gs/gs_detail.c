@@ -174,10 +174,13 @@ static void detail_context(int blk, int k)
 #ifdef AC3_NATIVE_PS2
     ++hw_stats.detail_setups;
 #endif
-    qword *q = ad_reserve(12);
-    AD_PUT(q, GS_REG_FRAME_1, now.frame);
-    AD_PUT(q, GS_REG_XYOFFSET_1, now.offset);
-    AD_PUT(q, GS_REG_SCISSOR_1, now.scissor);
+    if (world_kept()) world_frame(1, 0xFF000000ull << 32);      /* (its offset and scissor are its samples') */
+    else {
+        ad(GS_REG_FRAME_1, now.frame);
+        ad(GS_REG_XYOFFSET_1, now.offset);
+        ad(GS_REG_SCISSOR_1, now.scissor);
+    }
+    qword *q = ad_reserve(9);
     AD_PUT(q, GS_REG_ZBUF_1, now.zbuf);
     AD_PUT(q, GS_REG_TEST_1, GS_SET_TEST(0, 0, 0, 0, 0, 0, 1, 2));             /* Z: greater or equal */
     AD_PUT(q, GS_REG_FBA_1, 0);

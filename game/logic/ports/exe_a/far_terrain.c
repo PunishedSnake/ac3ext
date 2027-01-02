@@ -68,7 +68,7 @@ int g_view_distance;          /* VIEW DISTANCE: 0 the original's, 1 extended */
  * costs more to unpack than to project). */
 typedef struct { float x, y, z, w; } __attribute__((aligned(16))) FtVertex;   /* (a VU0 vector) */
 typedef struct { u8 idx[4]; u32 uv0, uv1, uv23, rgbc, col[3]; } FtQuad;
-typedef struct { u32 addr, v0, q0; u16 nv, nq, flat_count : 15, mat_over : 1, packed, material_mask; u8 table, radius256; float reach; /* its quads' centres, from its origin */ } FtModel;
+typedef struct { u32 addr, v0, q0; u16 nv, nq, flat_count : 15, mat_over : 1, packed, material_mask; u8 table, radius256; s8 top, foot; float reach; /* its quads' centres, from its origin */ } FtModel;
 #define FT_VPOOL 24576
 #define FT_QPOOL 16384
 _Static_assert(FT_QPOOL <= UINT16_MAX, "FarVuTile quad count");
@@ -260,13 +260,17 @@ static const FtModel *model_of(u32 index, u32 addr)
      * occupies model padding and travels with every copy of the tile. */
     m->radius256 = 0;
     {
-        float r2 = 0;
+        float r2 = 0, around = 0, top = 0, foot = 0;
         for (u32 j = 0; j < nverts; ++j) {
             const FtVertex *v = &s_vpool[s_vused + j];
-            const float d = v->x*v->x + v->y*v->y + v->z*v->z;
+            const float across = v->x*v->x + v->z*v->z, d = across + v->y*v->y;
             if (d > r2) r2 = d;
+            if (across > around) around = across;
+            if (v->y < top) top = v->y;
+            if (v->y > foot) foot = v->y;
         }
         m->radius256 = (u8)(1 + ((u32)(sqrtf(r2) + 4.f) >> 8));
+        far_vu_heights(around, top, foot, &m->top, &m->foot);
     }
     pack_model(m);
     s_vused += nverts;
@@ -673,7 +677,7 @@ static void near_tile_whole(const FtModel *m, const u32 (*quads)[FAR_VU_QUAD_WOR
     t->o[0] = (float)ox; t->o[1] = (float)oy; t->o[2] = (float)oz;
     t->fade = near_fade(oz, clip);
     t->packed = 0;
-    t->verts = &s_vpool[m->v0].x; t->nv = m->nv; t->radius = (u16)m->radius256 << 8;
+    t->verts = &s_vpool[m->v0].x; t->nv = m->nv; t->radius = m->radius256; t->top = m->top; t->foot = m->foot;
     t->quads = (const uint32_t *)quads[0]; t->nq = m->nq;
 }
 
@@ -816,7 +820,7 @@ int near_vu_tile(u32 index, u32 addr, s32 ox, s32 oy, s32 oz, int clip)
         t->o[0] = (float)ox; t->o[1] = (float)oy; t->o[2] = (float)oz;
         t->fade = near_fade(oz, clip);
         t->packed = 0;
-        t->verts = &s_vpool[m->v0].x; t->nv = m->nv; t->radius = (u16)m->radius256 << 8;
+        t->verts = &s_vpool[m->v0].x; t->nv = m->nv; t->radius = m->radius256; t->top = m->top; t->foot = m->foot;
         t->quads = direct[k] ? (const uint32_t *)quads[first[k]]
                               : (const uint32_t *)s_nquad[s_nbuf][cursor[k]];
         t->nq = size[k];
@@ -1623,7 +1627,7 @@ void far_terrain(u32 position, bool on, s32 near_cut)
                 dst->packed = m->packed != 0;            /* (a place in the pool, into one bit) */
                 dst->fade = (u8)fade;
                 dst->verts = dst->packed ? (const void *)&s_packed[m->packed] : (const void *)&s_vpool[m->v0];
-                dst->nv = m->nv; dst->radius = (u16)m->radius256 << 8; dst->table = m->table; dst->clip = 0;
+                dst->nv = m->nv; dst->radius = m->radius256; dst->top = m->top; dst->foot = m->foot; dst->table = m->table; dst->clip = 0;
                 dst->quads = (const uint32_t *)s_vq[m->q0]; dst->nq = m->nq;
                 st_verts += m->nv; st_quads += m->nq;
                 if (varied) vary_detail(dst, m, x, z, s_nbuf, &end);

@@ -33,6 +33,7 @@ void gsb_rect_rec(RasterState *rs, const GsRect *t)
     squeeze_begin(rs);
     if (s_sq && s_sq_part != 1 && w >= rs->clip_x1 - rs->clip_x0 + 1) s_sq = s_sq_part ? 0x10000 : 0;   /* (full-width bars stay) */
     if (s_sq && fbtex_of(&p) >= 0) s_sq = 0;          /* (the screen as a texture: an effect over all of it) */
+    draw_begin();
     if (!state_again(rs, &p, 1)) {
         apply_state(rs, &p, 1);
         if (s_hr_draw < 0) return;                   /* outside every target */
@@ -84,6 +85,7 @@ int gsb_dots(RasterState *rs, const uint32_t *w, uint32_t n)
     for (uint32_t i = 1; i < n; ++i) if (w[2 * i] >> 24 != op) return 0;
     PrimState p = { 0, 0, (op & 0x02) != 0, 0, 0, rs->tp_x, rs->tp_y, rs->tp_depth, rs->clut_x, rs->clut_y };
     squeeze_begin(rs);
+    draw_begin();
     if (!state_again(rs, &p, 1)) {
         apply_state(rs, &p, 1);
         if (s_hr_draw < 0) return !g_gs_dropped;     /* outside every target */
@@ -130,6 +132,7 @@ void gsb_line(RasterState *rs, const GsLine *line)
     int dx = x1 - x0, dy = y1 - y0;
     if (dx > 1023 || dx < -1023 || dy > 511 || dy < -511) return;
     squeeze_begin(rs);
+    draw_begin();
     if (!state_again(rs, &p, 2)) {
         apply_state(rs, &p, 0);
         if (s_hr_draw < 0) return;                   /* outside every target */
@@ -213,6 +216,7 @@ int gsb_copy(int sx, int sy, int dx, int dy, int w, int h, int mask_set)
     if (w <= 0 || h <= 0) return 0;
     const int ts = target_holding(sx, sy, w, h), td = target_holding(dx, dy, w, h);
     DBG_TRACE("copy %d,%d -> %d,%d %dx%d t%d -> t%d", sx, sy, dx, dy, w, h, ts, td);
+    if (td >= 0 || (ts >= 0 && (h != 1 || ts != s_world.t))) world_spoilt(SPOILT_VIEW);      /* (the picture is in no place for that yet) */
     if (ts >= 0 && td >= 0 && scale_whole() && (sxp(w) & 3) == 0) {
         const HiresTarget *a = &s_hr[ts], *b = &s_hr[td];
         const int ax = sxp(sx - a->x), ay = syp(sy - a->y);

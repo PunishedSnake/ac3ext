@@ -63,7 +63,7 @@ u32 display_spare(u32 steady, u32 least, u32 most);
 /* corners: (-x,-z) (+x,-z) (-x,+z) (+x,+z); edge: the same from the nearest
  * vertex alone; top, foot: the model's height extremes (y down); middle: the
  * lowest point of its middle (land_hide.h) */
-typedef struct { u32 addr; s16 corner[4], edge[4]; u32 rgb; s16 top, foot, middle; u8 state, cliff, solid; } FmModel;
+typedef struct { u32 addr; s16 corner[4], edge[4]; u32 rgb; s16 top, foot, middle; u8 state, cliff, solid; s8 high, low; } FmModel;
 static FmModel s_fm[MAP_TILES];
 u32 g_land_lower, g_land_hidden;
 s32 g_land_view[6];
@@ -301,7 +301,14 @@ static int summarize(FmModel *m, u32 addr)
         if (h > s_height_bound) s_height_bound = h;
     }
     m->top = 0x7FFF; m->foot = -0x8000;
-    for (s32 i = 0; i < nv; ++i) { if (vy[i] < m->top) m->top = vy[i]; if (vy[i] > m->foot) m->foot = vy[i]; }
+    float around = 0;
+    for (s32 i = 0; i < nv; ++i) {
+        if (vy[i] < m->top) m->top = vy[i];
+        if (vy[i] > m->foot) m->foot = vy[i];
+        const float across = (float)vx[i] * (float)vx[i] + (float)vz[i] * (float)vz[i];
+        if (across > around) around = across;
+    }
+    far_vu_heights(around, (float)m->top, (float)m->foot, &m->high, &m->low);
     if (weight <= 0) return 0;
     m->solid = !m->cliff && fabsf(all - (float)FM_TILE * FM_TILE) < 4.0f * FM_TILE;
     m->middle = fabsf(cover - 4.0f * FM_MIDDLE * FM_MIDDLE) < 2.0f * FM_MIDDLE ? (s16)ceilf(low) : 0x7FFF;   /* (none of it open, none twice) */
@@ -1390,14 +1397,18 @@ static int fl_tiles(const FlRows *w, s32 b, int dir)
             if (quads >= room) { ++g_land_budget; return 0; }
             FlQuad *q = &to->quad[made];
             FlQuadRgb *c = &to->rgb[made];
+            float top = 0, foot = 0;
             for (u32 k = 0; k < 4; ++k) {
                 const FmCorner g = corner(x + (k & 1), z + (k >> 1));
                 if (g.state != 1) return 0;
+                top = AC3_MIN(top, (float)g.y); foot = AC3_MAX(foot, (float)g.y);
                 q->v[k][0] = k & 1 ? FM_TILE / 2 : -FM_TILE / 2; q->v[k][1] = (s16)g.y;
                 q->v[k][2] = k >> 1 ? FM_TILE / 2 : -FM_TILE / 2; q->v[k][3] = k < 2 ? 2048 : 0;
                 c->c[k] = g.rgb;
             }
-            to->run[runs++] = (FarPatchRun){ q->v[0], c->c, 4, { at[0], at[1], at[2] } };
+            FarPatchRun *const r = &to->run[runs++];
+            *r = (FarPatchRun){ .corners = q->v[0], .rgb = c->c, .n = 4, .at = { at[0], at[1], at[2] } };
+            far_vu_heights(0.0f, top, foot, &r->top, &r->foot);
             ++made; ++quads;
             continue;
         }
@@ -1414,7 +1425,7 @@ static int fl_tiles(const FlRows *w, s32 b, int dir)
             ++quads;
             if (open) { open->n += 4; continue; }
             FarPatchRun *r = &to->run[runs++];
-            *r = (FarPatchRun){ s_fl_quad[e[0] + q].v[0], s_fl_rgb[e[0] + q].c, 4, { at[0], at[1], at[2] } };
+            *r = (FarPatchRun){ s_fl_quad[e[0] + q].v[0], s_fl_rgb[e[0] + q].c, 4, m->high, m->low, { at[0], at[1], at[2] } };
             open = r;
         }
     }
@@ -1898,7 +1909,7 @@ static FarMeshFrame *mesh_frame(const FarMeshView *v, FmFrame *f)
     if (!s_vu) return NULL;
     static FarMeshFrame s_mf[2];
     FarMeshFrame *m = &s_mf[v->buf];
-    m->arena_bit = GROUND_ARENA << v->arena;
+    m->arena_bit = GROUND_ARENA << v->arena; m->height = s_height_bound + 8.0f;
     for (u32 i = 0; i < 3; ++i) for (u32 j = 0; j < 3; ++j) m->r[i][j] = v->eye.r[i][j];
     m->h = v->h; m->ofx = v->ofx; m->ofy = v->ofy; m->squeeze = v->squeeze;
     m->band0 = f->band0; m->band_inv = f->band_inv; m->alpha0 = f->alpha0; m->alpha_inv = f->alpha_inv;

@@ -633,6 +633,7 @@ static void planned(void)
 int main(int argc, char **argv)
 {
     if (argc < 2) return 2;
+    s_mem[949].u[0] = 955; s_mem[949].u[1] = 0xF00; s_mem[950].u[0] = 0x8000;      /* (what boot leaves there: gs_samples.c, places_none) */
     FILE *f = fopen(argv[1], "rb");
     if (!f) return 2;
     for (int i = 2; i < argc; ++i) {

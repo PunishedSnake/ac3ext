@@ -105,6 +105,7 @@ void gsb_puffs(RasterState *env, const GsPuff *p, int n)
     static struct { uint32_t epoch; int valid; RasterState rs; } s_kept;
     if (!n || s_mirrored) return;
     ZONE(Z_G_POLY);
+    draw_begin();
     if (!s_kept.valid || s_kept.epoch != s_state_epoch || words_differ(&s_kept.rs, env, sizeof *env)) {
         RasterState rs = *env;
         const PrimState look = { 0, 0, 1, 1, 1, 0, 0, 0, 0, 0 };
@@ -161,7 +162,7 @@ void gsb_puffs(RasterState *env, const GsPuff *p, int n)
         /* The only intervening writes can be CLAMP and PRIM. Use
          * ad_reserve's conservative limits, even for one less word. */
         if (previous_tag==s_tag && previous_packet==s_cur && previous==p->rgba[0] && s_tag>=0 &&
-            s_n+words+5<PKT_QW && s_n-s_tag-1+words<0x7000) {
+            s_n+words+5+ROOM_AGAIN<PKT_QW && s_n-s_tag-1+words<0x7000) {
             colours&=~1u;
             --words;
             ++ep_stats.puff_runs;

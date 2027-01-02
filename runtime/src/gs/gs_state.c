@@ -110,6 +110,7 @@ static void apply_state(const RasterState *rs, const PrimState *p, int sprite)
         const int own = p->depth == TP_DEPTH;               /* (a page of our own maps: it comes with the materials) */
         const int unit = p->depth == UNIT_DEPTH;            /* (a page of an aircraft of ours) */
         s_fb_t = own || unit ? -1 : fbtex_of(p);
+        if (s_fb_t >= 0) world_spoilt(SPOILT_VIEW);         /* (the picture as a texture: it has to be all there) */
         /* Only defer full page residency for a compact candidate. */
         const int lazy = adaptive_lazy(p, rs) &&
                          s_fb_t < 0 && !own && !unit;

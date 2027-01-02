@@ -37,6 +37,7 @@ typedef struct {
      * brighter colour by tint x (cos of the angle to the sun)^2 x the haze
      * amount; sun: unit direction, world axes; tint 0 when off */
     float sun[3], tint[3];
+    float height;                  /* no corner of the land lies higher or lower than this from its level */
     uint32_t arena_bit;            /* what the EE made for it lies there (GROUND_ARENA) */
 } FarMeshFrame;
 
@@ -53,7 +54,8 @@ typedef struct {
 typedef struct {
     const int16_t *corners;
     const uint32_t *rgb;
-    uint32_t n;
+    uint16_t n;
+    int8_t top, foot;              /* its heights (far_vu_heights) */
     int32_t at[3];
 } FarPatchRun;
 

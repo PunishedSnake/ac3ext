@@ -482,21 +482,25 @@ static int img_from_target(int t, int sx, int sy, int dx, int dy, int w, int h, 
      * transparent over what is behind it. Without it the puffs came out as
      * solid blocks of the flame's white. TEXA keeps the source's own bit
      * otherwise (00h / 80h, black not transparent); FBA sets it. */
-    const int u0 = sxp(sx - a->x), v0 = syp(sy - a->y), u1 = sxp(sx + w - a->x), v1 = syp(sy + h - a->y);
+    const int c = !world_kept();                            /* (in a world with samples: each one's own picture, context 1: world_screen) */
+    const int up = c ? 0 : world_screen();
+    const int u0 = sxp(sx - a->x), v0 = syp(sy - a->y) - up, u1 = sxp(sx + w - a->x), v1 = syp(sy + h - a->y) - up;
     ad(GS_REG_TEXFLUSH, 0);
     ad(GS_REG_TEXA, GS_SET_TEXA(0x00, 0, 0x80));
-    ad(GS_REG_FRAME_2, GS_SET_FRAME(STAGE_BLK / 32, STAGE_W / 64, GS_PSM_16, 0));
-    ad(GS_REG_ZBUF_2, GS_SET_ZBUF(400, 2, 1));             /* (never written) */
-    ad(GS_REG_XYOFFSET_2, GS_SET_XYOFFSET(0, 0));
-    ad(GS_REG_SCISSOR_2, GS_SET_SCISSOR(0, 15, 0, 0));
-    ad(GS_REG_TEST_2, GS_SET_TEST(0, 0, 0, 0, 0, 0, 1, 1));
-    ad(GS_REG_FBA_2, mask_set ? 1 : 0);
+    ad(GS_REG_FRAME_1 + c, GS_SET_FRAME(STAGE_BLK / 32, STAGE_W / 64, GS_PSM_16, 0));
+    ad(GS_REG_ZBUF_1 + c, GS_SET_ZBUF(400, 2, 1));         /* (never written) */
+    ad(GS_REG_XYOFFSET_1 + c, GS_SET_XYOFFSET(0, 0));
+    ad(GS_REG_SCISSOR_1 + c, GS_SET_SCISSOR(0, 15, 0, 0));
+    ad(GS_REG_TEST_1 + c, GS_SET_TEST(0, 0, 0, 0, 0, 0, 1, 1));
+    ad(GS_REG_FBA_1 + c, mask_set ? 1 : 0);
     ad(GS_REG_PABE, 0);
     ad(GS_REG_DTHE, 0);
-    ad(GS_REG_TEX0_2, GS_SET_TEX0(a->fbp * 32, target_fbw(), T_PSM, 10, 10, 1, 1, 0, 0, 0, 0, 0));   /* (W: its alpha byte, bit 7 the mask bit) */
-    ad(GS_REG_TEX1_2, GS_SET_TEX1(0, 0, 0, 0, 0, 0, 0));
-    ad(GS_REG_CLAMP_2, GS_SET_CLAMP(0, 0, 0, 0, 0, 0));
-    ad(GS_REG_PRIM, GS_SET_PRIM(6, 0, 1, 0, 0, 0, 1, 1, 0));  /* sprite, textured (UV), context 2, no blending */
+    if (c) {
+        ad(GS_REG_TEX0_2, GS_SET_TEX0(a->fbp * 32, target_fbw(), T_PSM, 10, 10, 1, 1, 0, 0, 0, 0, 0));   /* (its alpha byte, bit 7 the mask bit) */
+        ad(GS_REG_CLAMP_2, GS_SET_CLAMP(0, 0, 0, 0, 0, 0));
+    }
+    ad(GS_REG_TEX1_1 + c, GS_SET_TEX1(0, 0, 0, 0, 0, 0, 0));
+    ad(GS_REG_PRIM, GS_SET_PRIM(6, 0, 1, 0, 0, 0, 1, c, 0));  /* sprite, textured (UV), no blending */
     ad(GS_REG_UV, GS_SET_UV(u0 << 4, v0 << 4));
     ad(GS_REG_XYZ2, GS_SET_XYZ(0, 0, 0));
     ad(GS_REG_UV, GS_SET_UV(u1 << 4, v1 << 4));

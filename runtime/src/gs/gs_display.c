@@ -347,6 +347,7 @@ static void pace_field(void)
  * comes and goes. */
 uint32_t g_between_late, g_between_paused;      /* (heartbeat) */
 static int samples_wanted(void);                /* (gs_samples.c) */
+static void world_over(void);
 static void samples_shown(int behind);
 int display_room_between(void)
 {
@@ -599,7 +600,7 @@ static int target_readback(int x, int y, int w, int h)
                 const int x0 = bx > r->x ? bx : r->x, y0 = by > r->y ? by : r->y;
                 const int x1 = right < r->x + r->w ? right : r->x + r->w;
                 const int y1 = by + 64 < r->y + r->h ? by + 64 : r->y + r->h;
-                if (x1 > x0 && y1 > y0) readback_rect(k, x0, y0, x1 - x0, y1 - y0);
+                if (x1 > x0 && y1 > y0) { world_spoilt(SPOILT_VIEW); readback_rect(k, x0, y0, x1 - x0, y1 - y0); }
             }
             for (int col = tx; col <= tx + pair; col++) {
                 const int t = ty * 16 + col;
@@ -627,7 +628,7 @@ static void target_tile_read(int t)
         const int x0 = bx > r->x ? bx : r->x, y0 = by > r->y ? by : r->y;
         const int x1 = bx + 64 < r->x + r->w ? bx + 64 : r->x + r->w;
         const int y1 = by + 64 < r->y + r->h ? by + 64 : r->y + r->h;
-        if (x1 > x0 && y1 > y0) readback_rect(k, x0, y0, x1 - x0, y1 - y0);
+        if (x1 > x0 && y1 > y0) { world_spoilt(SPOILT_VIEW); readback_rect(k, x0, y0, x1 - x0, y1 - y0); }
     }
     s_tile_gs[t] = 0;
     if ((t >> 4) == 3 || (t >> 4) == 7) s_strip_gs[(t >> 4) == 7] &= (uint16_t)~(1u << (t & 15));
@@ -795,7 +796,7 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
 #ifdef AC3_NATIVE_PS2
     s_idle.last = s_idle.now; s_idle.now = 0;
 #endif
-    s_world.state = 0;                  /* (one whose HUD never came) */
+    world_over();                       /* (one whose HUD never came) */
     s_state_epoch++;
     s_clut_frame = s_use_clock;
     s_frame_clock[++s_frame_no & 7] = s_use_clock;

@@ -23,7 +23,7 @@ static inline int demand_basis(const FarVuFrame *f)
     const float *z = f->r[2];
     return z[0]*z[0] + z[1]*z[1] + z[2]*z[2] <= 1.02f;
 }
-static inline float demand_extent(const FarVuTile *t) { return 1.02f * t->radius + 4.f; }
+static inline float demand_extent(const FarVuTile *t) { return 1.02f * 256.0f * (float)t->radius + 4.f; }
 
 /* Negative GS LOD across the entire batch, even with linear filtering.
  * Stay a quarter of the transition distance below the first boundary. */

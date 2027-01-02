@@ -49,7 +49,7 @@ static void gs_map_check(void)
 
 #ifdef AC3_TEST_SCRIPT
 /* ---- the packets ---- */
-static uint32_t s_chk_reports, s_chk_fbw[2] = { 10, 10 };
+static uint32_t s_chk_reports, s_chk_fbw[2] = { 10, 10 }, s_chk_right[2];
 static uint32_t s_chk_fpsm[2] = { 2, 2 }, s_chk_zbuf[2] = { 2, 2 }, s_chk_ztest[2];   /* (FRAME PSM, ZBUF PSM | ZMSK << 8, TEST's Z bits) */
 
 static void chk_report(const char *what, uint64_t reg, uint64_t val)
@@ -96,12 +96,13 @@ static void chk_ad(uint64_t reg, uint64_t val)
         s_chk_zbuf[reg & 1] = ((unsigned)(val >> 24) & 15) | (unsigned)((val >> 32) & 1) << 8;
         break;
     case 0x04: case 0x05:     /* XYZF2, XYZ2: a vertex that may kick a draw */
+        if (s_chk_right[1] >= s_chk_fbw[1] * 64u) chk_report("SCISSOR: wider than the frame that is drawn in", 0x41, s_chk_right[1]);
         chk_zpair(1, 0x4D, ((uint64_t)s_chk_zbuf[1] << 32) | s_chk_fpsm[1]);
         break;
     case 0x40: case 0x41: {   /* SCISSOR */
         const unsigned x0 = val & 0x7FF, x1 = (val >> 16) & 0x7FF, y0 = (val >> 32) & 0x7FF, y1 = (val >> 48) & 0x7FF;
         if (x0 > x1 || y0 > y1) chk_report("SCISSOR: empty or reversed", reg, val);
-        else if (x1 >= s_chk_fbw[reg & 1] * 64u) chk_report("SCISSOR: wider than the frame", reg, val);
+        s_chk_right[reg & 1] = x1;
         break;
     }
     case 0x47: case 0x48:     /* TEST */
@@ -140,6 +141,12 @@ static void gs_packet_check(const qword *pkt, int n)
         const uint64_t tag = pkt[i].lo;
         const int qwc = (int)(tag & 0xFFFF), id = (int)((tag >> 28) & 7);
         const uint32_t codes[4] = { 0, 0, (uint32_t)pkt[i].hi, (uint32_t)(pkt[i].hi >> 32) };
+        if (id == 3 && codes[3] >> 24 == 0x50) {            /* a DIRECT whose packet is read in place */
+            if (skip || codes[2] >> 24 > 0x17 || (int)(codes[3] & 0xFFFF) != qwc) { chk_report("DMA: REF and its DIRECT differ", 0, (uint32_t)tag); return; }
+            chk_gif((const qword *)(uintptr_t)(uint32_t)(tag >> 32), qwc);
+            i += 1;
+            continue;
+        }
         if (!gs_vif_feed(codes, 4, &skip)) return;
         if (id == 1) {                                      /* CNT: the data follows the tag */
             if (i + 1 + qwc > n) { chk_report("DMA: CNT past the buffer's end", 0, (uint32_t)tag); return; }

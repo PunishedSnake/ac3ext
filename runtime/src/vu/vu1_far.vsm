@@ -47,6 +47,13 @@
 		.global	vu1_far_start
 		.global	vu1_far_end
 vu1_far_start:
+	NOP					ilw.w VI05, 4(VI00)	; the bands of the screen it can reach, and this one's bit (gs_samples.c)
+	NOP					ilw.y VI06, 949(VI00)
+	NOP					NOP
+	NOP					iand VI05, VI05, VI06
+	NOP					NOP
+	NOP					ibeq VI05, VI00, done
+	NOP					NOP
 	NOP					ilw.z VI01, 4(VI00)
 	NOP					ilw.x VI07, 4(VI00)
 	NOP					ilw.y VI08, 4(VI00)
@@ -471,7 +478,15 @@ rest:
 	NOP					NOP
 	NOP					sq VF13, 0(VI03)
 	NOP					NOP
+	NOP					ilw.x VI13, 949(VI00)	; once for every place the picture is drawn at (gs_samples.c)
+	NOP					iaddiu VI14, VI00, 950
+kick1:
+	NOP					xgkick VI14
+	NOP					iaddiu VI14, VI14, 5
 	NOP					xgkick VI04
+	NOP					NOP
+	NOP					ibne VI14, VI13, kick1
+	NOP					NOP
 done:
 	NOP[E]					NOP
 	NOP					NOP
@@ -487,7 +502,15 @@ draw:
 	NOP					NOP
 	NOP					sq VF13, 0(VI03)
 	NOP					iaddiu VI03, VI03, 1
+	NOP					ilw.x VI06, 949(VI00)	; once for every place the picture is drawn at (gs_samples.c)
+	NOP					iaddiu VI07, VI00, 950
+kick2:
+	NOP					xgkick VI07
+	NOP					iaddiu VI07, VI07, 5
 	NOP					xgkick VI04
+	NOP					NOP
+	NOP					ibne VI07, VI06, kick2
+	NOP					NOP
 nochunk:
 	NOP					iadd VI06, VI10, VI09
 	NOP					iadd VI06, VI06, VI06

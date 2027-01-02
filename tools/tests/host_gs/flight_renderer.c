@@ -22,7 +22,16 @@ void display_present(uint32_t start, uint32_t mode, int off)
     s_vsyncs = s_due + 1;                    /* (no field to wait for) */
     gsb_present(start, mode, off);
 }
-int host_side_packet(const void *at) { return (const char *)at >= (const char *)s_side && (const char *)at < (const char *)s_side + sizeof s_side; }
+int host_side_packet(const void *at) { return (const char *)at >= (const char *)s_average && (const char *)at < (const char *)s_average + sizeof s_average; }
+/* the sample whose place lies there, 8: a sample's picture as a texture, or -1 */
+int host_place(const void *at)
+{
+    for (int k = 0; k < 2; ++k) for (int s = 0; s < 4; ++s) {
+        if (at == (const void *)&s_places[k][1 + PLACE_QW * s]) return s;
+        if (at == (const void *)&s_places[k][SCREENS + SCREEN_QW * s]) return 8;
+    }
+    return -1;
+}
 /* of a chain that is sent: the packet buffer it lies in, or 255 (a pass's short packet); + 256: a part of the kept world */
 int host_chain_kind(const void *at)
 {

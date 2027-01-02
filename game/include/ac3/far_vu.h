@@ -12,11 +12,23 @@
 
 #include <stdint.h>
 
+#define FAR_VU_AROUND 1536.0f       /* (a tile's corner is 1448 from its middle) */
 #define FAR_VU_MATS 16             /* materials per batch */
 
 /* The map's materials in tables of FAR_VU_MATS: each tile model that has no
  * more of them names those of one table (far_terrain.c, plan_tables) */
 typedef struct { uint32_t key[FAR_VU_MATS]; uint8_t op[FAR_VU_MATS]; } FarVuTable;
+/* A model's heights in the tile's two bytes, or 0, 0: too wide or too high for them.
+ * around: how far it reaches from its middle, squared. */
+static inline void far_vu_heights(float around, float top, float foot, int8_t *t, int8_t *f)
+{
+    const int known = around <= FAR_VU_AROUND * FAR_VU_AROUND && top > -127.0f * 64.0f && foot < 126.0f * 64.0f;
+    *t = *f = 0;
+    if (!known) return;
+    if (top > 0.0f) top = 0.0f;
+    if (foot < 0.0f) foot = 0.0f;
+    *t = (int8_t)(-(int)(-top / 64.0f) - 1); *f = (int8_t)((int)(foot / 64.0f) + 1);
+}
 #define GROUND_ARENA 4u                /* FarVuFrame.arena_bit of the ground's first arena; the second's is twice that */
 
 /* Called before model quads acquire indices. Both keys and operations
@@ -73,14 +85,15 @@ typedef struct {
     uint16_t material_mask;        /* live global IDs, zero for local/unspecified */
     uint8_t local_mats : 1;       /* map overflow: use material ids local to each run */
     uint8_t packed : 1;           /* verts points at a FarVertexRef followed by signed V4-16 */
-    uint8_t fade;                 /* it reaches into the fading stretch (far_vu_fade), 0: not */
+    uint8_t fade : 3;             /* it reaches into the fading stretch (far_vu_fade), 0: not */
+    uint8_t radius;                /* the model's, outward, in 256ths; zero if unknown */
     const void *verts;            /* nv x (x, y, z, 1), 16-byte aligned */
     uint16_t nv;
     uint8_t table;                 /* its quads' ids are of FarVuFrame.tables[table - 1] (0: of the frame's materials) */
     uint8_t clip;                  /* it reaches behind the camera or past the GS's range: runtime/src/vu/vu1_clip.vsm */
     const uint32_t *quads;         /* nq x FAR_VU_QUAD_WORDS */
     uint16_t nq;                   /* at most the model pool (16384 quads) */
-    uint16_t radius;               /* outward-rounded model radius, zero if unknown */
+    int8_t top, foot;              /* its heights, outward, in 64ths (y down), no wider than FAR_VU_AROUND; 0, 0: unknown */
 } FarVuTile;
 
 /* Where a tile lies in the stretch it fades out over: 1 (the farthest) to 4,

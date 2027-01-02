@@ -66,6 +66,7 @@ void gsb_poly(RasterState *rs, const GsPoly *pr)
      * covered only the 4:3 middle of a 16:9 picture */
     if (s_sq && s_sq_part != 1 && minx <= rs->clip_x0 && maxx > rs->clip_x1) s_sq = s_sq_part ? 0x10000 : 0;
     if (s_sq && fbtex_of(&p) >= 0) s_sq = 0;          /* (the screen as a texture: an effect over all of it) */
+    draw_begin();
     if (!state_again(rs, &p, 0)) {
         apply_state(rs, &p, 0);
         if (s_hr_draw < 0) return;         /* outside every target */
@@ -208,6 +209,7 @@ void gsb_world_quad(RasterState *env, const GsWorldQuad *q)
     if ((maxx >> 4) - (minx >> 4) > 1023 || (maxy >> 4) - (miny >> 4) > 511) return;
     if (maxx >> 4 < env->clip_x0 || minx >> 4 > env->clip_x1 + 1 || maxy >> 4 < env->clip_y0 || miny >> 4 > env->clip_y1 + 1) return;
     const uint32_t key = (uint32_t)q->tpage | (uint32_t)q->clut << 16;
+    draw_begin();
     if (!s_wq.valid || s_wq.epoch != s_state_epoch || s_wq.key != key || s_wq.op != q->op || s_mirrored || s_in_native ||
         words_differ(&s_wq.rs, env, sizeof *env)) {
         ++g_world_quad_setups;

@@ -39,7 +39,7 @@ void gsb_vu_far_near(int near) { s_vuf_near = near != 0; s_vuf_plain = near == 2
 _Static_assert(VUF_VTX + 256 <= VUF_QUADS, "vertex overlap");
 _Static_assert(VUF_QUADS + ((VUF_CHUNK * FAR_VU_QUAD_WORDS + 3) & ~3) <= 613, "quad overlap");
 _Static_assert(VUF_QUADS + ((VUF_CHUNK_D * FAR_VU_QUAD_WORDS + 3) & ~3) <= 600, "detail overlap");
-_Static_assert(613 + VUF_CHUNK * 14 <= 1024 && 613 + VUF_CHUNK_D * 27 <= 1024, "strip overflow");
+_Static_assert(613 + VUF_CHUNK * 14 <= VU_PLACES && 613 + VUF_CHUNK_D * 27 <= VU_PLACES, "strip overflow");
 /* What a batch's tiles have in common, in one look at each: the materials they
  * name (all of them if one doesn't say), whether some are solid (1) and some
  * fade (2), and whether some are cut. VU ids stay as they are: the unused ones'
@@ -77,11 +77,11 @@ static int s_vuf_blend;                  /* the batch being built is such a one 
 /* A short pair shares input memory but uses separate PATH1 outputs.
  * Every pair starts behind FLUSH. The second launch needs only FLUSHE
  * because it cannot overwrite the first kick or change its materials. */
-#define VUF_BANK 192u
-_Static_assert(613 + 2 * VUF_BANK <= 1022, "VU output banks overlap clip constants");
+#define VUF_BANK 192u                       /* (what 4.w can add: bits 6 and 7) */
+#define VUF_BANK_ROOM (VU_PLACES - 613 - VUF_BANK)
 static inline unsigned vuf_bank(int *pending, uint32_t first, uint32_t total, int detail)
 {
-    const int small = first && first == total && first <= VUF_BANK / (detail ? 27u : 14u);
+    const int small = first && first == total && first <= VUF_BANK_ROOM / (detail ? 27u : 14u);
     const int second = small && *pending;
     *pending = small && !second;
     return second ? VUF_BANK : 0;
@@ -117,14 +117,14 @@ _Static_assert(VUF_ORIGINS + 2 * (VUF_CHUNK - 1) + 1 <= VUF_QUADS, "a cluster's 
 #define VUF_CHUNK_C 20
 _Static_assert(VUF_QUADS + ((VUF_CHUNK_C * FAR_VU_QUAD_WORDS + 3) & ~3) <= VUF_CLIP_AT, "clip constants");
 uint32_t g_clip_tiles, g_clip_quads;     /* (cumulative) */
-/* c: the batch's constants, lim: the picture's bounds (VU 1022, 1023) */
-static void vuf_clip_constants(float (*k)[4], const float (*c)[4], const float *lim)
+/* c: the batch's constants */
+static void vuf_clip_constants(float (*k)[4], const float (*c)[4])
 {
     const float sx = c[0][3], sy = c[1][3], lo = 64.0f, hi = 65520.0f - 64.0f;   /* (four pixels inside the GS's range) */
     const float a = c[5][0] * sx, b = c[5][2] * sx + c[2][3], d = c[5][1] * sy, e = c[5][3] * sy + c[10][2];
     k[0][0] = a; k[0][1] = -a; k[0][2] = d; k[0][3] = -d;
     k[1][0] = b - lo; k[1][1] = hi - b; k[1][2] = e - lo; k[1][3] = hi - e;
-    k[2][0] = b - lim[0]; k[2][1] = lim[4] - b; k[2][2] = e - lim[1]; k[2][3] = lim[5] - e;
+    k[2][0] = b; k[2][1] = -b; k[2][2] = e; k[2][3] = -e;             /* (the program adds the bounds, VU 1022 and 1023) */
     k[3][0] = sx; k[3][1] = sy; k[3][2] = c[2][3]; k[3][3] = c[10][2];
     k[4][0] = 0.5f; k[4][1] = 65520.0f; k[4][2] = 0.0f; k[4][3] = Z_MEET;
 }
@@ -717,10 +717,6 @@ materials_known:
     /* Absolute GS 12.4 coordinates. Keep the near grid's full pixel
      * margin and one subpixel beyond the far scissor's exclusive edge.
      * Output ends before 1022 even at the largest chunk size. */
-    _Static_assert(613 + VUF_CHUNK * 14 < 1022 && 613 + VUF_CHUNK_D * 27 < 1022, "clip bounds");
-    room(3);
-    qword *bounds = &s_pkt[s_cur][s_n];
-    vif_qword(bounds, VIF_NOP, VIF_NOP, VIF_NOP, VIF_UNPACK_V4_32(2, 1022));
     const HiresTarget *target = &s_hr[s_hr_draw];
     const int bx = txx((1024 + target->x) << 4), by = txy((1024 + target->y) << 4);
     float limits[8] __attribute__((aligned(16)));
@@ -730,10 +726,15 @@ materials_known:
     limits[4] = bx + 16 * (int)((s_scissor2 >> 16) & 2047) + 16 + pad;
     limits[5] = by + 16 * (int)((s_scissor2 >> 48) & 2047) + 16 + pad;
     limits[2] = limits[3] = limits[6] = limits[7] = 0;
-    memcpy(&bounds[1], limits, sizeof limits);
+    if (!world_kept()) {                        /* (there they are the band's: gs_samples.c) */
+        room(3);
+        qword *const bounds = &s_pkt[s_cur][s_n];
+        vif_qword(bounds, VIF_NOP, VIF_NOP, VIF_NOP, VIF_UNPACK_V4_32(2, 1022));
+        memcpy(&bounds[1], limits, sizeof limits);
+        s_n += 3;
+    }
     float clip[5][4];
-    if (clips) vuf_clip_constants(clip, (const float (*)[4])c, limits);
-    s_n += 3;
+    if (clips) vuf_clip_constants(clip, (const float (*)[4])c);
     if (s_vuf_dblk >= 0) {
         room(1 + 2);
         qword *dq = &s_pkt[s_cur][s_n];
@@ -745,6 +746,10 @@ materials_known:
     }
     const uint32_t most = s_vuf_dblk >= 0 ? VUF_CHUNK_D : VUF_CHUNK;
     int pending = 0;
+    uint32_t next = 0;
+    int next_at = -1;
+    BandLines reach;
+    band_view(&reach, f->r, f->h, f->ofy + (float)rs->off_y);
     /* the tiles */
     for (int t = 0; t < n; t++) {
         const FarVuTile *tl = &tiles[t];
@@ -754,7 +759,17 @@ materials_known:
         /* the vertices, transformed in place: read where they lie by the DMA
          * (a REF tag, gs_core.c), not copied */
         uint32_t total;
-        const int group = vuf_group(tl, n - t, chunk, &total);
+        int group = vuf_group(tl, n - t, chunk, &total);
+        uint32_t bands = BANDS_ALL;
+        if (reach.lines) {                      /* (a cluster's tiles reach the same bands: one of more would keep the others there) */
+            bands = next_at == t ? next : band_tile(&reach, tl->o[1], tl->o[2], tl->top, tl->foot);
+            for (int i = 1; i < group; ++i) {
+                const uint32_t its = band_tile(&reach, tl[i].o[1], tl[i].o[2], tl[i].top, tl[i].foot);
+                if (its == bands) continue;
+                while (group > i) total -= tl[--group].nq;
+                next = its; next_at = t + i;
+            }
+        }
 #ifdef AC3_NATIVE_PS2
         hw_stats.far_groups++;
         hw_stats.wide_joins += group > 1 && (tl->nv > 24 || tl->nq > 8) ? group - 1 : 0;
@@ -775,7 +790,7 @@ materials_known:
         float *o = (float *)&h[1];
         o[0] = tl->o[0]; o[1] = tl->o[1]; o[2] = tl->o[2]; o[3] = s_vuf_blend || tl->fade ? 1.0f : 0.0f;
         uint32_t *cnt = (uint32_t *)&h[2];
-        cnt[0] = tl->nv; cnt[1] = group > 1 ? tl->nq : first; cnt[2] = first ? 2u * group + near_grid : near_grid ? 3 : 0; cnt[3] = bank | (tl->packed ? 16u : 0u);
+        cnt[0] = tl->nv; cnt[1] = group > 1 ? tl->nq : first; cnt[2] = first ? 2u * group + near_grid : near_grid ? 3 : 0; cnt[3] = bank | (tl->packed ? 16u : 0u) | bands;
         s_n += 3;
         if (tl->clip) {
             vif_qword(&s_pkt[s_cur][s_n], VIF_NOP, VIF_NOP, VIF_NOP, VIF_UNPACK_V4_32(5, VUF_CLIP_AT));
@@ -884,7 +899,7 @@ materials_known:
                 qword *qh = &s_pkt[s_cur][s_n];
                 vif_qword(&qh[0], VIF_FLUSH, VIF_STCYCL11, VIF_NOP, VIF_UNPACK_V4_32(1, 4));
                 uint32_t *cq = (uint32_t *)&qh[1];
-                cq[0] = tl->nv; cq[1] = k; cq[2] = 1; cq[3] = 0;
+                cq[0] = tl->nv; cq[1] = k; cq[2] = 1; cq[3] = bands;
                 s_n += 2;
                 dma_ref(f->arena_bit, &tl->quads[FAR_VU_QUAD_WORDS * q0], (int)qwc, VIF_NOP, VIF_UNPACK(0x6E, 4 * qwc, 1, VUF_QUADS));
                 vif_qword(&s_pkt[s_cur][s_n++], VIF_NOP, VIF_NOP, VIF_NOP, prog);
@@ -894,7 +909,7 @@ materials_known:
             qword *qh = &s_pkt[s_cur][s_n];
             vif_qword(&qh[0], VIF_FLUSH, VIF_STCYCL11, VIF_NOP, VIF_UNPACK_V4_32(1, 4));
             uint32_t *cq = (uint32_t *)&qh[1];
-            cq[0] = tl->nv; cq[1] = k; cq[2] = 1; cq[3] = 0;
+            cq[0] = tl->nv; cq[1] = k; cq[2] = 1; cq[3] = bands;
             uint32_t *x = (uint32_t *)&qh[2];
             *x++ = VIF_UNPACK(0x6E, 9 * k, 1, VUF_QUADS);                 /* V4-8: every word of a quad */
             memcpy(x, &tl->quads[FAR_VU_QUAD_WORDS * q0], 4u * FAR_VU_QUAD_WORDS * k);

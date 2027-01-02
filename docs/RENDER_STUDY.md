@@ -38,6 +38,37 @@ right here and below.
 
 **The EE is now the longest link in every scene**, by a third in the dense city and by twice elsewhere.
 
+## 2 January 2027: smoothing in bands (P2)
+
+Built, for 2X and 4X ([how](RENDER_CONTRACT.md), "A world that is drawn in bands"). ms a tick, two pictures,
+means of 24 ticks; before is dff478c:
+
+| | Chain, before and now | VU1, before and now | Pictures behind, of 144 |
+|---|---:|---:|---:|
+| City 6600, 2X | 16.6, **13.3** | 10.9, **8.3** | 0, 0 |
+| City 6600, 4X | 33.0, **22.5** | 21.7, **13.5** | 47, **0** |
+| City in a fight 6000, 2X | 12.8, **10.3** | 7.3, **5.7** | 0, 0 |
+| City in a fight 6000, 4X | 25.3, **18.3** | 14.5, **10.1** | 0, 0 |
+| Canyon 6180, 2X | 8.1, **7.5** | 4.3, **3.9** | 0, 0 |
+| Canyon 6180, 4X | 15.9, **14.8** | 8.6, **7.9** | 0, 0 |
+| Mesa 6500, 4X | 15.9, **15.1** | 8.7, **8.3** | 0, 0 |
+
+- **4X runs in the dense city now.** With it every scene we have a dump of keeps its blanks, by the model.
+- **Outside the city the GS is the longer half at 4X**: 9 to 10 ms of a chain of 15. Bands save VU1's time, so there is
+  little left to save there.
+- **The plan promised 27 for the densest picture; it is 24.9** (37.5 before). Clusters end where a tile reaches other bands
+  than the one before; that is worth 0.8 of it.
+- **The EE pays**: 0.4 to 0.8 ms a tick by its instructions, for asking 2,600 tiles which bands they reach. By the
+  model with cache misses it is 0.7 to 1.8, which new counts and a new order of the code should bring down.
+- **The harness had left something out**: the packets that average the samples. All "before" figures above have them,
+  the ones further up do not (1 to 2 ms a tick at 4X).
+- The pictures are the same: in 7 scenes 2X gives the same pixels or differs in up to 900 of 307,200 by one step of 31,
+  4X in up to 1,500. One thing looks better than before: the heat behind the engines now bends each sample's own picture.
+  It used to read the target, a mix of the samples drawn until then.
+
+Left: half of 4X's 2.9 ms of cut tiles and 2.3 of far land is work on what other bands hold; the land's pieces have only one
+height bound for the whole map. The DMA and VIF1 still bring every call to VU1 in every band (5.7 ms at 4X in the city).
+
 ### The night after: one ground for both pictures (P3)
 
 Built, in the EE's half. The picture between picks the near tiles, the far tiles, the far land and its cliffs for
@@ -180,7 +211,7 @@ Each row was tried in the model, or measured as far as the last column says.
 | # | What | From | Gain a tick | Work | How sure |
 |---|---|---|---|---|---|
 | **P1, built** | **Two kept worlds.** [As a flip that waits in the queue: see above.] The EE begins a world while the last one is still being replayed | triple buffering, frames in flight | city: EE waits 9 to 1.5 ms; 11 pictures behind become 1 | small: a second `s_world`, its buffers are there | modelled |
-| **P2** | **Smoothing by kicks, in bands.** The screen in N bands; each band draws only the tiles that reach it, and VU1 gives every finished packet to the GS N times, each with its own offset and buffer | Xbox 360 predicated tiling [1, 2]; multipass kicks [3, 4] | city 2X: chain 21.3 to 16.3. **4X: 42.4 to 27.3.** Canyon 4X 16.8 to 11.7. At 2X also 40 pages of GS memory (320 KB) back | large | modelled with the real packets |
+| **P2, built** | **Smoothing by kicks, in bands.** [See above for what it gave.] The screen in N bands; each band draws only the tiles that reach it, and VU1 gives every finished packet to the GS N times, each with its own offset and buffer | Xbox 360 predicated tiling [1, 2]; multipass kicks [3, 4] | city 2X: chain 21.3 to 16.3. **4X: 42.4 to 27.3.** Canyon 4X 16.8 to 11.7. At 2X also 40 pages of GS memory (320 KB) back | large | modelled with the real packets |
 | **P3, built** (the EE's half) | **One ground for both pictures of a tick.** [See above for what it gave.] The list is built once for both cameras; only the camera's constants differ | VR's single-pass stereo [5] | EE: city about 5, canyon 1.7 | large: a tile's origin moves from the EE to VU1 | 89 % of what one picture reads in place the other reads too; the gain is an estimate |
 | **P4, built** | **`vu1_far` again**: depth, fog and fade once a corner instead of once a quad's corner; its loops overlapped by `vu_loop.py` | meshlets [6]; modulo scheduling | city: VU1 16.6 to 11.5; with P2 chain 12.9 (4X: 22.5) | medium | a program at 0.6 of today's cycles assumed; its operations allow about 0.5 |
 | **P5, closed** | **The 16 nearest big walls hide the city.** [They do not: see above.] A 40 x 30 depth buffer on the EE, tiles asked before their packets are made | Rainbow Six Siege's best occluders [7]; masked occlusion culling [8] | city 6600: 30 % of the triangles gone, 6000: 10 %. EE and VU1 both | medium, some 0.3 ms of EE | tried on the real triangles in groups of eight; canyon 1 %: a thing for cities |
@@ -190,7 +221,7 @@ Each row was tried in the model, or measured as far as the last column says.
 `chain_cost.py --fence` and `--plan N` show the old wait and P2 again; P3's share and
 P5's walls were measured in changed copies that were not kept.
 
-What is left: P2, if 4X is to hold in the dense city too.
+P2 is built too, since 2 January.
 
 **P2 in detail.** EDGE SMOOTHING sends the whole world through VU1 again for every
 sample, and the second run computes the same corners: only `XYOFFSET` differs. A

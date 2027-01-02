@@ -75,6 +75,7 @@ static void tell(const Event *a, const Event *b)
     if (a->clut != b->clut) puts("    another palette");
     printf("    (PRIM %03X, XYOFFSET %llX, FRAME %llX, SCISSOR %llX, XYZ %llX)\n", (unsigned)a->reg[0], (unsigned long long)a->reg[0x18 + (a->reg[0] >> 9 & 1)], (unsigned long long)a->reg[0x4C + (a->reg[0] >> 9 & 1)], (unsigned long long)a->reg[0x40 + (a->reg[0] >> 9 & 1)], (unsigned long long)a->reg[5]);
 }
+static int s_screen;                    /* context 1's texture is the sample's own picture so far: another place for each, the same picture */
 static uint64_t registers(int ctx, int textured, int blended)
 {
     static const uint8_t k_always[] = { 0x18, 0x40, 0x47, 0x4C, 0x4E }, k_texture[] = { 0x06, 0x08, 0x14 };
@@ -84,10 +85,10 @@ static uint64_t registers(int ctx, int textured, int blended)
     for (unsigned i = 0; i < sizeof k_always; ++i) MIX(h, s_gs[k_always[i] + ctx]);
     if (blended) { MIX(h, s_gs[0x42 + ctx]); MIX(h, s_gs[0x46]); MIX(h, s_gs[0x49]); }
     if (textured) {
-        for (unsigned i = 0; i < sizeof k_texture; ++i) MIX(h, s_gs[k_texture[i] + ctx]);
+        const int screen = s_screen && !ctx;
+        for (unsigned i = screen ? 2 : 0; i < sizeof k_texture; ++i) MIX(h, s_gs[k_texture[i] + ctx]);
         MIX(h, s_gs[0x3B]);
-        MIX(h, s_clut_hash);
-        MIX(h, s_mem_hash[s_gs[0x06 + ctx] & 0x3FFF]);
+        if (!screen) { MIX(h, s_clut_hash); MIX(h, s_mem_hash[s_gs[0x06 + ctx] & 0x3FFF]); }
         const uint64_t mip = s_gs[0x34 + ctx];
         if ((s_gs[0x14 + ctx] >> 2) & 7) {              /* (its smaller levels) */
             MIX(h, mip);
@@ -100,6 +101,7 @@ static void gs_write(uint32_t reg, uint64_t v)
 {
     if (reg >= 128) return;
     s_gs[reg] = v;
+    if (reg == 0x06) s_screen = 0;
     if (reg == 0x06 || reg == 0x07) {                   /* TEX0: its palette is loaded now */
         const uint32_t cld = (uint32_t)(v >> 61), cbp = (uint32_t)(v >> 37) & 0x3FFF, psm = (uint32_t)(v >> 20) & 63;
         if (cld && (psm == 0x13 || psm == 0x14 || psm == 0x1B)) {
@@ -112,7 +114,8 @@ static void gs_write(uint32_t reg, uint64_t v)
     if (reg == 0x05 || reg == 0x04 || reg == 0x0D || reg == 0x0C) {
         const uint64_t prim = s_gs[0];
         uint64_t h = registers((int)(prim >> 9) & 1, (int)(prim >> 4) & 1, (int)(prim >> 6) & 1);
-        MIX(h, v); MIX(h, s_gs[1]);
+        MIX(h, v);
+        if (!(s_screen && (prim & 0x210) == 0x10)) MIX(h, s_gs[1]);      /* (the picture's copy is a decal: no colour of its own) */
         if (prim >> 4 & 1) MIX(h, s_gs[prim >> 8 & 1 ? 3 : 2]);
         event(h, reg);
     }
@@ -195,8 +198,38 @@ static void vif_words(const uint32_t *w, uint32_t n)
     }
 }
 
-extern int host_side_packet(const void *at);
-extern uint32_t g_samples_pictures, g_samples_spoiled[4];
+extern int host_side_packet(const void *at), host_place(const void *at);
+extern uint32_t g_samples_pictures, g_samples_spoiled[5];
+/* What the EE gives the GS itself is read again for every sample (world_direct_again):
+ * the same has to come out each time, or a piece leans on what came before it. */
+static uint32_t s_pieces, s_piece_errors, s_piece_from, s_piece_things;
+static int s_piece;                     /* the sample that is next, 0: none */
+static int s_piece_nowhere;             /* (a world that is drawn once: its other samples are not to be seen) */
+static void piece(const void *at, uint32_t qwc)
+{
+    const int s = host_place(at);
+    if (s == 8) return;
+    if (s == 0) { s_piece_from = s_evs; s_piece = 0; }
+    else if (s > 0) { s_piece = s; if (s == 1) s_piece_things = s_evs - s_piece_from; }
+    if (s >= 0) s_piece_nowhere = s > 0 && qwc == 5 && !((const uint64_t *)at)[2];
+}
+static void piece_read(void)
+{
+    if (!s_piece) return;
+    const uint32_t a = s_piece_from, b = a + s_piece_things, n = s_evs - b;
+    if (s_piece_nowhere) { s_evs = b; s_piece = 0; return; }
+    ++s_pieces;
+    uint32_t d = 0;
+    while (d < n && d < s_piece_things && s_ev[a + d].h == s_ev[b + d].h) ++d;
+    if (n != s_piece_things || d < n) {
+        if (s_piece_errors++ < 6) {
+            printf("a piece of %u things and %u, sample %d: the first difference at %u\n", s_piece_things, n, s_piece, d);
+            if (d < n && d < s_piece_things) tell(&s_ev[a + d], &s_ev[b + d]);
+        }
+    }
+    s_evs = b;
+    s_piece = 0;
+}
 static uint32_t s_side_before;
 /* the chains since the last short packet are a pass; the one before it: as many, before that
  * packet. Others there: a new world's first pass, with nothing to compare it with. */
@@ -208,7 +241,14 @@ static void passes_chain(const uint64_t *c, int n)
         const u32 id = (u32)(tag >> 28) & 7, qwc = tag & 0xFFFF;
         vif_words((const u32 *)&c[2 * i + 1], 2);
         if (id == 1 || id == 7) { vif_words((const u32 *)&c[2 * i + 2], 4 * qwc); i += (int)qwc; if (id == 7) break; }
-        else if (id == 3) vif_words((const void *)(uintptr_t)(u32)(tag >> 32), 4 * qwc);
+        else if (id == 3) {
+            const void *const at = (const void *)(uintptr_t)(u32)(tag >> 32);
+            const int again = s_piece;
+            piece(at, qwc);
+            vif_words(at, 4 * qwc);
+            if (host_place(at) == 8) s_screen = 1;
+            else if (again) piece_read();
+        }
         else { printf("a DMA tag of kind %u\n", id); exit(2); }
     }
     if (s_chains == CHAINS) { puts("too many chains in a picture"); exit(2); }
@@ -236,6 +276,6 @@ static void passes_chain(const uint64_t *c, int n)
 static void passes_picture(void) { s_evs = s_chains = s_side_before = 0; ++s_vu_now; }
 static void passes_report(int pictures)
 {
-    printf("%d pictures, %u with passes, %u passes and %u things drawn compared, %u passes differ; once only for a texture %u, a palette %u, the image %u, size %u\n",
-           pictures, g_samples_pictures, s_passes, s_events_checked, s_pass_errors, g_samples_spoiled[0], g_samples_spoiled[1], g_samples_spoiled[2], g_samples_spoiled[3]);
+    printf("%d pictures, %u with passes, %u passes and %u things drawn compared, %u passes differ; %u pieces read again, %u of them differ; once only for a texture %u, a palette %u, the image %u, size %u, a look at the picture %u\n",
+           pictures, g_samples_pictures, s_passes, s_events_checked, s_pass_errors, s_pieces, s_piece_errors, g_samples_spoiled[0], g_samples_spoiled[1], g_samples_spoiled[2], g_samples_spoiled[3], g_samples_spoiled[4]);
 }

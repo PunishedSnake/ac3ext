@@ -41,7 +41,7 @@ int gsb_world_z(void) { return s_z; }
 void gsb_z_frame(void) {}
 /* EDGE SMOOTHING: the world is drawn again when it ends, before the effects over it */
 static int drawn_again;
-void gsb_world_begin(void) {}
+void gsb_world_begin(int x, int y, int w, int h) { (void)x; (void)y; (void)w; (void)h; }
 void gsb_world_again(void) { drawn_again = 1; }
 void gsb_post_world(void) { assert(drawn_again); drawn_again = 0; ev(0x5000003u); }
 void gsb_acquire_picture(uint32_t bit) { (void)bit; }

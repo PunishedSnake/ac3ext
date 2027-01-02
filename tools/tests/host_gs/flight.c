@@ -133,13 +133,14 @@ static void chain_written(const uint64_t *c, int n)
         for (int i = 0; i < n; ++i) {
             const uint64_t tag = c[2 * i];
             const u32 id = (u32)(tag >> 28) & 7, qwc = tag & 0xFFFF;
-            if (id == 7) break;
-            if (id != 1 && id != 3) { printf("a DMA tag of kind %u\n", id); exit(2); }
+            if (id == 7 && !qwc) break;
+            if (id != 1 && id != 3 && id != 7) { printf("a DMA tag of kind %u\n", id); exit(2); }
             if (!pass) { if (tags == sizeof size / sizeof size[0]) exit(2); size[tags++] = 8 + 16 * qwc; bytes += 8 + 16 * qwc; }
             else {
                 fwrite(&c[2 * i + 1], 4, 2, s_chain_to);
-                fwrite(id == 1 ? (const void *)&c[2 * i + 2] : (const void *)(uintptr_t)(u32)(tag >> 32), 16, qwc, s_chain_to);
+                fwrite(id != 3 ? (const void *)&c[2 * i + 2] : (const void *)(uintptr_t)(u32)(tag >> 32), 16, qwc, s_chain_to);
             }
+            if (id == 7) break;
             if (id == 1) i += (int)qwc;
         }
     }
@@ -301,7 +302,7 @@ int main(int argc, char **argv)
     if (chains) CALLGRIND_DUMP_STATS;
     if (chain_to) fclose(chain_to);
     { extern u32 g_hide_views __attribute__((weak)), g_hide_walls __attribute__((weak)), g_hide_asked __attribute__((weak)), g_hide_tiles __attribute__((weak)); if (getenv("HIDE") && &g_hide_views) printf("hide: views %u walls %u asked %u hidden %u\n", g_hide_views, g_hide_walls, g_hide_asked, g_hide_tiles); }
-    if (passes) { passes_report(warm + count); return s_pass_errors != 0; }
+    if (passes) { passes_report(warm + count); return (s_pass_errors | s_piece_errors) != 0; }
     CALLGRIND_TOGGLE_COLLECT;
     { extern u32 g_smooth_pictures;
       printf("a tick (%s): ", g_smooth_pictures ? "two pictures" : "one picture"); }

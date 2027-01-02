@@ -168,7 +168,7 @@ quad 62 to 75), for two pictures a tick and 2X smoothing. They are for choosing,
 | Water | A strip of sun glint over each water quad: 50 to 300 quads. A real reflection is the whole ground again: only where the game itself has one | VU1 0.2 ms, GS 0.5. (Reflection: 5 ms and up) | high |
 | The aircraft's shadow on itself | A few balls for hull and wings, asked from each corner toward the sun, the player's aircraft only | EE 0.2 to 0.5 ms | middle |
 | Sharper ground at flat angles | The GS has no such filter. Levels chosen sharper by slope cost nothing and shimmer; two lookups along the slope are a second strip a quad | VU1 2 to 3 ms, GS 1 | middle |
-| Smoother silhouettes | 4X for models alone, or for all by bands ([P2](RENDER_STUDY.md#what-to-do-in-order)), which makes 4X cheaper than today's | P2: VU1 a third less at 4X | high, large work |
+| Smoother silhouettes | **built, 2 January**: 4X in bands ([P2](RENDER_STUDY.md#2-january-2027-smoothing-in-bands-p2)) | dense city 33.0 to 22.5 ms of chain at 4X: it fits | done |
 | Cockpit in higher resolution | New pictures through the texture pack; the drawing is at full resolution already | 1 or 2 of the GS's texture slots | needs the art |
 | Exhaust and heat | A piece of the picture behind the nozzle copied and drawn again through a wavering grid | EE 0.1 ms, GS 0.2 | high |
 | More objects to be seen | Their draw distance: a model is 0.05 to 0.2 ms of EE, most of it its matrices and lights | by number: 20 more, 2 to 3 ms | middle |

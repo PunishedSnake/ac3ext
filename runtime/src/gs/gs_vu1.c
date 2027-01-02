@@ -16,7 +16,12 @@
  *
  * Compiled as part of gs_backend.c; not built on its own.
  */
-#define VU_BATCH_MAX 144                      /* vertices: 4 + 3 n output + 4 n input qwords <= 1024 */
+/* Where the picture is drawn, the same place for every program (gs_samples.c):
+ * the address behind the last place, then a place each, a GIF packet of five
+ * quadwords. A program gives each packet it has made to the GS once a place. */
+#define VU_PLACES 949
+#define VU_BATCH_MAX 126                      /* vertices: 3 n output from 3, 4 n input qwords from VU_INPUT (and whole triangles) */
+_Static_assert(436 + 4 * VU_BATCH_MAX <= VU_PLACES, "a batch's input overlaps the places");
 #define VU_INPUT 436                          /* VU1 address of the input records */
 static int s_vb = -1;                         /* 1: a batch is open */
 static int s_vb_n;                            /* vertices in it */
@@ -35,6 +40,19 @@ extern const uint8_t vu1_far_code[], vu1_far_code_end[], vu1_mesh_code[], vu1_me
 #define VIF_STCYCL(cl, wl) (0x01000000u | (wl) << 8 | (cl))
 #define VIF_UNPACK(cmd, n, usn, a) ((uint32_t)(cmd) << 24 | ((uint32_t)(n) & 0xFF) << 16 | (usn) << 14 | (a))
 
+/* the bands of the screen the open batch reaches: by its corners' rows, which are known here */
+static uint32_t band_rows(int from, int to);    /* (gs_samples.c) */
+static uint32_t vu_batch_bands(int n)
+{
+    if (!world_kept()) return 0xF00u;
+    int from = 0x7FFF, to = -0x8000;
+    for (int i = 0; i < n; ++i) {
+        const int y = (int16_t)(s_vxy[i] >> 16);
+        if (y < from) from = y;
+        if (y > to) to = y;
+    }
+    return band_rows(from, to);
+}
 static void gsb_vu_close(void)
 {
     if (s_vb < 0) return;
@@ -48,7 +66,8 @@ static void gsb_vu_close(void)
     float *sc = (float *)&b[1], *of = (float *)&b[2], *k = (float *)&b[3];
     const float fx = (float)s_sfx / 65536.0f, fy = (float)s_sfy / 65536.0f;
     sc[0] = fx; sc[1] = fy; sc[2] = s_vb_zmul; sc[3] = s_vb_half;
-    of[0] = 16384.0f * (1.0f - fx); of[1] = 16384.0f * (1.0f - fy); of[2] = 0.0f;
+    of[0] = 16384.0f * (1.0f - fx); of[1] = 16384.0f * (1.0f - fy);
+    ((uint32_t *)of)[2] = vu_batch_bands(n);
     ((uint32_t *)of)[3] = (uint32_t)n;
     k[0] = s_vb_su; k[1] = s_vb_sv; k[2] = 16.0f; k[3] = 16384.0f;
     b[4].lo = GIF_TAG(n, 1, 1, s_vb_prim & 0x7FF, 0, 3);
@@ -151,6 +170,7 @@ static void gsb_vu_upload_prog(const uint8_t *code, const uint8_t *end, int at)
     gsb_flush();
     gs_dma_wait();
 }
+static void places_none(void);                 /* (gs_samples.c) */
 static void gsb_vu_upload(void)
 {
     gsb_vu_upload_prog(vu1_tris_code, vu1_tris_code_end, 0);
@@ -158,4 +178,5 @@ static void gsb_vu_upload(void)
     gsb_vu_upload_prog(vu1_mesh_code, vu1_mesh_code_end, VU_MESH_PROG);
     gsb_vu_upload_prog(vu1_land_code, vu1_land_code_end, VU_LAND_PROG);
     gsb_vu_upload_prog(vu1_clip_code, vu1_clip_code_end, VU_CLIP_PROG);
+    places_none();
 }

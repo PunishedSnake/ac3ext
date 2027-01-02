@@ -232,6 +232,7 @@ static void ref_writeback(void)
 }
 static int s_tag;                         /* index of the open A+D tag, -1 = none */
 static int s_dir = -1;                    /* index of the open DIRECT segment's VIF header, -1 = none */
+static int s_dir_draws;                   /* it draws: once for every place (world_direct, gs_samples.c); 2: and goes on from a packet before */
 static int s_after_vu;                    /* the last thing in the stream was a VU1 batch */
 static int s_dma_busy;
 /* REF ownership follows the chain, including automatic packet splits.
@@ -239,24 +240,28 @@ static int s_dma_busy;
  * are separate and unchanged. */
 static volatile uint32_t s_sent, s_started;      /* packets handed over, and started */
 static uint32_t s_ref_pending, s_ref_reading, s_ref_seq[8];     /* (seq: the last packet that reads arena n) */
-/* A 3D world whose packets are kept, to be drawn more than once
- * (gs_samples.c): where they are, what they read, and every XYOFFSET in them. */
+/* A 3D world whose packets are kept, to be drawn band by band (gs_samples.c):
+ * where they are, what they read, and every FRAME in them. */
 #define WORLD_PKTS (PKTS - 2)
-#define WORLD_OFFSETS 64
+#define WORLD_FRAMES 32
 static struct {
-    int state;                          /* 1: being written, -1: it cannot be repeated */
-    int samples, packets, offsets;
+    int state;                          /* 1: being written, -1: it could not be repeated, and is drawn as if there were no smoothing */
+    int samples, packets;
+    int t, bands, rows, y0, x1;         /* the target, the screen's bands, their rows, where the first begins; the last column */
+    uint64_t scissor;                   /* the view's own */
     uint32_t clock, arenas, fog_sets;
     int buffer[WORLD_PKTS], qwords[WORLD_PKTS];
-    volatile uint64_t *at[WORLD_OFFSETS];
-    uint64_t offset[WORLD_OFFSETS];
 } s_world;
+static inline int world_kept(void) { return __builtin_expect(s_world.state > 0, 0); }
 static uint16_t s_img_read[512];        /* the rows of the VRAM image it took palettes from: a bit for 64 pixels */
-extern uint32_t g_samples_spoiled[4];
-enum { SPOILT_SLOT, SPOILT_PALETTE, SPOILT_IMAGE, SPOILT_SIZE };
+extern uint32_t g_samples_spoiled[5];
+enum { SPOILT_SLOT, SPOILT_PALETTE, SPOILT_IMAGE, SPOILT_SIZE, SPOILT_VIEW };
+static void world_give_up(void);
+static int world_screen(void);
+/* before whatever spoils it is written */
 static inline void world_spoilt(int why)
 {
-    if (s_world.state > 0) { s_world.state = -1; ++g_samples_spoiled[why]; }
+    if (s_world.state > 0) { ++g_samples_spoiled[why]; world_give_up(); }
 }
 /* what was last used at `used` (s_use_clock) is about to be overwritten in GS memory */
 static inline void world_reuses(uint32_t used, int why)
@@ -274,7 +279,6 @@ static inline void world_writes_image(int x, int y, int w, int h)
 /* the fog's sets of palettes in the palette area (gs_fogpal.c) */
 static inline void world_reads_fog(int set) { if (s_world.state > 0) s_world.fog_sets |= 1u << set; }
 static inline void world_loads_fog(int set) { if (s_world.fog_sets >> set & 1) world_spoilt(SPOILT_PALETTE); }
-static inline uint64_t world_place(int n, int pass);
 
 static inline void ref_submit(void)
 {
@@ -361,23 +365,7 @@ static inline int flips_open(void) { return s_flip_pending | s_flips; }
 #define QUEUE 32                                 /* (a picture's passes: 16 and 4 at most) */
 static struct { const qword *volatile at; volatile int n, pass; volatile uint64_t fb; } s_queue[QUEUE];   /* (at NULL: a flip to fb) */
 static uint32_t s_pkt_seq[PKTS];
-/* What the other passes of a kept world need once it is written. Two of them: one
- * is drawn while the EE writes the next. */
-static struct {
-    int samples, offsets;
-    uint32_t last;                      /* the last packet that is one of its passes */
-    volatile uint64_t *at[WORLD_OFFSETS];
-    uint64_t offset[WORLD_OFFSETS];
-} s_moves[2];
-static int s_moves_at;                  /* the one whose world was queued last */
-/* a kept world's next pass is about to start, and nothing reads it now:
- * its offsets for that pass, past the cache (pass: + 256 for the second) */
-static inline void world_move(int pass)
-{
-    const __typeof__(s_moves[0]) *const m = &s_moves[pass >> 8];
-    const uint64_t to = world_place(m->samples, pass & 255);
-    for (int i = 0; i < m->offsets; ++i) *m->at[i] = m->offset[i] + to;
-}
+static void world_move(int pass);               /* (gs_samples.c) */
 static inline void vif1_kick(void)               /* (interrupts off, or in a handler) */
 {
     if (s_flip_pending || (D1_CHCR & 0x100) || s_started == s_sent) return;
@@ -507,25 +495,35 @@ static void close_tag(void)
 }
 
 /* GIF data follows: a DIRECT segment must be open */
+static void world_direct_open(int kind), world_direct_again(int body, int qwords);
 static inline void open_direct(void)
 {
     if (__builtin_expect(s_dir < 0, 0)) {
         gsb_vu_close();
-        s_dir = s_n++;
+        if (__builtin_expect(s_dir_draws, 0)) world_direct_open(2);
+        else s_dir = s_n++;
     }
 }
+/* A primitive is about to set up its state and go to the GS by the EE's own hand
+ * (not through VU1): see world_direct, gs_samples.c */
+static void world_direct(void);
+static inline void draw_begin(void) { if (world_kept() && s_dir_draws != 1) world_direct(); }
 static void close_direct(void)
 {
     close_tag();
-    if (s_dir < 0) return;
+    if (s_dir < 0) { s_dir_draws = 0; return; }
+    const int draws = s_dir_draws, body = s_dir + 1;
+    s_dir_draws = 0;
     s_pkt[s_cur][s_n].lo = GIF_TAG(0, 1, 0, 0, 0, 0);    /* EOP: the GIF may change path now */
     s_pkt[s_cur][s_n].hi = 0;
     s_n++;
     vif_qword(&s_pkt[s_cur][s_dir], VIF_NOP, VIF_NOP, s_after_vu ? VIF_FLUSH : VIF_NOP, VIF_DIRECT(s_n - s_dir - 1));
     s_after_vu = 0;
     s_dir = -1;
+    if (__builtin_expect(draws, 0)) world_direct_again(body, s_n - body);
 }
 
+static void world_single(void);
 #ifdef AC3_TEST_SCRIPT
 static void gs_packet_check(const qword *pkt, int n);   /* gs_check.c */
 #endif
@@ -550,7 +548,9 @@ void gsb_flush(void)
     ZONE(Z_G_FLUSH);
     image_check();
     gsb_vu_close();
+    const int draws = s_dir >= 0 && s_dir_draws;
     close_direct();
+    if (draws) s_dir_draws = 2;             /* (what comes next belongs to it: open_direct) */
     if (s_n <= 1 && s_cnt == 0) return;
     if (s_n == s_cnt + 1) --s_n;  /* trailing empty CNT becomes END */
     else cnt_close();
@@ -575,7 +575,7 @@ void gsb_flush(void)
     if (s_pkt == s_pkt_memory) SyncDCache(s_pkt[s_cur], s_pkt[s_cur] + s_n);
     s_pkt_seq[s_cur] = s_sent + 1;
     if (s_world.state > 0) {
-        if (s_world.packets == WORLD_PKTS) world_spoilt(SPOILT_SIZE);
+        if (s_world.packets == WORLD_PKTS) { ++g_samples_spoiled[SPOILT_SIZE]; world_single(); }
         else { s_world.buffer[s_world.packets] = s_cur; s_world.qwords[s_world.packets++] = s_n; }
     }
     queue_packet(s_pkt_memory[s_cur], s_n, 0);
@@ -614,12 +614,13 @@ static inline __attribute__((always_inline)) void dma_ref(uint32_t arena_bit, co
     s_ref_qw += (uint32_t)qwc;
 }
 
+#define ROOM_AGAIN 20                           /* (what world_direct_again adds: a CNT and two tags a place) */
 static inline void room(int qw)
 {
 #ifdef AC3_NATIVE_PS2
     if (s_flip_pending && in_vblank()) flight_flip_commit(0);
 #endif
-    if (s_n + qw + 4 >= PKT_QW) gsb_flush();
+    if (s_n + qw + 4 + ROOM_AGAIN >= PKT_QW) gsb_flush();
 }
 
 /* The stream so far all the way to the GS, VU1 included: when it ends with
@@ -677,7 +678,7 @@ void gsb_acquire_picture(uint32_t bit)
 
 static inline void ad(uint64_t reg, uint64_t val)
 {
-    if (__builtin_expect(s_n + 5 >= PKT_QW, 0)) gsb_flush();      /* closes the tag */
+    if (__builtin_expect(s_n + 5 + ROOM_AGAIN >= PKT_QW, 0)) gsb_flush();      /* closes the tag */
     open_direct();
     if (s_tag < 0) s_tag = s_n++;
     qword *q = &s_pkt[s_cur][s_n++];
@@ -688,7 +689,7 @@ static inline void ad(uint64_t reg, uint64_t val)
 /* room for k A+D register writes in the open tag; then ad_put() needs no checks */
 static inline qword *ad_reserve(int k)
 {
-    if (__builtin_expect(s_n + k + 5 >= PKT_QW, 0)) gsb_flush();
+    if (__builtin_expect(s_n + k + 5 + ROOM_AGAIN >= PKT_QW, 0)) gsb_flush();
     open_direct();
     if (s_tag < 0) s_tag = s_n++;
     else if (__builtin_expect(s_n - s_tag - 1 + k >= 0x7000, 0)) { close_tag(); s_tag = s_n++; }
