@@ -72,6 +72,10 @@ missile was lost: gone. Special weapons that steer go by the same rules, the own
 a third of the chance at the first attack, two thirds at the second, none out of a manoeuvre (docs/PLATFORM.md, Enemies, has the numbers
 and what is known of AC8's). Test: `enemy_flares`. `k_skill` is as it was.
 
+**The enemy's guns and missile sites have no sector** where his pilots are aggressive (`all_round` in ground.c; docs/PLATFORM.md, Enemies).
+Test: `site_sector`; `fight_bench.py --pilot sites` circles over them. A hostile site without a target has the player for one
+whether the game's two places for who is after him are taken or not (`ground_weapons`): nothing blocks them.
+
 **EDGE SMOOTHING is now the most a picture may have** (`gs_quality.h`): the Emotion Clock knows how long each picture's chain
 had work and takes one step off when that was why a picture came late. If the EE was late it leaves the samples alone.
 

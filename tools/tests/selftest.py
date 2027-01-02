@@ -759,7 +759,7 @@ def test_render_hosts():
                            ('libraries', ['game/logic/planes.c','game/logic/own_mission.c','-lm']),
                            ('guest_paint', ['game/logic/aces.c', '-lm']),
                            ('skin_preview', ['game/logic/skins.c', 'game/logic/ports/o2_c/selector_driver.c', 'game/core/mem.c', '-lm']),
-                           ('sortie', ['game/logic/flares.c', '-lm']), ('cloud_lock', ['game/core/mem.c', '-lm']), ('enemy_flares', ['game/core/mem.c', '-lm']),
+                           ('sortie', ['game/logic/flares.c', '-lm']), ('cloud_lock', ['game/core/mem.c', '-lm']), ('enemy_flares', ['game/core/mem.c', '-lm']), ('site_sector', ['game/core/mem.c', '-lm']),
                            ('game_options', ['game/logic/settings.c', 'game/core/mem.c', '-lm']), ('paint', ['game/logic/paint.c', '-lm'])):
             exe = os.path.join(tmp, name)
             made = subprocess.run(['gcc', *flags, f'tools/tests/{name}.c', *more, '-o', exe], cwd=REPO)

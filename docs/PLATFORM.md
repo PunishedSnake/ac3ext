@@ -905,6 +905,14 @@ Where it is white around the aircraft is where it counts (`clouds_about`). Both 
 aircraft up that stays in; not here. What it comes to (`fight_bench.py`, twelve missions, VERY HARD, clouds
 nowhere against everywhere): missiles at the player 4.0 and 2.6 a minute, damage 41 and 26%; for a pilot who evades 5.3 and 2.9, 49 and 25%.
 
+**Guns and missile sites fire all round** (`all_round`, ground.c). In the missions each has a sector, 90 to 180
+degrees as a rule and 15 in one place, and nothing above 80 degrees. The enemy's that stand on the ground or a ship have
+neither limit where his pilots are aggressive. What stays: their reach, how low they aim (from level to 10 degrees up, by the mission, so
+flying low helps), one missile at the player at a time, and the sectors of turrets on an airship's or the SPHYRNA's
+side, top and belly and of helicopters, which the hull is in the way of. The player's side keeps its
+sectors. In nine missions, circling 3 km from the densest group (`fight_bench.py --pilot sites`), about three times as many fire at a time
+(NORMAL 0.45 and 1.55 on average, VERY HARD 0.6 and 1.7); their missiles go from 2.0 to 2.9 and 3.0 to 3.4 a minute.
+
 Geofront, space, the net and Bug Hunt are the original's, and so is EASY. With ENEMIES:
 ORIGINAL the flight is the same to the bit (`flight_compare.py`: 5,400 pictures of three missions, the simulated memory included).
 
