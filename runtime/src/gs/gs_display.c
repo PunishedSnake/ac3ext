@@ -424,8 +424,9 @@ static int movie_page;
 /* Movies: the game's 24-bit screens are CT24 frames at pages 300 and 340
  * (gs_vram.c), written as the game uploads; at each present the one shown
  * is copied (1x) or scaled (1080i) into one of two scanout slots at
- * pages 0 and 150 (150 CT24 pages at most each). */
-static void fmv_scale(int src_page, int sx, int sy, int w, int h, int dw, int dh)
+ * pages 0 and 150 (150 CT24 pages at most each): dw x dh, black on both
+ * sides for the first and last `bar` pixels of each line. */
+static void fmv_scale(int src_page, int sx, int sy, int w, int h, int dw, int dh, int bar)
 {
     int pitch = (dw + 63) / 64;
     ad(GS_REG_TEXFLUSH, 0);
@@ -437,11 +438,19 @@ static void fmv_scale(int src_page, int sx, int sy, int w, int h, int dw, int dh
     ad(GS_REG_TEX0_2, GS_SET_TEX0(src_page * 32, MOV_FBW, GS_PSM_24, 9, 9, 0, 1, 0, 0, 0, 0, 0));
     ad(GS_REG_TEX1_2, GS_SET_TEX1(0, 0, 1, 1, 0, 0, 0));
     ad(GS_REG_CLAMP_2, GS_SET_CLAMP(2, 2, sx, sx + w - 1, sy, sy + h - 1));
+    if (bar) {
+        ad(GS_REG_PRIM, GS_SET_PRIM(6, 0, 0, 0, 0, 0, 0, 1, 0));
+        ad(GS_REG_RGBAQ, GS_SET_RGBAQ(0, 0, 0, 0x80, 0));
+        for (int k = 0; k < 2; k++) {
+            ad(GS_REG_XYZ2, GS_SET_XYZ((k ? dw - bar : 0) << 4, 0, 0));
+            ad(GS_REG_XYZ2, GS_SET_XYZ((k ? dw : bar) << 4, dh << 4, 0));
+        }
+    }
     ad(GS_REG_PRIM, GS_SET_PRIM(6, 0, 1, 0, 0, 0, 1, 1, 0));
     ad(GS_REG_UV, GS_SET_UV(sx << 4, sy << 4));
-    ad(GS_REG_XYZ2, GS_SET_XYZ(0, 0, 0));
+    ad(GS_REG_XYZ2, GS_SET_XYZ(bar << 4, 0, 0));
     ad(GS_REG_UV, GS_SET_UV((sx + w) << 4, (sy + h) << 4));
-    ad(GS_REG_XYZ2, GS_SET_XYZ(dw << 4, dh << 4, 0));
+    ad(GS_REG_XYZ2, GS_SET_XYZ((dw - bar) << 4, dh << 4, 0));
     state_forget();
 }
 
@@ -729,6 +738,12 @@ static int s_shown = -1;                    /* target on screen (-1: none / the 
  * (the background without the panels) every few fields. */
 static int s_snap = -1;                     /* target whose copy is shown, -1: none */
 static int s_beside;
+/* The same for 1080i, whose picture is 480 wide: its 80 black pixels are more than
+ * the page that s_beside has. But pictures of 480 lines are shown from their copy,
+ * and that can lie anywhere: in the middle of 640 (boxed_snapshot). */
+enum { HD_BAR = 80 };
+static int s_hd_box;                        /* 1080i, and such a picture */
+static inline int hd_boxed(int t) { return s_hd_box && s_snap == t && !s_hr[1 - t].valid; }
 static inline int shown_fbp(int t)
 {
     return s_snap == t && !s_hr[1 - t].valid ? (t ? TARGET_FBP0 : TARGET_FBP1) + (s_beside ? 1 : 0) : s_hr[t].fbp;
@@ -740,6 +755,7 @@ static inline int shown_fbp(int t)
  * side of it. Everything else goes by the target's address and is not told. */
 static uint64_t shown_fb(int t)
 {
+    if (hd_boxed(t)) return GS_SET_DISPFB(t ? TARGET_FBP0 : TARGET_FBP1, 10, T_PSM, 0, 0);
     return GS_SET_DISPFB(shown_fbp(t) - (s_beside ? 1 : 0), target_fbw(), T_PSM, s_beside ? 64 - s_beside : 0, 0);
 }
 static void black_beside(int page, int psm, int from, int w, int lines)
@@ -758,26 +774,26 @@ static void black_beside(int page, int psm, int from, int w, int lines)
     }
     state_forget();
 }
-#ifdef AC3_HOST_BOOT
 /* A boxed menu draws a page to the right of the display base. A local
  * transfer to that offset page can leave PCSX2 without a render target
  * at DISPFB. Render the complete visible width at the actual display
- * base instead. Keep the PS2's local copy and all flight swaps intact. */
-static void boxed_snapshot(const HiresTarget *r, int page)
+ * base instead. Keep the PS2's local copy and all flight swaps intact.
+ * (1080i, on the PS2 too: the copy is moved by less than a page.)
+ * left: where the picture begins, bar: how much black is shown beside it. */
+static void boxed_snapshot(const HiresTarget *r, int page, int left, int bar)
 {
     const int w = sxp(r->w), h = syp(s_vis_h < r->h ? s_vis_h : r->h);
-    const int left = 64, right = left + w;
+    const int right = left + w;
     post_begin();
     ad(GS_REG_TEXFLUSH, 0);
-    post_frame(page, target_fbw(), right + s_beside, h);
-    post_sprite(0, 0, 0, 0, 0, 0, 0, left - s_beside, 0, left, h);
-    post_sprite(0, 0, 0, 0, 0, 0, 0, right, 0, right + s_beside, h);
-    ad(GS_REG_TEX0_2, post_tex(r->fbp, target_fbw(), 9, 9));
+    post_frame(page, target_fbw(), right + bar, h);
+    post_sprite(0, 0, 0, 0, 0, 0, 0, left - bar, 0, left, h);
+    post_sprite(0, 0, 0, 0, 0, 0, 0, right, 0, right + bar, h);
+    ad(GS_REG_TEX0_2, post_tex(r->fbp, target_fbw(), 9, h > 512 ? 10 : 9));
     ad(GS_REG_TEX1_2, GS_SET_TEX1(0, 0, 0, 0, 0, 0, 0));
     post_sprite(1, 0, 0x808080, 0, 0, w << 4, h << 4, left, 0, right, h);
     post_end();
 }
-#endif
 
 static void target_snapshot(int t)
 {
@@ -786,9 +802,14 @@ static void target_snapshot(int t)
 #endif
     const HiresTarget *r = &s_hr[t];
     const int page = t ? TARGET_FBP0 : TARGET_FBP1;
+    if (s_hd_box && !s_hr_off) {
+        boxed_snapshot(r, page, HD_BAR, HD_BAR);
+        s_snap = t;
+        return;
+    }
 #ifdef AC3_HOST_BOOT
     if (s_beside && s_vis_h == 480 && !s_hr_off) {
-        boxed_snapshot(r, page);
+        boxed_snapshot(r, page, 64, s_beside);
         s_snap = t;
         return;
     }
@@ -854,12 +875,13 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
      * targets' pages: the targets go and nothing is drawn until a 16-bit
      * screen again. */
     const int hd = g_gs_output == 3, hd_lines = 540;   /* (1080i; 720p was dropped) */
-    const int movie_width = hd ? 480 : 320;
     /* In 16:9 a mission's pictures (240 lines) are drawn for the wide screen.
      * All between missions is of 480 lines, or a movie: that keeps its shape,
-     * with black beside it: in the buffer, or for 1080i and for pictures it has
-     * no room beside, by the CRTC. */
+     * with black beside it: in the buffer, or for pictures it has no room
+     * beside, by the CRTC. */
     const int boxed = g_gs_wide && (h == 480 || depth24);
+    /* (a movie's in 1080i: 360 of 480 pixels, four of the screen's each) */
+    const int movie_width = hd ? 480 : 320, movie_bar = boxed && hd ? 60 : 0;
     const int beside = boxed && !hd && w <= 368 ? (w / 6) & ~3 : 0;
     if (depth24) {
         if (!s_hr_off || beside != s_beside) {
@@ -890,7 +912,7 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
         }
         if (!disp_off && hd) {   /* (the frames are written as the game uploads: gs_vram.c) */
             movie_page = movie_page ? 0 : 150;
-            fmv_scale(MOV_PAGE(y0), x0 * 2 / 3, y0 & 255, w, h, movie_width, hd_lines);
+            fmv_scale(MOV_PAGE(y0), x0 * 2 / 3, y0 & 255, w, h, movie_width, hd_lines, movie_bar);
         }
     }
     int hr = -1;
@@ -907,11 +929,12 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
         if (hd) { fx = (int32_t)(((g_gs_wide && !boxed ? 640 : 480) << 16) / w); fy = (int32_t)((hd_lines << 16) / h); }
         else if (g_gs_hires && w <= 320 && h <= 240) fx = fy = 2 << 16;
         else fx = fy = 1 << 16;
+        const int hd_box = hd && boxed;
         /* (EDGE SMOOTHING has a third buffer) */
         const GsMap *map = gs_layout(hd, fy, g_gs_samples, g_gs_mipmaps);
-        if (fx != s_sfx || fy != s_sfy || beside != s_beside || memcmp(map, &s_map, sizeof s_map)) {
+        if (fx != s_sfx || fy != s_sfy || beside != s_beside || hd_box != s_hd_box || memcmp(map, &s_map, sizeof s_map)) {
             targets_drop();
-            s_beside = beside;
+            s_beside = beside; s_hd_box = hd_box;
             if (memcmp(map, &s_map, sizeof s_map)) {
                 s_map = *map;
                 texrep_map_changed();
@@ -944,6 +967,7 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
             if (beside) for (int k = 0; k < 2; k++) black_beside(k ? TARGET_FBP1 : TARGET_FBP0, T_PSM, 64, w, 512);
             s_hr[hr] = (HiresTarget){ 1, x0, y0, w, th, (hr ? TARGET_FBP1 : TARGET_FBP0) + (beside ? 1 : 0) };
             s_hr_cur = -1;
+            if (s_hd_box) s_snap = -1;              /* (the copy is of another) */
             /* its pixels: black, then the tiles the EE holds (what the
              * PS1 VRAM had there and is kept nowhere else) */
             targets_fill(x0, y0, w, th, 0);
@@ -961,6 +985,7 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
 #endif
         }
         gs_post_present(hr, h);         /* (SCANLINES: gs_post.c) */
+        if (s_hd_box && s_snap != hr && !s_hr[1 - hr].valid) target_snapshot(hr);      /* (none yet: the picture as it is) */
     }
     vram_image_frame();
 #ifdef AC3_NATIVE_PS2
@@ -991,14 +1016,14 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
         int bw, bh, magv;
         uint64_t dispfb;
         if (hr >= 0) {
-            bw = sxp(w); bh = hd_lines; magv = 1;
+            bw = hd_boxed(hr) ? 640 : sxp(w); bh = hd_lines; magv = 1;
             dispfb = shown_fb(hr);
         } else {
             bw = movie_width; bh = hd_lines; magv = 1;
             dispfb = GS_SET_DISPFB(movie_page, (bw + 63) / 64, GS_PSM_24, 0, 0);
         }
         const int full = 1920;
-        const int out_w = hr >= 0 && g_gs_wide && !boxed ? full : full * 3 / 4;   /* (movies stay 4:3) */
+        const int out_w = (hr >= 0 ? (g_gs_wide && !boxed) || hd_boxed(hr) : movie_bar) ? full : full * 3 / 4;   /* (the bars of 4:3 are in the picture, or the CRTC's) */
         int magh = out_w / bw - 1;
         if (magh < 0) magh = 0;
         const int dw = bw * (magh + 1);

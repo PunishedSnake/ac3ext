@@ -42,7 +42,8 @@ start. His BIOS resets the GS in SetGsCrt (the dumps: PRMODECONT, COLCLAMP, TEXA
 finishes what was sent, and `gs_fixed_state` says everything again. Test builds reset the GS on every change, so the harness
 sees what the worst BIOS does. 1080i was also described wrongly: 540 of the 1080 lines, hoping for FRAME mode, which SetGsCrt does not
 switch on. Now each line is doubled (MAGV). The first line is 40, for PCSX2 80, which counts it per field. **No console has shown 1080i yet.**
-Left: PCSX2 stretches 1080i's 4:3 pictures over the whole width; its hardware renderers keep old pixels beside a film if the output
+With SCREEN 16:9 the black beside a 4:3 picture is in the picture here too: menus are shown from a copy in the middle of 640 pixels
+(`boxed_snapshot`, on the PS2 too), films are 360 of 480. Left: PCSX2's hardware renderers keep old pixels beside a film if the output
 changes during that film, which no menu allows. A test's TESTPAD.TXT can change an option: `=1500 video_output=2`.
 
 **EDGE SMOOTHING is now the most a picture may have** (`gs_quality.h`): the Emotion Clock knows how long each picture's chain

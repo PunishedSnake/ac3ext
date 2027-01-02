@@ -365,6 +365,8 @@ switches: they are development tools, not settings.
   CRTC triples across and doubles down (each line once in both fields), so 540 real
   lines in a 1080i signal. Not seen on a console yet. The Z buffer stays; 27 texture slots. 2D gets
   uneven line doubling at 2.25x.
+  With SCREEN 16:9, menus (480 wide) are shown from a copy in the middle of 640
+  pixels and films are 360 of 480, black beside them.
 - **Sub-pixel vertices**: what the projection has left over below the pixel
   goes to the GS (1/16 pixel), so geometry does not snap to whole pixels.
   Every producer says so itself (docs/RENDER_CONTRACT.md, "What a polygon
