@@ -363,6 +363,12 @@ static void stick_straight(s32 *a, s32 *b)
     *b = AC3_CLAMP((s32)lroundf(copysignf(ax > ay ? other : one, y)), -4096, 4095);
 }
 
+/* STICK HANDLING: a pilot with MODERN's buttons may keep the original's stick,
+ * from the packet to the mixer: each axis on its own with the pilot's
+ * calibration, a deflection that builds up (pitch over 8 ticks, roll over 32)
+ * and the mixing that weighs the smaller axis twice. */
+bool stick_flies_modern(void) { return g_setting[SET_CONTROLS] && g_setting[SET_STICK_HANDLING]; }
+
 /* Modern flight uses a disc. ORIGINAL retains linear travel here and
  * the pilot's calibration for the menu and camera. */
 void stick_modern(s32 raw_a, s32 raw_b, s32 *a, s32 *b)
@@ -607,11 +613,14 @@ void input_map(u32 pad, u32 in, u32 cfg)
         const s32 l1 = (s32)pr(L1), r1 = (s32)pr(R1), l2 = (s32)pr(L2), r2 = (s32)pr(R2), sq = (s32)pr(SQ);
         /* pad_parse stores RY, RX, LY, LX. Keep the menu bits and camera
          * from the original mapping. Apply pitch inversion once below. */
-        s32 pitch, bank;
-        stick_modern(mem_r16(pad + 22), mem_r16(pad + 24), &pitch, &bank);
-        mem_w32(in + 24, mem_r32(in + 24) | 15u);
-        mem_w32(in + 28, (u32)pitch);
-        mem_w32(in + 32, (u32)bank);
+        mem_w32(in + 24, mem_r32(in + 24) | 12u);
+        if (stick_flies_modern()) {
+            s32 pitch, bank;
+            stick_modern(mem_r16(pad + 22), mem_r16(pad + 24), &pitch, &bank);
+            mem_w32(in + 24, mem_r32(in + 24) | 3u);
+            mem_w32(in + 28, (u32)pitch);
+            mem_w32(in + 32, (u32)bank);
+        }
         mem_w32(in + 40, (u32)((r2 - l2) * 4096 / 255));
         mem_w32(in + 36, (u32)((r1 - l1) * 4096 / 255));
         if (l1) bits |= RUDDER_L;

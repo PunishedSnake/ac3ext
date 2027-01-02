@@ -65,6 +65,7 @@ static const char *const k_words[][4] = {
     { "AUTOPILOT", "Autopilot", "オートパイロット", "Autopilota" },
     { "PRESSURE THROTTLE", "Pressure throttle", "感圧スロットル", "Gas a pressione" },
     { "STICK RESPONSE", "Stick response", "スティック特性", "Risposta stick" },
+    { "STICK HANDLING", "Stick handling", "スティック操作", "Guida con stick" },
     { "VIBRATION", "Vibration", "振動", "Vibrazione" },
     { "FAST LOADING", "Fast loading", "高速ロード", "Caricamento rapido" },
     { "BUG FIXES", "Bug fixes", "バグ修正", "Correzioni bug" },

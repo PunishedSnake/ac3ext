@@ -43,6 +43,7 @@ enum SettingId {
     SET_CONTROLS,        /* 0 the game's layout, 1 Modern (at first): L2/R2 analog brake/throttle, L1/R1 analog rudder, Square pressure map (main_loop.c) */
     SET_HIGH_G,          /* High-G turn as in Ace Combat 7 and 8: 0 off, 1 TYPE A (accelerate + brake and pull), 2 TYPE B (brake and pull) (flight.c) */
     SET_STICK,           /* 0 original (linear disc for Modern flight), 1 linear, 2 smooth, 3 precise (main_loop.c) */
+    SET_STICK_HANDLING,  /* how the stick flies with MODERN: 0 as the game's own layouts do, 1 a disc that ignores a crooked pull (stick_flies_modern) */
     SET_RUMBLE,          /* 0 off, 1 low, 2 the game's own strength */
     SET_BLOOM,           /* 0 off, 1 soft, 2 strong (runtime/src/gs/gs_post.c) */
     SET_LIGHT_SHAFTS,    /* 0 off, 1 on: rays from the sun past what hides it (gs_post.c) */
@@ -106,6 +107,8 @@ extern int g_settings_dirty;        /* changed since the last save */
 void settings_defaults(void);
 /* Whether it does something only with CONTROL on MODERN: EASY and NORMAL are the game's own. */
 bool settings_modern_only(int id);
+/* MODERN's stick, not the original's: an analog DualShock 2 is asked for elsewhere. */
+bool stick_flies_modern(void);
 /* "key=value" (spaces allowed, '#' starts a comment); 1 if it set something. */
 int  settings_parse_line(const char *line);
 /* Writes every setting as "key=value\n" lines; returns the length. */

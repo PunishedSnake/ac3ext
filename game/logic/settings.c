@@ -33,6 +33,7 @@ static const char *const k_controls[] MENU_LABELS = { "ORIGINAL", "MODERN" };
 static const char *const k_clouds[] MENU_LABELS = { "FLAT", "VOLUMETRIC" };
 static const char *const k_high_g[] MENU_LABELS = { "OFF", "TYPE A", "TYPE B" };
 static const char *const k_stick[] MENU_LABELS = { "ORIGINAL", "LINEAR", "SMOOTH", "PRECISE" };
+static const char *const k_handling[] MENU_LABELS = { "ORIGINAL", "MODERN" };
 static const char *const k_rumble[] MENU_LABELS = { "OFF", "LOW", "FULL", "EXTENDED" };
 static const char *const k_bloom[] MENU_LABELS = { "OFF", "SOFT", "STRONG" };
 static const char *const k_mblur[] MENU_LABELS = { "OFF", "LOW", "HIGH" };
@@ -81,13 +82,14 @@ const SettingInfo k_settings[SETTING_COUNT] = {
     [SET_MENU_MUSIC]    = { "MENU MUSIC",    "menu_music",    PAGE_SOUND,   2, 1, k_menu_music, 0 },   /* (Linkage (Sky mix): from the 2024 soundtrack, new with Re-Sublimation) */
     /* CONTROL: the control type itself is on the game's own Controller page */
     [SET_CONTROLS]      = { "CONTROL TYPE",  "controls",      PAGE_HIDDEN,  2, 1, k_controls, 0 },   /* (main_loop.c, input_map; ports/o2_a/metadata_pages.c) */
-    [SET_HIGH_G]        = { "HIGH-G TURN",   "high_g",        PAGE_CONTROL, 3, 1, k_high_g, 0 },     /* (flight.c; this and the next four with MODERN only: settings_modern_only) */
+    [SET_HIGH_G]        = { "HIGH-G TURN",   "high_g",        PAGE_CONTROL, 3, 1, k_high_g, 0 },     /* (flight.c; these with MODERN only: settings_modern_only) */
     [SET_MISSILE_CAM]   = { "MISSILE CAMERA", "missile_camera", PAGE_CONTROL, 2, 1, k_off_on, 0 },   /* (missile_cam.c) */
     [SET_SPECIAL_WEAPONS] = { "SPECIAL WEAPONS", "special_weapons", PAGE_CONTROL, 2, 1, k_off_on, 0 },   /* (special_weapons.c) */
     [SET_FLARES]        = { "FLARES",        "flares",        PAGE_CONTROL, 2, 1, k_off_on, 0 },   /* (flares.c) */
     [SET_AUTOLEVEL]     = { "AUTOPILOT",     "autolevel",     PAGE_CONTROL, 2, 1, k_off_on, 0 },   /* (logic/flight.c, player_controls) */
     [SET_PRESSURE]      = { "PRESSURE THROTTLE", "pressure_throttle", PAGE_CONTROL, 2, 0, k_off_on, 0 },   /* (EASY and NORMAL; it was on by itself once, under the key "pressure", which is not read any more) */
     [SET_STICK]         = { "STICK RESPONSE", "stick",        PAGE_CONTROL, 4, 0, k_stick, 0 },      /* (main_loop.c; the menu draws the curve) */
+    [SET_STICK_HANDLING] = { "STICK HANDLING", "stick_handling", PAGE_CONTROL, 2, 1, k_handling, 0 },   /* (MODERN's; EASY and NORMAL always have the original's: main_loop.c, ports/exe_c/controls.c) */
     [SET_RUMBLE]        = { "VIBRATION",     "rumble",        PAGE_CONTROL, 4, RUMBLE_EXTENDED, k_rumble, 0 },   /* (EXTENDED: rumble_more.c) */
     /* GAME */
     [SET_ENEMIES]       = { "ENEMIES",       "enemies",       PAGE_GAME,    2, 1, k_enemies, 0 },   /* (dogfight.c) */
@@ -123,7 +125,8 @@ __attribute__((weak)) const char *platform_language_name(int i) { return i == 0 
 
 bool settings_modern_only(int id)
 {
-    return id == SET_HIGH_G || id == SET_SPECIAL_WEAPONS || id == SET_FLARES || id == SET_MISSILE_CAM || id == SET_AUTOLEVEL;
+    return id == SET_HIGH_G || id == SET_SPECIAL_WEAPONS || id == SET_FLARES || id == SET_MISSILE_CAM || id == SET_AUTOLEVEL ||
+           id == SET_STICK_HANDLING;
 }
 
 void settings_defaults(void)

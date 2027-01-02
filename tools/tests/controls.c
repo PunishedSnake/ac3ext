@@ -137,10 +137,47 @@ static void sweep(int curve)
     assert(mem_r16s(CTL+4)==-2896 && mem_r16s(CTL+8)==-2896);
 }
 
+/* STICK HANDLING ORIGINAL: with MODERN's buttons the stick is the game's own
+ * layout's, tick for tick, whatever it does and whatever the curve. */
+static void original(void)
+{
+    enum { TICKS = 4000 };
+    static s16 flown[2][TICKS][2];
+    for (int curve=0; curve<4; ++curve) {
+        for (int modern=0; modern<2; ++modern) {
+            g_setting[SET_CONTROLS] = modern;
+            g_setting[SET_STICK_HANDLING] = 0;
+            g_setting[SET_STICK] = curve;
+            for (u32 i=0; i<8; i+=2) { mem_w16(STICK+i, 0); mem_w16(SURF+i, 0); }
+            u32 seed = 7;
+            int x = 128, y = 128;
+            for (int i=0; i<TICKS; ++i) {
+                seed = seed*1664525u + 1013904223u;
+                if (!(seed>>28)) { x = seed>>8 & 255; y = seed>>16 & 255; }      /* (a jerk now and then, held or trembling) */
+                else if (seed>>27 & 1) { x = AC3_CLAMP(x+(int)(seed>>8&7)-3,0,255); y = AC3_CLAMP(y+(int)(seed>>12&7)-3,0,255); }
+                assert(!sample(x,y,0));
+                flown[modern][i][0] = mem_r16s(CTL+4); flown[modern][i][1] = mem_r16s(CTL+8);
+            }
+        }
+        assert(!memcmp(flown[0], flown[1], sizeof flown[0]));
+    }
+    /* ... which builds up slowly where MODERN's is there on tick four */
+    g_setting[SET_STICK] = 1;
+    for (int modern=0; modern<2; ++modern) {
+        g_setting[SET_STICK_HANDLING] = modern;
+        for (u32 i=0; i<8; i+=2) mem_w16(STICK+i, 0);
+        for (int i=0; i<4; ++i) assert(sample(255,128,0) == modern);
+        assert(modern ? mem_r16s(CTL+8) == 4095 : mem_r16s(CTL+8) > 0 && mem_r16s(CTL+8) < 1024);
+    }
+    assert(sample(128,128,0));
+}
+
 int main(void)
 {
     setup(0);
+    original();
     g_setting[SET_CONTROLS] = 1;
+    g_setting[SET_STICK_HANDLING] = 1;
     attack();
     int half[4];
     for (int k=0; k<=3; ++k) {

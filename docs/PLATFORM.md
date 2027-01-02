@@ -233,6 +233,7 @@ FRAME RATE are no part of the presets.
 | CONTROL | MISSILE CAMERA | `missile_camera` | ON (Modern controls: the fire button held after a launch follows what was fired), OFF |
 | CONTROL | AUTOPILOT | `autolevel` | ON (MODERN: L1 and R1 together level off), OFF |
 | CONTROL | PRESSURE THROTTLE | `pressure_throttle` | OFF, ON (EASY and NORMAL: accelerate/brake follow how hard they are pressed; MODERN always does) |
+| CONTROL | STICK HANDLING | `stick_handling` | MODERN (pitch and roll share a disc, a pull that is up to 11 degrees off counts as straight, full command in four ticks), ORIGINAL (MODERN's buttons with the original's stick: its mixing, its slower build-up). EASY and NORMAL always fly the original's |
 | CONTROL | STICK RESPONSE | `stick` | ORIGINAL, LINEAR, SMOOTH, PRECISE (radial dead zone and curve; the page draws the curve) |
 | CONTROL | VIBRATION | `rumble` | EXTENDED (the original's motors and more: the afterburner catching, the air brakes, explosions near by, a stall, a kill; `logic/rumble_more.c`), FULL (the original's), LOW, OFF |
 | GAME | ENEMIES | `enemies` | AGGRESSIVE (from NORMAL on the enemy's aircraft fight: Flight controls below), ORIGINAL |

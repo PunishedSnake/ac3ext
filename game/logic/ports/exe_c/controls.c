@@ -61,7 +61,7 @@ bool controls_standard(u32 pad, u32 stick, u32 ctl, u32 surf)
     s32 dummy = 0;
     const s32 thr = pad_axis(pad, 8, 3, 0x8000000, 0x10000000, &dummy, false);
     const u32 kind = mem_r32(pad + 4);
-    const bool radial = g_setting[SET_CONTROLS] && (kind == 2 || kind == 4) &&
+    const bool radial = stick_flies_modern() && (kind == 2 || kind == 4) &&
                         (mem_r32(pad + 24) & 3u) == 3u;
     if (radial) modern_attack(stick, &pitch, &roll);
     stick_ease(stick, 200, pitch, yaw, roll, thr);

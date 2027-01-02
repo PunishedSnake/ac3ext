@@ -35,6 +35,7 @@ texel's alpha, so the edge of a puff was drawn opaque. Where a palette has no co
 counts as nothing; from there it comes in with the power 1.5 and is equal at the diagonal. The original's mixing squared the lean, the
 disc of 31 December took that away and had nothing for it. Roll at a full pull, in % (original, 31 December, now): 10 degrees 3, 17, 0;
 20 degrees 10, 34, 9; 30 degrees 21, 50, 31; 45 degrees 50, 71, 71. How fast it follows (a quarter of full travel a tick) is as it was. The feel is for the owner to judge.
+STICK HANDLING (`stick_handling`) on ORIGINAL gives MODERN's buttons the stick of EASY and NORMAL, tick for tick (test `controls`).
 
 **EDGE SMOOTHING is now the most a picture may have** (`gs_quality.h`): the Emotion Clock knows how long each picture's chain
 had work and takes one step off when that was why a picture came late. If the EE was late it leaves the samples alone.
