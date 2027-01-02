@@ -2792,7 +2792,7 @@ int main(void)
         snapshot = include + r"""
 typedef struct { int valid, w, h, fbp; } HiresTarget;
 static HiresTarget s_hr[2];
-static int s_vis_h, s_hr_off, draws, pages, copies;
+static int s_vis_h, s_hr_off, draws, pages, copies, lines, left, bar;      /* (left, bar: as they should be) */
 #define TARGET_FBP0 0
 #define TARGET_FBP1 80
 #define target_fbw() 10
@@ -2814,18 +2814,18 @@ static int s_vis_h, s_hr_off, draws, pages, copies;
 """ + region(display, "static int s_snap =", "static void black_beside(") + r"""
 static void post_frame(int page,int fbw,int w,int h) {
     ++pages;
-    assert(page==(shown_fb(s_snap)&511) && fbw==10 && h==480);
-    assert(w==64+s_hr[s_snap].w+s_beside);
+    assert(page==(shown_fb(s_snap)&511) && fbw==10 && h==lines);
+    assert(w==left+s_hr[s_snap].w+bar);
 }
 static void post_sprite(int tex,int blend,int color,int u,int v,int u1,int v1,int x,int y,int x1,int y1) {
     const int w=s_hr[s_snap].w;
-    assert(!blend && !y && y1==480 && x1<=640);
-    if (!draws) assert(!tex && !color && x==(shown_fb(s_snap)>>16) && x1==64);
-    if (draws==1) assert(!tex && !color && x==64+w && x1==x+s_beside);
-    if (draws==2) assert(tex && x==64 && x1==64+w && !u && !v && u1==16*w && v1==16*480);
+    assert(!blend && !y && y1==lines && x1<=640);
+    if (!draws) assert(!tex && !color && x==(shown_fb(s_snap)>>16) && x1==left);
+    if (draws==1) assert(!tex && !color && x==left+w && x1==x+bar);
+    if (draws==2) assert(tex && x==left && x1==left+w && !u && !v && u1==16*w && v1==16*lines);
     ++draws;
 }
-""" + region(display, "#ifdef AC3_HOST_BOOT", "void gsb_display_start(") + r"""
+""" + region(display, "static void boxed_snapshot(", "void gsb_display_start(") + r"""
 int main(void) {
     const int widths[]={256,320,368,640};
     for(int t=0;t<2;t++) for(int i=0;i<4;i++) {
@@ -2833,7 +2833,8 @@ int main(void) {
         s_beside=w<=368 ? (w/6)&~3 : 0;
         s_hr[t]=(HiresTarget){1,w,512,80*t+!!s_beside};
         s_hr[1-t].valid=0;
-        s_vis_h=480; pages=copies=0; s_snap=t;
+        s_hd_box=0; left=64; bar=s_beside;
+        s_vis_h=lines=480; pages=copies=0; s_snap=t;
         target_snapshot(t);
         assert(s_snap==t && (shown_fb(t)&511)==80*(1-t));
 #ifdef AC3_HOST_BOOT
@@ -2841,6 +2842,14 @@ int main(void) {
 #else
         assert(!pages && copies==1);
 #endif
+        /* 1080i: 480 pixels in the middle of 640, on either machine */
+        s_beside=0; s_hd_box=1; left=bar=80; lines=540; s_vis_h=540;
+        s_hr[t]=(HiresTarget){1,480,576,80*t};
+        pages=copies=0; s_snap=-1;
+        assert(!hd_boxed(t) && shown_fb(t)==80*t);          /* (no copy yet: the picture as it is) */
+        s_snap=t; target_snapshot(t);
+        assert(hd_boxed(t) && shown_fb(t)==80*(1-t) && pages==1 && !copies);
+        s_hr[1-t].valid=1; assert(!hd_boxed(t) && shown_fb(t)==80*t);     /* (its place is another picture's) */
     }
 }
 """
