@@ -83,7 +83,7 @@ static uint64_t registers(int ctx, int textured, int blended)
     MIX(h, s_gs[0x00]);
     const int depth_alone = !(~s_gs[0x4C + ctx] >> 32) || (s_gs[0x47 + ctx] & 0x300F) == 0x2001;      /* (or nothing passes the alpha test, and what fails writes depth) */
     if (!depth_alone) { MIX(h, s_gs[0x45]); MIX(h, s_gs[0x4A + ctx]); }      /* (dithering, the mask bit: not where the colour is masked off, as the depths' clear) */
-    for (unsigned i = 0; i < sizeof k_always; ++i) MIX(h, s_gs[k_always[i] + ctx]);
+    for (unsigned i = textured && s_screen && !ctx; i < sizeof k_always; ++i) MIX(h, s_gs[k_always[i] + ctx]);      /* (the offset finds the row in the sample's own picture) */
     if (blended) { MIX(h, s_gs[0x42 + ctx]); MIX(h, s_gs[0x46]); MIX(h, s_gs[0x49]); }
     if (textured) {
         const int screen = s_screen && !ctx;

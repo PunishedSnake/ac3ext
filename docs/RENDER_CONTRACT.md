@@ -431,6 +431,8 @@ So, in the world:
   Another draw area inside the world (a scene between bars) has places of its own (`world_view`), three a world;
 - the picture so far is in no one place. Who wants to read it as a texture asks for each sample's own
   (`world_screen`: the engines' heat haze) in context 1, or gives the bands up (`world_spoilt(SPOILT_VIEW)`);
+- a texture that is a picture (W, a target) is named in TEX0 by the page where that picture begins, never by one further
+  down: move the sprite or its coordinates instead. PCSX2's hardware renderers find nothing at the other page (test `average`);
 - whoever overwrites a texture, a palette or a row of the VRAM image in GS
   memory calls `world_reuses` or `world_spoilt` (gs_core.c), or the second
   band reads the new one from the start. What there is of the world is then drawn once, without smoothing;

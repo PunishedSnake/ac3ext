@@ -834,6 +834,94 @@ int main(void) {
     { Quality q = QUALITY_NEW; Seen s = fly(&q, 4, (double[]){.6,1.,1.9}, 2, 6000, 0); assert(s.at[2] == 6000); }
 }
 """)
+        samples = source("runtime/src/gs/gs_samples.c")
+        run(cc, tmp, "average", include + r"""
+typedef struct { uint64_t lo, hi; } qword;
+enum { T_PSM = 2, Z_PSM = 2, ZBUF_FBP = 160, DMA_CNT = 1, DMA_REF = 3, DMA_END = 7, VIF_FLUSH = 0, BANDS = 4, W = 240, T = 80 };
+enum { R_OTHER, R_FRAME, R_OFFSET, R_SCISSOR, R_TEX0, R_ALPHA, R_PRIM };
+#define GS_REG_FRAME_2 R_FRAME
+#define GS_REG_XYOFFSET_2 R_OFFSET
+#define GS_REG_SCISSOR_2 R_SCISSOR
+#define GS_REG_TEX0_2 R_TEX0
+#define GS_REG_ALPHA_2 R_ALPHA
+#define GS_REG_PRIM R_PRIM
+enum { GS_REG_TEXFLUSH, GS_REG_DTHE = 0, GS_REG_TEXA = 0, GS_REG_ZBUF_2 = 0, GS_REG_TEST_2 = 0, GS_REG_FBA_2 = 0, GS_REG_TEX1_2 = 0, GS_REG_CLAMP_2 = 0,
+       GS_REG_PABE = 0, GS_REG_DIMX = 0, GS_REG_RGBAQ = 0, GS_REG_UV = 0, GS_REG_XYZ2 = 0, GIF_AD = 14, K_DIMX = 0 };
+#define GS_SET_FRAME(page,w,psm,mask) ((uint64_t)(page))
+#define GS_SET_XYOFFSET(x,y) ((uint64_t)(x) | (uint64_t)(y) << 32)
+#define GS_SET_SCISSOR(x0,x1,y0,y1) ((uint64_t)(y0) | (uint64_t)(y1) << 32)
+#define GS_SET_TEX0(block,...) ((uint64_t)(block))
+#define GS_SET_ALPHA(a,b,c,d,fix) ((uint64_t)(fix))
+#define GS_SET_PRIM(type,i,t,f,blend,...) ((uint64_t)(blend))
+#define GS_SET_TEXA(...) 0
+#define GS_SET_ZBUF(...) 0
+#define GS_SET_TEST(...) 0
+#define GS_SET_TEX1(...) 0
+#define GS_SET_CLAMP(...) 0
+#define GS_SET_DIMX(...) 0
+#define GS_SET_RGBAQ(...) 0
+#define GS_SET_UV(...) 0
+#define GS_SET_XYZ(...) 0
+#define GIF_TAG(...) 0
+#define DMA_TAG(...) 0
+#define VIF_DIRECT(n) (n)
+#define UNCACHED(p) (p)
+static struct { int samples, direct, rows, bands, x0, x1, y0, y1; } s_world;
+static struct { int samples; } s_map = { W };
+static int target_fbw(void) { return 10; }
+""" + region(samples, "enum { COLUMNS_QW", "/* ---- is there time ---- */") + r"""
+/* A row of a buffer: whose it is, and how much of each sample is in it. */
+typedef struct { int row; double of[4]; } Row;
+static Row w[512], t[512];
+static void gs(const volatile qword *q, int n) {
+    uint64_t r[7] = {0};
+    for (int i = 0; i < n; ++i) {
+        if (q[i].hi < 7) r[q[i].hi] = q[i].lo;
+        if (q[i].hi != (uint64_t)COLUMNS_QW << 32) continue;
+        /* the sprite: texel row 0 at 1024, a row a line. A picture that was drawn
+         * is looked at from the page where it begins, not from further down: PCSX2's
+         * hardware renderers would show old memory (2 January 2027). */
+        assert(r[R_TEX0] == W * 32);
+        Row *const d = r[R_FRAME] == W ? w : t;
+        assert(r[R_FRAME] == W || r[R_FRAME] == T);
+        for (int y = (int)(r[R_SCISSOR] & 2047); y <= (int)(r[R_SCISSOR] >> 32); ++y) {
+            const int v = y + (int)(r[R_OFFSET] >> 32) / 16 - 1024;
+            const double f = r[R_PRIM] ? (double)r[R_ALPHA] / 128 : 1;
+            assert(v >= 0 && v < 512 && (f == 1 || d[y].row == w[v].row));
+            d[y].row = w[v].row;
+            for (int s = 0; s < 4; ++s) d[y].of[s] = w[v].of[s] * f + d[y].of[s] * (1 - f);
+        }
+    }
+}
+int main(void) {
+    static volatile qword q[(AVERAGE_QW + 3) & ~3];
+    (void)columns_make; (void)s_average; (void)s_columns_made;
+    for (int n = 2; n <= 4; n += 2) for (int direct = 0; direct < 2; ++direct) for (int from = 0; from < 3; ++from) {
+        static const int k_view[3][2] = { { 0, 479 }, { 256, 479 }, { 240, 479 } };     /* (the last: split screen's lower half) */
+        const int rows = 512 / n, y0 = k_view[from][0], y1 = k_view[from][1];
+        if (direct && y0 % rows) continue;
+        s_world.samples = n; s_world.direct = direct; s_world.rows = rows; s_world.x1 = 639; s_world.y0 = y0; s_world.y1 = y1;
+        for (int y = 0; y < 512; ++y) t[y].row = -1;
+        for (int b = 0; y0 + b * rows <= y1; ++b) {
+            for (int s = 0; s < n; ++s) for (int i = 0; i < rows; ++i) {
+                Row r = { i, {0} };
+                r.of[s] = 1;
+                if (!direct) w[s * rows + i] = r;
+                else if (s < n - 1) w[sample_slot(s, b) * rows + i] = r;
+                else if (y0 + b * rows + i < 512) t[y0 + b * rows + i] = r;
+            }
+            const int k = average_make(q, b, T);
+            assert(k <= AVERAGE_QW);
+            gs(q, k);
+            for (int i = 0; i < rows && y0 + b * rows + i <= y1; ++i) {
+                const Row *r = &t[y0 + b * rows + i];
+                assert(r->row == i);
+                for (int s = 0; s < 4; ++s) assert(s < n ? r->of[s] > .7 / n && r->of[s] < 1.3 / n : r->of[s] == 0);
+            }
+        }
+    }
+}
+""")
         run(cc, tmp, "screen_bands", include + bands + r"""
 #include <stdio.h>
 /* Whatever a box holds, the word for VU1 names the band it is seen in: else it

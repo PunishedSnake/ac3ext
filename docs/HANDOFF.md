@@ -18,6 +18,14 @@ the last sample goes straight into the picture, far land knows its heights, VU0 
 must not change is kept by DMA (`platform/ps2/block_copy.c`). If a PS2 shows odd state after the picture between (HUD, messages,
 radar), look at that one first: PCSX2 has no data cache to be wrong about.
 
+**PCSX2's hardware renderers** showed noise for the world in flight from the first banded build on (a tester's dump; HUD and
+menus were fine). They know a picture that was drawn only by the page where it begins. The average read the samples by a TEX0
+further down in W, so they took old memory for it. Now TEX0 names W's first page and the sprite is moved instead; the heat haze
+does the same. A PS2 and the software renderer draw what they drew, bit for bit. The host's test `average` watches it. To try a change in
+the hardware renderer: make a GS dump with the software one and play that. Checked so, in OpenGL: 2X, 4X, off, GROUND DETAIL, split
+screen, BLOOM with MOTION BLUR, a mission's opening, two menus, 3x resolution. Not tried: Vulkan, Direct3D. With PCSX2's Blending Accuracy
+at Basic, smoothed pictures show faint steps of colour in dark clouds (up to 16 of 255); at High they do not.
+
 **EDGE SMOOTHING is now the most a picture may have** (`gs_quality.h`): the Emotion Clock knows how long each picture's chain
 had work and takes one step off when that was why a picture came late. If the EE was late it leaves the samples alone.
 

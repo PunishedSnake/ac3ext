@@ -261,7 +261,8 @@ static uint16_t s_img_read[512];        /* the rows of the VRAM image it took pa
 extern uint32_t g_samples_spoiled[5];
 enum { SPOILT_SLOT, SPOILT_PALETTE, SPOILT_IMAGE, SPOILT_SIZE, SPOILT_VIEW };
 static void world_give_up(void);
-static int world_screen(void), world_view(uint64_t scissor);
+static void world_screen(void);
+static int world_view(uint64_t scissor);
 /* before whatever spoils it is written */
 static inline void world_spoilt(int why)
 {
