@@ -55,8 +55,9 @@ typedef struct {
 
 typedef struct {
     uint8_t op;             /* 0x40 flat, 0x50 Gouraud; 0x02 semi-transparent (one segment: a polyline is several) */
-    uint8_t pad[3];
+    uint8_t trail, zs[2];    /* only the two distant aircraft strips own endpoint depths */
     uint32_t rgb[2], xy[2];
+    uint16_t z[2];           /* projected SZ, each in its own 2^zs scale */
 } GsLine;
 
 static inline uint32_t gs_upload_pixels(uint32_t wh)
@@ -211,6 +212,15 @@ static inline int gs_rec_same(const GsRec *a, const GsRec *b)
 {
     uint32_t wa[16], wb[16];
     if (a->kind != b->kind) return 0;
+    if (a->kind == GR_LINE) {
+        const GsLine *x = &a->line, *y = &b->line;
+        if (x->op != y->op || x->trail != y->trail) return 0;
+        for (int i = 0; i < 2; ++i) {
+            if (x->xy[i] != y->xy[i] || x->rgb[i] != y->rgb[i]) return 0;
+            if (x->trail && (x->z[i] != y->z[i] || x->zs[i] != y->zs[i])) return 0;
+        }
+        return 1;
+    }
     if (a->kind == GR_STATE) return a->state.reg == b->state.reg && a->state.value == b->state.value;
     const int na = a->kind == GR_POLY ? gs_poly_words(&a->poly, wa) : gs_rect_words(&a->rect, wa);
     const int nb = b->kind == GR_POLY ? gs_poly_words(&b->poly, wb) : gs_rect_words(&b->rect, wb);

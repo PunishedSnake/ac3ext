@@ -27,6 +27,26 @@ static s32 s_flown;                     /* its number, or 0 */
 static bool s_looked;
 void planes_retry(void) { if (!s_count) s_looked = false; }
 
+static bool part_valid(u32 at, u32 bytes, u32 first, u32 end)
+{
+    return bytes && at >= first && at < end && bytes <= end - at;
+}
+
+static bool plane_valid(const Plane *p, u32 first, u32 end)
+{
+    const u8 *c = p->choice;
+    if (!p->like || p->like >= PLANE_FIRST || !c[0] || c[0] > 4 || !c[1] || c[1] > 4 ||
+        c[2] >= 6 || c[3] >= 9 || !memchr(p->model, 0, sizeof p->model) ||
+        !memchr(p->name, 0, sizeof p->name) || !memchr(p->whole, 0, sizeof p->whole)) return false;
+    for (u32 i = 0; i < c[0]; ++i) if (c[4 + i] >= 6) return false;
+    for (u32 i = 0; i < c[1]; ++i) if (c[8 + i] >= 9) return false;
+    return p->model_size <= 0x4000 && p->flight_size <= 27000 &&
+        part_valid(p->hangar_at, p->hangar_size, first, end) &&
+        part_valid(p->model_at, p->model_size, first, end) &&
+        part_valid(p->pictures_at, p->pictures_size, first, end) &&
+        part_valid(p->flight_at, p->flight_size, first, end);
+}
+
 u32 planes(void)
 {
     if (s_looked) return s_count;
@@ -34,8 +54,14 @@ u32 planes(void)
     FILE *const f = storage_open_mode("PLANES.BIN", "rb");
     u32 head[4];
     if (!f) return 0;
-    if (fread(head, 4, 4, f) == 4 && head[0] == 0x50334341u && head[1] == 1 && head[2] && head[2] <= 100 && (s_planes = malloc(head[2] * sizeof *s_planes))) {
-        if (fread(s_planes, sizeof *s_planes, head[2], f) == head[2]) s_count = head[2];
+    if (fread(head, 4, 4, f) == 4 && head[0] == 0x50334341u && head[1] == 1 &&
+        head[2] && head[2] <= IMPORT_LIMIT && head[3] <= 0x7fffffffu &&
+        !fseek(f, 0, SEEK_END) && ftell(f) == (long)head[3] && !fseek(f, sizeof head, SEEK_SET) &&
+        (s_planes = malloc(head[2] * sizeof *s_planes))) {
+        u32 n = 0;
+        if (fread(s_planes, sizeof *s_planes, head[2], f) == head[2])
+            while (n < head[2] && plane_valid(&s_planes[n], sizeof head + head[2] * sizeof *s_planes, head[3])) ++n;
+        if (n == head[2]) s_count = n;
         else { free(s_planes); s_planes = NULL; }
     }
     fclose(f);
@@ -63,7 +89,7 @@ u32 plane_board(s32 id)
     s_flown = p ? id : 0;
     s_record = 0;
     if (p) rt_log("planes: %s flies as aircraft %u\n", p->whole, (unsigned)p->like);
-    return p ? p->like : id < PLANE_FIRST ? (u32)id : 1u;
+    return p ? p->like : id > 0 && id < PLANE_FIRST ? (u32)id : 1u;
 }
 /* (as the hangar puts them down: o2_selector_commit_variants) */
 void plane_arm(void)
@@ -79,13 +105,20 @@ void plane_arm(void)
 const Plane *plane_flown(void) { return s_flown ? plane(s_flown) : NULL; }
 s32 plane_boarded(void) { return s_flown ? s_flown : skin_worn() ? skin_worn() : mem_r16s(mem_r32(G_SCENE) + SC_AIRCRAFT); }
 
-const char *plane_model(s32 id) { const Plane *const p = plane(id); return p ? p->model : k_aircraft[skin_base(id)].model; }
-const char *plane_name(s32 id) { const Plane *const p = plane(id); return p ? p->name : skin(id) ? skin(id)->name : k_aircraft[skin_base(id)].name; }
-const char *plane_maker(s32 id) { return plane(id) ? "ACE COMBAT 2" : k_makers[k_aircraft[skin_base(id)].maker]; }
+static s32 stock_id(s32 id)
+{
+    const s32 base = skin_base(id);
+    return base > 0 && base < PLANE_FIRST ? base : 0;
+}
+
+const char *plane_model(s32 id) { const Plane *const p = plane(id); return p ? p->model : k_aircraft[stock_id(id)].model; }
+const char *plane_name(s32 id) { const Plane *const p = plane(id); return p ? p->name : skin(id) ? skin(id)->name : k_aircraft[stock_id(id)].name; }
+const char *plane_maker(s32 id) { return plane(id) ? "ACE COMBAT 2" : k_makers[k_aircraft[stock_id(id)].maker]; }
 
 /* `size` bytes of the file at `at` into the game's memory */
 bool plane_read(u32 guest, u32 at, u32 size)
 {
+    if (!guest || !size) return false;
     u8 *const to = mem_ptr(guest, size);
     if (to && pantry_planes(to, at, size)) return true;
     FILE *const f = to ? storage_open_mode("PLANES.BIN", "rb") : NULL;
@@ -105,6 +138,7 @@ static void card_put(bool ours)
     enum { X = 768 + 36, Y = 10, W = 12, H = 88 };
     static u32 s_was[H][3];             /* the game's, two bits a dot */
     const u32 room = mem_alloc(2 * W * H + 8), at = room + 8;
+    if (!room) return;
     const u16 rect[4] = { X, Y, W, H };
     for (u32 k = 0; k < 4; ++k) mem_w16(room + 2 * k, rect[k]);
     psx_store_image(room, at);
@@ -135,6 +169,7 @@ bool plane_shown(s32 id)
     card_put(p && p->tls);
     if (!p) return false;
     const u32 room = mem_alloc(p->hangar_size + 64);
+    if (!room) return false;
     const bool ok = plane_read(room, p->hangar_at, p->hangar_size);
     if (ok) ld_upload_tims(ld_relocate_dir(room), mem_r32s(room));
     heap_set(room);
@@ -144,7 +179,11 @@ bool plane_shown(s32 id)
 u32 plane_choice(u32 aircraft, u32 k)
 {
     const Plane *const p = plane_flown();
-    return p && aircraft == p->like ? p->choice[k] : mem_r8(K_VARIANTS + 12 * aircraft + k);
+    if (aircraft >= PLANE_FIRST || k >= sizeof p->choice) return 0;
+    const u32 value = p && aircraft == p->like ? p->choice[k] : mem_r8(K_VARIANTS + 12 * aircraft + k);
+    if (k < 2) return AC3_MIN(value, 4u);
+    const bool gun = k == 2 || (k >= 4 && k < 8);
+    return value < (gun ? 6u : 9u) ? value : 0;
 }
 
 /* ---- the flight ---- */

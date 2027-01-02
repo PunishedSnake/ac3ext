@@ -43,7 +43,8 @@ static int vsync_handler(int cause)
     s_vblank_tick = c;
     s_vsyncs++;
 #ifdef AC3_NATIVE_PS2
-    if (s_flip_pending && g_packet_queue) flip_now();
+    if (s_flips) vif1_kick();                            /* (the GS may have finished since the last look) */
+    if (s_flip_pending) flip_now();
 #endif
     ExitHandler();
     return 0;
@@ -59,6 +60,28 @@ static int in_vblank(void)
     return field == s_vsyncs && prof_now() - began < VBLANK_WINDOW;
 }
 
+/* Launch only in the first 15 ms of a physical field, outside the
+ * display window. Recheck the interrupt-owned gate inside the job. */
+static inline void waited(uint32_t ticks) { hw_stats.vsync_ticks += ticks; s_idle.now += ticks; }
+/* us of background work this tick may hold: half of what the last picture had
+ * to spare, between least and most. (Test builds: always `steady`.) */
+uint32_t display_spare(uint32_t steady, uint32_t least, uint32_t most)
+{
+#ifdef AC3_TEST_SCRIPT
+    (void)least; (void)most;
+    return steady;
+#else
+    (void)steady;
+    const uint32_t half = s_idle.last / (2 * 295);
+    return half < least ? least : half > most ? most : half;
+#endif
+}
+static inline int flight_reserve(uint32_t start)
+{
+    const uint32_t age = start - s_vblank_tick;
+    return age >= VBLANK_WINDOW && age < 4423680u;
+}
+
 /* Called before a visible display change: returns inside a vertical blank. */
 static void to_vblank(void)
 {
@@ -71,21 +94,31 @@ static void to_vblank(void)
 /* The display registers as last written (all ones: unknown, as after a mode change). */
 static uint64_t s_pmode = ~0ull, s_dispfb = ~0ull, s_display = ~0ull;
 static void display_forget(void) { s_pmode = s_dispfb = s_display = ~0ull; }
+#ifdef AC3_NATIVE_PS2
+static volatile struct { uint32_t last, valid, reserved, origin; } s_present;
+#endif
 static void display_write_fb(uint64_t dispfb)
 {
+    const int repeat = s_dispfb == dispfb;
     *GS_REG_DISPFB1 = s_dispfb = dispfb;
 #ifdef AC3_NATIVE_PS2
-    static uint32_t last, valid;
-    const uint32_t now = s_vsyncs;
+    const uint32_t last = s_present.last, valid = s_present.valid, now = s_vsyncs;
+    if (valid) {
+        const uint32_t delta = now - last;
+        ++ep_stats.fb_delta[delta < 3 ? delta : 3];
+        if (!delta && repeat) ++ep_stats.fb_repeat;
+    }
     ++hw_stats.fb_changes;
     if (valid && now == last) ++hw_stats.fb_same_blank;
-    valid = 1;
-    last = now;
+    s_present.last = now;
+    s_present.valid = 1;
 #endif
 }
 
 #ifdef AC3_NATIVE_PS2
 static void flight_flip_commit(int block);
+static int s_flight_window, s_fenced;                   /* (a FINISH is on its way that no flip has asked for yet) */
+static uint64_t s_queued_fb;                            /* what the last flip queued will show */
 #endif
 /* The first line of an NTSC picture. 448 lines (224 without interlace) are what
  * a television shows, from 50 (25) on; the game has 480 (240), as the PS1 had,
@@ -97,7 +130,9 @@ static int ntsc_top(int lines, int interlaced) { return interlaced ? 50 + (448 -
 static void display_set(uint64_t pmode, uint64_t dispfb, uint64_t display)
 {
 #ifdef AC3_NATIVE_PS2
-    if (s_flip_pending) flight_flip_commit(1);
+    /* (what the queue is going to show, with the screen as it is: nothing to do) */
+    if (flips_open() && pmode == s_pmode && dispfb == s_queued_fb && display == s_display) return;
+    if (flips_open()) flight_flip_commit(1);
 #endif
     if (pmode == s_pmode && dispfb == s_dispfb && display == s_display) return;
     to_vblank();
@@ -107,65 +142,137 @@ static void display_set(uint64_t pmode, uint64_t dispfb, uint64_t display)
 }
 
 #ifdef AC3_NATIVE_PS2
-static int s_flight_window;
-int g_flight_overlap = 1;
 static uint64_t s_pending_fb;
 
 /* the picture that waits is shown, and the packets after it may go (in the
  * vertical blank's handler, or with interrupts off) */
 static void flip_now(void)
 {
+    if (s_present.reserved) {
+        if (s_vsyncs == s_present.origin) return;
+        if (s_vsyncs - s_present.origin == 1) ++ep_stats.presented_next;
+        else ++ep_stats.queued_late;
+        s_present.reserved = 0;
+        ep_stats.queued_pending = 0;
+    }
     display_write_fb(s_pending_fb);
+    s_clock.release = clock_stamp();
+    ++s_clock.flips;
     s_flip_pending = 0;
     vif1_kick();
 }
+/* a flip's turn has come (vif1_kick): it waits for a blank in which nothing was shown yet */
+static void flip_ready(uint64_t fb)
+{
+    s_pending_fb = fb;
+    s_present.reserved = s_present.valid;
+    s_present.origin = s_present.last;
+    s_flip_pending = 1;
+}
+/* From here on the picture goes out when it is ready: the packets that follow
+ * may be written meanwhile. Its FINISH is in the stream already (gsb_flight_send). */
+static void display_fb_queued(uint64_t dispfb)
+{
+    const uint32_t k = s_sent % QUEUE;
+    if ((int32_t)(s_sent - s_started) >= QUEUE) vif1_wait(s_sent - QUEUE + 1);
+    s_queue[k].at = NULL; s_queue[k].n = s_queue[k].pass = 0; s_queue[k].fb = dispfb;
+    s_queued_fb = dispfb;
+    DIntr();
+    s_flips++;
+    s_sent++;
+    vif1_kick();
+    EIntr();
+    ++ep_stats.flips_queued;
+    flight_flip_commit(0);                  /* (ready, and in the blank: now) */
+}
 static void flight_flip_commit(int block)
 {
-    if (!g_packet_queue) {
-        if (!in_vblank()) {
-            if (!block) return;
-            wait_vsync();
-        } else {
-            ++hw_stats.overlapped_flips;
-            ++hw_stats.flips_in_blank;
-        }
-        flip_now();
-        return;
-    }
     DIntr();
-    if (s_flip_pending && in_vblank()) { ++hw_stats.overlapped_flips; ++hw_stats.flips_in_blank; flip_now(); }
+    if (s_flips) vif1_kick();
+    if (s_flip_pending && in_vblank()
+        && (!s_present.reserved || s_vsyncs != s_present.origin)
+    ) {
+        ++hw_stats.overlapped_flips;
+        ++hw_stats.flips_in_blank;
+        flip_now();
+    }
     EIntr();
     if (!block) return;
     const uint32_t start = prof_now();
-    while (s_flip_pending)
+    while (flips_open()) {
+        if (s_flips) vif1_completed();      /* (looks whether the GS has finished) */
         if (prof_now() - start > 294912000u) rt_fatal("GS: no vertical blank");
-    hw_stats.vsync_ticks += prof_now() - start;
+    }
+    const uint32_t ticks = prof_now() - start;
+    waited(ticks);
+    ep_stats.flip_wait += ticks;
+    if (ticks > ep_stats.flip_wait_peak) ep_stats.flip_wait_peak = ticks;
 }
 
 /* The end of a flight's submission need not see its picture shown: the
  * queue does (vif1_kick). */
 void gsb_flight_window(int open)
 {
-    if (s_flip_pending && (open || !g_packet_queue)) flight_flip_commit(1);
-    s_flight_window = open && g_flight_overlap;
+    if (flips_open() && open) flight_flip_commit(1);
+    if (open) ep_victim_flight();
+    s_flight_window = open;
 }
-/* ... and its last packet goes at once, not with the next picture's first */
-void gsb_flight_send(void) { if (g_packet_queue) gsb_flush(); }
+/* ... and its last packet goes at once, not with the next picture's first. done:
+ * the picture is whole (of two halves, logic/split.c, the second). Then the GS
+ * says so itself (FINISH), and the next flip stands in the queue and not in the
+ * EE's way: gsb_present used to wait there for VU1 and the GS, 9 ms a tick in
+ * the dense city by the model of tools/tests/chain_cost.py. */
+static void finish_frame(void);
+static int s_shown;
+void gsb_flight_send(int done)
+{
+#ifndef AC3_DEBUG
+    if (done && s_shown >= 0 && !s_hr_off && !g_gs_scanlines) {
+        if (s_fenced) finish_frame();
+        gsb_vu_close();
+        DIntr();
+        if (!s_flips) *GS_REG_CSR = 2;                  /* (else the flip takes the one before, and clears it) */
+        EIntr();
+        ad(GS_REG_FINISH, 0);
+        gsb_flush();
+        s_fenced = 1;
+        return;
+    }
+#endif
+    gsb_flush();
+}
 #endif
 
 static void display_fb(uint64_t dispfb)
 {
 #ifdef AC3_NATIVE_PS2
-    if (s_flip_pending) flight_flip_commit(1);
+    if (flips_open()) flight_flip_commit(1);
 #endif
     if (dispfb == s_dispfb) return;
 #ifdef AC3_NATIVE_PS2
     /* Only the completed, double-buffered flight swap can overlap EE
-     * packet preparation. The first send or end of the walk commits it. */
-    if (s_flight_window && !in_vblank()) {
-        s_pending_fb = dispfb;
-        s_flip_pending = 1;
-        ++hw_stats.deferred_flips;
+     * packet preparation, and only it has a VBlank consumer. Reserve a
+     * second swap for the next physical blank. Publish the target and
+     * the VIF1 gate atomically, so a racing ISR cannot lose a field. */
+    if (s_flight_window) {
+        DIntr();
+        const int blank = in_vblank();
+        const int taken = s_present.valid && s_present.last == s_vsyncs;
+        if (blank && !taken) {
+            ++hw_stats.flips_in_blank;
+            display_write_fb(dispfb);
+        } else {
+            if (blank && taken) {
+                ++ep_stats.queued_same;
+                ep_stats.queued_pending = 1;
+                s_present.reserved = 1;
+                s_present.origin = s_vsyncs;
+            }
+            s_pending_fb = dispfb;
+            s_flip_pending = 1;
+            ++hw_stats.deferred_flips;
+        }
+        EIntr();
         return;
     }
 #endif
@@ -218,10 +325,18 @@ static void pace_field(void)
         s_due = s_vsyncs;
     }
     const uint32_t start = prof_now();
+#ifndef AC3_TEST_SCRIPT
+    /* Work only while the existing field deadline is still ahead.
+     * Outside the first 15 ms leave the entire tail to presentation. */
+    if (s_mpj.ready && ahead>0 && flight_reserve(start)) {
+        const uint32_t field=s_vsyncs;
+        if ((int32_t)(s_due-field)>0) mpl_slice(start,&s_vsyncs,field);
+    }
+#endif
     while ((int32_t)(s_due - s_vsyncs) > 0)
         if (prof_now() - start > 294912000u) rt_fatal("GS: no vertical blank");
 #ifdef AC3_NATIVE_PS2
-    hw_stats.vsync_ticks += prof_now() - start;
+    waited(prof_now() - start);
 #endif
 }
 
@@ -231,8 +346,10 @@ static void pace_field(void)
  * stay away for two seconds, then longer: a steady 30 is better than one that
  * comes and goes. */
 uint32_t g_between_late, g_between_paused;      /* (heartbeat) */
-static int samples_wanted(void);                /* (gs_samples.c) */
-static void samples_shown(int behind);
+static int samples_now(void);                   /* (gs_samples.c) */
+static int s_samples_heavy;
+static void world_leave(void);
+static void samples_shown(int behind, int fields);
 int display_room_between(void)
 {
 #ifdef AC3_TEST_SCRIPT
@@ -247,7 +364,7 @@ int display_room_between(void)
         return 1;
     }
     if (!more) return 0;
-    if (samples_wanted()) return 0;             /* (EDGE SMOOTHING gives way first: samples_shown) */
+    if (samples_now() > 1 && s_samples_heavy) return 0;     /* (EDGE SMOOTHING gives way first, where that helps: gs_quality.h) */
     good = 0;
     ++g_between_late;
     if (++lates == 4) { lates = 0; hold = pause; if (pause < 480) pause *= 2; }
@@ -265,7 +382,7 @@ static void wait_vsync(void)
     while (field == s_vsyncs)
         if (prof_now() - start > 294912000u) rt_fatal("GS: no vertical blank");
 #ifdef AC3_NATIVE_PS2
-    hw_stats.vsync_ticks += prof_now() - start;
+    waited(prof_now() - start);
 #endif
 }
 
@@ -283,7 +400,14 @@ static void finish_frame(void)
 #ifdef AC3_NATIVE_PS2
     uint32_t began = prof_now();
 #endif
+#ifdef AC3_NATIVE_PS2
+    DIntr();
+    if (!s_flips) *GS_REG_CSR = 2;
+    EIntr();
+    s_fenced = 0;
+#else
     *GS_REG_CSR = 2;
+#endif
     ad(GS_REG_FINISH, 0);
     gsb_drain();
     uint32_t start = prof_now();
@@ -300,8 +424,9 @@ static int movie_page;
 /* Movies: the game's 24-bit screens are CT24 frames at pages 300 and 340
  * (gs_vram.c), written as the game uploads; at each present the one shown
  * is copied (1x) or scaled (1080i) into one of two scanout slots at
- * pages 0 and 150 (150 CT24 pages at most each). */
-static void fmv_scale(int src_page, int sx, int sy, int w, int h, int dw, int dh)
+ * pages 0 and 150 (150 CT24 pages at most each): dw x dh, black on both
+ * sides for the first and last `bar` pixels of each line. */
+static void fmv_scale(int src_page, int sx, int sy, int w, int h, int dw, int dh, int bar)
 {
     int pitch = (dw + 63) / 64;
     ad(GS_REG_TEXFLUSH, 0);
@@ -313,11 +438,19 @@ static void fmv_scale(int src_page, int sx, int sy, int w, int h, int dw, int dh
     ad(GS_REG_TEX0_2, GS_SET_TEX0(src_page * 32, MOV_FBW, GS_PSM_24, 9, 9, 0, 1, 0, 0, 0, 0, 0));
     ad(GS_REG_TEX1_2, GS_SET_TEX1(0, 0, 1, 1, 0, 0, 0));
     ad(GS_REG_CLAMP_2, GS_SET_CLAMP(2, 2, sx, sx + w - 1, sy, sy + h - 1));
+    if (bar) {
+        ad(GS_REG_PRIM, GS_SET_PRIM(6, 0, 0, 0, 0, 0, 0, 1, 0));
+        ad(GS_REG_RGBAQ, GS_SET_RGBAQ(0, 0, 0, 0x80, 0));
+        for (int k = 0; k < 2; k++) {
+            ad(GS_REG_XYZ2, GS_SET_XYZ((k ? dw - bar : 0) << 4, 0, 0));
+            ad(GS_REG_XYZ2, GS_SET_XYZ((k ? dw : bar) << 4, dh << 4, 0));
+        }
+    }
     ad(GS_REG_PRIM, GS_SET_PRIM(6, 0, 1, 0, 0, 0, 1, 1, 0));
     ad(GS_REG_UV, GS_SET_UV(sx << 4, sy << 4));
-    ad(GS_REG_XYZ2, GS_SET_XYZ(0, 0, 0));
+    ad(GS_REG_XYZ2, GS_SET_XYZ(bar << 4, 0, 0));
     ad(GS_REG_UV, GS_SET_UV((sx + w) << 4, (sy + h) << 4));
-    ad(GS_REG_XYZ2, GS_SET_XYZ(dw << 4, dh << 4, 0));
+    ad(GS_REG_XYZ2, GS_SET_XYZ((dw - bar) << 4, dh << 4, 0));
     state_forget();
 }
 
@@ -378,6 +511,10 @@ static const void *gs_read_raw_at(uint64_t bitbltbuf, int ax, int ly, int tw, in
     *VIF1_STAT = 0;
     *GS_REG_BUSDIR = GS_SET_BUSDIR(0);
     *GS_REG_CSR = 2;
+#ifdef AC3_NATIVE_PS2
+    s_fenced = 0;                                           /* (that FINISH is used up, and all that was sent is drawn) */
+    s_stream_finished = 1;
+#endif
     return (const void *)(((uintptr_t)s_rb + off) | 0x20000000u);   /* uncached view */
 }
 static const void *gs_read_raw_b(uint64_t bitbltbuf, int ax, int ly, int tw, int th, int bpp)
@@ -473,7 +610,7 @@ static int target_readback(int x, int y, int w, int h)
                 const int x0 = bx > r->x ? bx : r->x, y0 = by > r->y ? by : r->y;
                 const int x1 = right < r->x + r->w ? right : r->x + r->w;
                 const int y1 = by + 64 < r->y + r->h ? by + 64 : r->y + r->h;
-                if (x1 > x0 && y1 > y0) readback_rect(k, x0, y0, x1 - x0, y1 - y0);
+                if (x1 > x0 && y1 > y0) { world_spoilt(SPOILT_VIEW); readback_rect(k, x0, y0, x1 - x0, y1 - y0); }
             }
             for (int col = tx; col <= tx + pair; col++) {
                 const int t = ty * 16 + col;
@@ -501,7 +638,7 @@ static void target_tile_read(int t)
         const int x0 = bx > r->x ? bx : r->x, y0 = by > r->y ? by : r->y;
         const int x1 = bx + 64 < r->x + r->w ? bx + 64 : r->x + r->w;
         const int y1 = by + 64 < r->y + r->h ? by + 64 : r->y + r->h;
-        if (x1 > x0 && y1 > y0) readback_rect(k, x0, y0, x1 - x0, y1 - y0);
+        if (x1 > x0 && y1 > y0) { world_spoilt(SPOILT_VIEW); readback_rect(k, x0, y0, x1 - x0, y1 - y0); }
     }
     s_tile_gs[t] = 0;
     if ((t >> 4) == 3 || (t >> 4) == 7) s_strip_gs[(t >> 4) == 7] &= (uint16_t)~(1u << (t & 15));
@@ -534,18 +671,85 @@ static void targets_drop(void)
     vt_pin_unbacked();   /* (framebuffer tiles cached on the EE: kept; the rest is gone with the targets) */
 }
 
+/* What no drawing sets again for itself: everything draws through context 2
+ * (gs_targets.c). Then nothing is known of the rest. */
+static void gs_fixed_state(void)
+{
+    ad(GS_REG_FRAME_2, GS_SET_FRAME(TARGET_FBP0, target_fbw(), T_PSM, 0));
+    ad(GS_REG_ZBUF_2, GS_SET_ZBUF(ZBUF_FBP, Z_PSM, 1));
+    ad(GS_REG_TEX1_2, GS_SET_TEX1(0, 0, 0, 0, 0, 0, 0));        /* nearest */
+    ad(GS_REG_PRMODECONT, 1);
+    ad(GS_REG_COLCLAMP, 1);
+    ad(GS_REG_SCANMSK, 0);
+    ad(GS_REG_DIMX, K_DIMX);   /* PS1 matrix, 3-bit signed */
+    state_forget();
+    s_scissor2 = s_texclut = s_texa = ~0ull;
+    texa_fade(0);                                                /* (AEM: black with A=0 -> alpha 0) */
+    s_tex1_2 = GS_SET_TEX1(0, 0, 0, 0, 0, 0, 0);
+    s_detail_valid = s_far_material_qw = 0;
+}
+
 /* SetGsCrt resets the GS and leaves the GIF on PATH3 (PCSX2 shows
  * APATH 3 afterwards), which would block the VIF1 stream's PATH1/PATH2
  * transfers: the GIF is reset after it, with the stream idle. */
-static void gs_set_crt(int interlace, int mode, int ffmd)
+static void crt_mode(int interlace, int mode, int ffmd)
 {
-    gs_dma_wait();
     wait_vif_idle();   /* VIF1 idle */
     s_stream_finished = 0;
+#ifdef AC3_SCRIPTED
+    /* Some BIOSes reset the whole GS here, others leave its registers alone
+     * (2 January 2027: a tester's, going to and from 1080i). Tests get the first kind. */
+    *GS_REG_CSR = GS_SET_CSR(0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0);
+    __asm__ volatile("sync.p");
+    *GS_REG_CSR = 0;
+#endif
     SetGsCrt(interlace, mode, ffmd);
     display_forget();
     *(volatile uint32_t *)0x10003000 = 1;                          /* GIF_CTRL: reset */
     __asm__ volatile("sync.l");
+}
+/* Another picture on the cable. All that was given to the GS is drawn before, for
+ * it goes by registers that may be gone afterwards (crt_mode): with PRMODECONT at 0
+ * nothing was ever drawn again, and the screen kept the strip it had, or none. */
+/* Is this an emulator? On a PS2 what the EE writes stays in its data cache until
+ * somebody sends it on, and memory read past the cache still has what was there
+ * before. No emulator takes the trouble to keep the two apart. Interrupts are off,
+ * or the line might be needed for something else meanwhile. */
+static int gs_emulated(void)
+{
+#ifdef AC3_GS_TURNS
+    return AC3_GS_TURNS;                        /* (test builds: either way, wherever they run) */
+#elif defined(HOST_GS) || defined(AC3_SCRIPTED)
+    return 0;                                   /* (the pictures they are compared with were made in bands) */
+#else
+    static volatile uint32_t line[16] __attribute__((aligned(64)));
+    volatile uint32_t *const past = UNCACHED(&line[0]);
+    int seen = 0;
+    for (uint32_t i = 1; i <= 8; ++i) {
+        DI();
+        SyncDCache((void *)line, (void *)(line + 16));
+        *past = 0;
+        __asm__ volatile("sync.l");
+        (void)line[1];                          /* (the line into the cache) */
+        line[0] = 0x5A5A0000u | i;
+        __asm__ volatile("sync.l");
+        seen += *past == (0x5A5A0000u | i);
+        EI();
+    }
+    SyncDCache((void *)line, (void *)(line + 16));
+    return seen == 8;
+#endif
+}
+
+static void gs_set_crt(int interlace, int mode, int ffmd)
+{
+#ifdef AC3_NATIVE_PS2
+    if (flips_open()) flight_flip_commit(1);
+#endif
+    finish_frame();
+    gs_dma_wait();
+    crt_mode(interlace, mode, ffmd);
+    gs_fixed_state();
 }
 
 static int s_shown = -1;                    /* target on screen (-1: none / the movie frame) */
@@ -564,6 +768,12 @@ static int s_shown = -1;                    /* target on screen (-1: none / the 
  * (the background without the panels) every few fields. */
 static int s_snap = -1;                     /* target whose copy is shown, -1: none */
 static int s_beside;
+/* The same for 1080i, whose picture is 480 wide: its 80 black pixels are more than
+ * the page that s_beside has. But pictures of 480 lines are shown from their copy,
+ * and that can lie anywhere: in the middle of 640 (boxed_snapshot). */
+enum { HD_BAR = 80 };
+static int s_hd_box;                        /* 1080i, and such a picture */
+static inline int hd_boxed(int t) { return s_hd_box && s_snap == t && !s_hr[1 - t].valid; }
 static inline int shown_fbp(int t)
 {
     return s_snap == t && !s_hr[1 - t].valid ? (t ? TARGET_FBP0 : TARGET_FBP1) + (s_beside ? 1 : 0) : s_hr[t].fbp;
@@ -575,6 +785,7 @@ static inline int shown_fbp(int t)
  * side of it. Everything else goes by the target's address and is not told. */
 static uint64_t shown_fb(int t)
 {
+    if (hd_boxed(t)) return GS_SET_DISPFB(t ? TARGET_FBP0 : TARGET_FBP1, 10, T_PSM, 0, 0);
     return GS_SET_DISPFB(shown_fbp(t) - (s_beside ? 1 : 0), target_fbw(), T_PSM, s_beside ? 64 - s_beside : 0, 0);
 }
 static void black_beside(int page, int psm, int from, int w, int lines)
@@ -593,13 +804,47 @@ static void black_beside(int page, int psm, int from, int w, int lines)
     }
     state_forget();
 }
+/* A boxed menu draws a page to the right of the display base. A local
+ * transfer to that offset page can leave PCSX2 without a render target
+ * at DISPFB. Render the complete visible width at the actual display
+ * base instead. Keep the PS2's local copy and all flight swaps intact.
+ * (1080i, on the PS2 too: the copy is moved by less than a page.)
+ * left: where the picture begins, bar: how much black is shown beside it. */
+static void boxed_snapshot(const HiresTarget *r, int page, int left, int bar)
+{
+    const int w = sxp(r->w), h = syp(s_vis_h < r->h ? s_vis_h : r->h);
+    const int right = left + w;
+    post_begin();
+    ad(GS_REG_TEXFLUSH, 0);
+    post_frame(page, target_fbw(), right + bar, h);
+    post_sprite(0, 0, 0, 0, 0, 0, 0, left - bar, 0, left, h);
+    post_sprite(0, 0, 0, 0, 0, 0, 0, right, 0, right + bar, h);
+    ad(GS_REG_TEX0_2, post_tex(r->fbp, target_fbw(), 9, h > 512 ? 10 : 9));
+    ad(GS_REG_TEX1_2, GS_SET_TEX1(0, 0, 0, 0, 0, 0, 0));
+    post_sprite(1, 0, 0x808080, 0, 0, w << 4, h << 4, left, 0, right, h);
+    post_end();
+}
+
 static void target_snapshot(int t)
 {
 #ifdef AC3_NATIVE_PS2
     ++hw_stats.snapshots;
 #endif
     const HiresTarget *r = &s_hr[t];
-    const int dst = (t ? TARGET_FBP0 : TARGET_FBP1) + (s_beside ? 1 : 0);
+    const int page = t ? TARGET_FBP0 : TARGET_FBP1;
+    if (s_hd_box && !s_hr_off) {
+        boxed_snapshot(r, page, HD_BAR, HD_BAR);
+        s_snap = t;
+        return;
+    }
+#ifdef AC3_HOST_BOOT
+    if (s_beside && s_vis_h == 480 && !s_hr_off) {
+        boxed_snapshot(r, page, 64, s_beside);
+        s_snap = t;
+        return;
+    }
+#endif
+    const int dst = page + (s_beside ? 1 : 0);
     ad(GS_REG_BITBLTBUF, GS_SET_BITBLTBUF(r->fbp * 32, target_fbw(), T_PSM, dst * 32, target_fbw(), T_PSM));
     ad(GS_REG_TRXPOS, GS_SET_TRXPOS(0, 0, 0, 0, 0));
     ad(GS_REG_TRXREG, GS_SET_TRXREG(sxp(r->w), syp(r->h)));
@@ -615,8 +860,12 @@ void gsb_display_start(uint32_t disp_start)
     for (int t = 0; t < 2; t++) {
         const HiresTarget *r = &s_hr[t];
         if (t == s_shown || !r->valid || r->x != x0 || r->y != y0) continue;
-        finish_frame();   /* the new picture is complete before it is shown */
-        display_fb(shown_fb(t));   /* (a swap: double-buffered) */
+        /* the new picture is complete before it is shown (a swap: double-buffered) */
+#ifdef AC3_NATIVE_PS2
+        if (s_fenced && s_flight_window) { s_fenced = 0; display_fb_queued(shown_fb(t)); }
+        else
+#endif
+        { finish_frame(); display_fb(shown_fb(t)); }
 #ifdef AC3_NATIVE_PS2
         hw_stats.display_flips++;
 #endif
@@ -633,7 +882,10 @@ void gsb_display_start(uint32_t disp_start)
 void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
 {
     ZONE(Z_PRESENT);
-    s_world.state = 0;                  /* (one whose HUD never came) */
+#ifdef AC3_NATIVE_PS2
+    s_idle.last = s_idle.now; s_idle.now = 0;
+#endif
+    world_leave();                      /* (one whose HUD never came) */
     s_state_epoch++;
     s_clut_frame = s_use_clock;
     s_frame_clock[++s_frame_no & 7] = s_use_clock;
@@ -653,12 +905,13 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
      * targets' pages: the targets go and nothing is drawn until a 16-bit
      * screen again. */
     const int hd = g_gs_output == 3, hd_lines = 540;   /* (1080i; 720p was dropped) */
-    const int movie_width = hd ? 480 : 320;
     /* In 16:9 a mission's pictures (240 lines) are drawn for the wide screen.
      * All between missions is of 480 lines, or a movie: that keeps its shape,
-     * with black beside it: in the buffer, or for 1080i and for pictures it has
-     * no room beside, by the CRTC. */
+     * with black beside it: in the buffer, or for pictures it has no room
+     * beside, by the CRTC. */
     const int boxed = g_gs_wide && (h == 480 || depth24);
+    /* (a movie's in 1080i: 360 of 480 pixels, four of the screen's each) */
+    const int movie_width = hd ? 480 : 320, movie_bar = boxed && hd ? 60 : 0;
     const int beside = boxed && !hd && w <= 368 ? (w / 6) & ~3 : 0;
     if (depth24) {
         if (!s_hr_off || beside != s_beside) {
@@ -676,7 +929,7 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
          * movie upload rather than resetting the path carrying that image. */
         int mode = hd ? 5 : interlaced;
         if (mode != s_crt_mode) {
-            if (mode == 5) gs_set_crt(1, 0x51, 1);
+            if (mode == 5) gs_set_crt(1, 0x51, 0);
             else gs_set_crt(interlaced, 2, 0);
             s_crt_mode = mode;
         }
@@ -689,7 +942,7 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
         }
         if (!disp_off && hd) {   /* (the frames are written as the game uploads: gs_vram.c) */
             movie_page = movie_page ? 0 : 150;
-            fmv_scale(MOV_PAGE(y0), x0 * 2 / 3, y0 & 255, w, h, movie_width, hd_lines);
+            fmv_scale(MOV_PAGE(y0), x0 * 2 / 3, y0 & 255, w, h, movie_width, hd_lines, movie_bar);
         }
     }
     int hr = -1;
@@ -706,15 +959,18 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
         if (hd) { fx = (int32_t)(((g_gs_wide && !boxed ? 640 : 480) << 16) / w); fy = (int32_t)((hd_lines << 16) / h); }
         else if (g_gs_hires && w <= 320 && h <= 240) fx = fy = 2 << 16;
         else fx = fy = 1 << 16;
+        const int hd_box = hd && boxed;
         /* (EDGE SMOOTHING has a third buffer) */
-        const GsMap *map = hd ? &k_map1080 : fy != 2 << 16 ? &k_map480 : g_gs_samples > 1 ? &k_map480s : &k_map480;
-        if (fx != s_sfx || fy != s_sfy || beside != s_beside || memcmp(map, &s_map, sizeof s_map)) {
+        const GsMap *map = gs_layout(hd, fy, g_gs_samples, g_gs_mipmaps);
+        if (fx != s_sfx || fy != s_sfy || beside != s_beside || hd_box != s_hd_box || memcmp(map, &s_map, sizeof s_map)) {
             targets_drop();
-            s_beside = beside;
+            s_beside = beside; s_hd_box = hd_box;
             if (memcmp(map, &s_map, sizeof s_map)) {
                 s_map = *map;
                 texrep_map_changed();
                 texcache_reset(); state_forget();
+                rt_log("gs: staging %dx%d, texture slots %d (%d pack, %d post, %d available)\n",
+                       STAGE_W, STAGE_H, s_map.slots, s_rep_slots, s_post_slots, TEXC_SLOTS);
             }
             s_sfx = fx; s_sfy = fy;
         }
@@ -741,6 +997,7 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
             if (beside) for (int k = 0; k < 2; k++) black_beside(k ? TARGET_FBP1 : TARGET_FBP0, T_PSM, 64, w, 512);
             s_hr[hr] = (HiresTarget){ 1, x0, y0, w, th, (hr ? TARGET_FBP1 : TARGET_FBP0) + (beside ? 1 : 0) };
             s_hr_cur = -1;
+            if (s_hd_box) s_snap = -1;              /* (the copy is of another) */
             /* its pixels: black, then the tiles the EE holds (what the
              * PS1 VRAM had there and is kept nowhere else) */
             targets_fill(x0, y0, w, th, 0);
@@ -758,8 +1015,12 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
 #endif
         }
         gs_post_present(hr, h);         /* (SCANLINES: gs_post.c) */
+        if (s_hd_box && s_snap != hr && !s_hr[1 - hr].valid) target_snapshot(hr);      /* (none yet: the picture as it is) */
     }
     vram_image_frame();
+#ifdef AC3_NATIVE_PS2
+    if (!s_fenced || hr < 0 || hr != s_shown)           /* (else the same picture stays, and the one being drawn is fenced) */
+#endif
     finish_frame();
 #ifdef AC3_DEBUG
     dbg_present(hr);   /* (gs_debug.c: the frame log) */
@@ -768,32 +1029,44 @@ void gsb_present(uint32_t disp_start, uint32_t disp_mode, int disp_off)
 
     uint32_t t1 = prof_now();
     pace_field();
-    samples_shown((int32_t)(s_vsyncs - s_due));
+    static uint32_t due;                        /* (the picture's fields: one at FRAME RATE 60) */
+    const int fields = s_due - due == 1 ? 1 : 2;
+    due = s_due;
+    samples_shown((int32_t)(s_vsyncs - s_due), fields);
     prof_add(PROF_VSYNC_WAIT, t1);
 
     s_shown = hr;
     if (hd) {
         /* 1080i: the target (or the movie frame) magnified by the CRTC;
-         * 4:3 pictures are pillarboxed. Interlaced in FRAME mode: every
-         * buffer line in both fields, 540 lines -> 1080 */
-        if (s_crt_mode != 5) { s_crt_mode = 5; gs_set_crt(1, 0x51, 1); }
+         * 4:3 pictures are pillarboxed. Every buffer line is two of the
+         * screen's, one in each field: 540 lines -> 1080. (MAGV says so.
+         * FRAME mode would too, but SetGsCrt leaves it off for this mode,
+         * whatever it is asked: gsKit sets SMODE2 behind it.) */
+        if (s_crt_mode != 5) { s_crt_mode = 5; gs_set_crt(1, 0x51, 0); }
         int bw, bh, magv;
         uint64_t dispfb;
         if (hr >= 0) {
-            bw = sxp(w); bh = hd_lines; magv = 0;
+            bw = hd_boxed(hr) ? 640 : sxp(w); bh = hd_lines; magv = 1;
             dispfb = shown_fb(hr);
         } else {
-            bw = movie_width; bh = hd_lines; magv = 0;
+            bw = movie_width; bh = hd_lines; magv = 1;
             dispfb = GS_SET_DISPFB(movie_page, (bw + 63) / 64, GS_PSM_24, 0, 0);
         }
         const int full = 1920;
-        const int out_w = hr >= 0 && g_gs_wide && !boxed ? full : full * 3 / 4;   /* (movies stay 4:3) */
+        const int out_w = (hr >= 0 ? (g_gs_wide && !boxed) || hd_boxed(hr) : movie_bar) ? full : full * 3 / 4;   /* (the bars of 4:3 are in the picture, or the CRTC's) */
         int magh = out_w / bw - 1;
         if (magh < 0) magh = 0;
         const int dw = bw * (magh + 1);
-        const int dh = bh * (magv + 1);   /* (lines per field in FRAME mode) */
+        const int dh = bh * (magv + 1);   /* (of both fields) */
         const int dx = 238 + (1920 - dw) / 2;
-        const int dy = 40 + (540 - dh) / 2;
+        /* The first line: 20 lines after the sync in each field. PCSX2 takes its
+         * 40 for one field's and would push the picture 40 lines off the top. */
+#ifdef AC3_HOST_BOOT
+        const int top = 80;
+#else
+        const int top = 40;
+#endif
+        const int dy = top + (1080 - dh) / 2;
         display_set(GS_SET_PMODE(disp_off || (!depth24 && hr < 0) ? 0 : 1, 0, 1, 0, 0, 0xFF), dispfb,
                     GS_SET_DISPLAY(dx, dy, magh, magv, dw - 1, dh - 1));
         *GS_REG_BGCOLOR = GS_SET_BGCOLOR(0, 0, 0);
@@ -857,22 +1130,15 @@ int gsb_init(void)
     *GS_REG_CSR = GS_SET_CSR(0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0);     /* reset */
     __asm__ volatile("sync.p");
     *GS_REG_CSR = 0;
-    gs_set_crt(0, 2, 0);
+    crt_mode(0, 2, 0);
     s_crt_mode = 0;
     s_tag = -1;
     gsb_vu_upload();                                             /* VU1: the triangle program */
-    /* fixed state: everything draws through context 2 (gs_targets.c) */
-    ad(GS_REG_FRAME_2, GS_SET_FRAME(TARGET_FBP0, target_fbw(), T_PSM, 0));
-    ad(GS_REG_ZBUF_2, GS_SET_ZBUF(ZBUF_FBP, Z_PSM, 1));
-    ad(GS_REG_TEX1_2, GS_SET_TEX1(0, 0, 0, 0, 0, 0, 0));        /* nearest */
-    s_tex1_2 = GS_SET_TEX1(0, 0, 0, 0, 0, 0, 0);
-    ad(GS_REG_PRMODECONT, 1);
-    ad(GS_REG_COLCLAMP, 1);
-    ad(GS_REG_TEXA, GS_SET_TEXA(0x40, 1, 0x80));                 /* AEM: black with A=0 -> alpha 0 */
-    s_texa = GS_SET_TEXA(0x40, 1, 0x80);
-    ad(GS_REG_DIMX, K_DIMX);   /* PS1 matrix, 3-bit signed */
+    gs_fixed_state();
     vram_store_init();                                           /* the PS1 VRAM image (gs_vram.c) */
     gsb_drain();
+    g_gs_turns = gs_emulated();
+    if (g_gs_turns) rt_log("gs: an emulator: smoothing takes the picture a sample at a time, not a band\n");
     rt_log("gs: native backend: targets CT16 @pages %d/%d, Z @%d, %d texture slots, %d palette rows, "
            "PS1 VRAM texture area CT16 @%d, movie frames CT24 @%d/%d\n",
            TARGET_FBP0, TARGET_FBP1, ZBUF_FBP, TEXC_SLOTS, CLUT_ROWS, IMG_PAGE, MOV_PAGE(0), MOV_PAGE(256));

@@ -89,16 +89,16 @@ static inline uint64_t post_tex(int fbp, int fbw, int tw, int th)
 }
 
 /* LIGHT SHAFTS over target h's picture (W x H), from s_sun_x, s_sun_y */
-static void post_shafts(const HiresTarget *h, int W, int H)
+static void post_shafts(const HiresTarget *h, int W, int H, int sp)
 {
     const int f = (H + 127) / 128 > 4 ? (H + 127) / 128 : 4;
-    const int dw = W / f, dh = H / f, sp = STAGE_BLK / 32, sw = STAGE_W / 64;
+    const int dw = W / f, dh = H / f, sw = POST_WIDTH / 64;
     /* the sun in the reduced buffer, texels (it may lie a little outside) */
     const float sx = (float)(s_sun_x - h->x) * (float)s_sfx / 65536.0f / (float)f;
     const float sy = (float)(s_sun_y - h->y) * (float)s_sfy / 65536.0f / (float)f;
     ad(GS_REG_TEXFLUSH, 0);
     /* 1: reduced into A (0, 0) */
-    post_frame(sp, sw, STAGE_W, STAGE_H);
+    post_frame(sp, sw, POST_WIDTH, POST_HEIGHT);
     ad(GS_REG_CLAMP_2, GS_SET_CLAMP(1, 1, 0, 0, 0, 0));
     ad(GS_REG_TEX0_2, post_tex(h->fbp, target_fbw(), 10, 10));
     ad(GS_REG_TEX1_2, GS_SET_TEX1(0, 0, 1, 1, 0, 0, 0));
@@ -170,11 +170,16 @@ static void post_shafts(const HiresTarget *h, int W, int H)
 
 static void gs_post_world(int t)
 {
-    const int shafts = g_gs_shafts && s_sun_on && s_sfy >= (2 << 16);
-    if ((!g_gs_bloom && !g_gs_mblur && !shafts && !g_photo.on && !g_canvas) || t < 0 || !s_hr[t].valid) return;
+    const int sp = post_scratch(&s_map, s_world.state);
+    const int sun = g_gs_shafts && s_sun_on && s_sfy >= (2 << 16);
+    const int bloom = sp >= 0 && g_gs_bloom;
+    const int shafts = sp >= 0 && sun;
+    if (sp < 0 && (g_gs_bloom || sun)) ++ep_stats.post_busy;
+    if ((!bloom && !g_gs_mblur && !shafts && !g_photo.on && !g_canvas) || t < 0 || !s_hr[t].valid) return;
     const HiresTarget *h = &s_hr[t];
     const int W = sxp(h->w), H = syp(s_vis_h < h->h ? s_vis_h : h->h);
     if (W <= 0 || H <= 0) return;
+    if ((bloom || shafts) && s_map.stage_shift) ++ep_stats.post_reuse;
     post_begin();
     if (g_gs_mblur && s_post_slots) {   /* the world's history: the new world into it, then it over the world */
         const int f = (H + 127) / 128 > 4 ? (H + 127) / 128 : 4;
@@ -193,12 +198,12 @@ static void gs_post_world(int t)
         ad(GS_REG_ALPHA_2, GS_SET_ALPHA(0, 1, 2, 1, g_gs_mblur == 1 ? 36 : 60));   /* world = lerp(world, history, FIX) */
         post_sprite(1, 1, 0x808080, 8, 8, (hw << 4) - 8, (hh << 4) - 8, 0, 0, W, H);
     }
-    if (g_gs_bloom) {
+    if (bloom) {
         const int f = (H + 127) / 128 > 4 ? (H + 127) / 128 : 4;   /* reduction: into 128 lines at most */
-        const int dw = W / f, dh = H / f, sp = STAGE_BLK / 32;
+        const int dw = W / f, dh = H / f;
         ad(GS_REG_TEXFLUSH, 0);
         /* 1: the picture, reduced into staging region A (0, 0) */
-        post_frame(sp, STAGE_W / 64, STAGE_W, STAGE_H);
+        post_frame(sp, POST_WIDTH / 64, POST_WIDTH, POST_HEIGHT);
         ad(GS_REG_TEX0_2, post_tex(h->fbp, target_fbw(), 10, 10));
         ad(GS_REG_TEX1_2, GS_SET_TEX1(0, 0, 1, 1, 0, 0, 0));       /* bilinear */
         post_sprite(1, 0, 0x808080, 8, 8, (W << 4) - 8, (H << 4) - 8, 0, 0, dw, dh);
@@ -213,7 +218,7 @@ static void gs_post_world(int t)
             const int sx = pass ? dw : 0, dx = pass ? 0 : dw, r = pass ? 40 : 24;   /* (tap offsets, texels x16) */
             ad(GS_REG_TEXFLUSH, 0);
             post_sprite(0, 0, 0, 0, 0, 0, 0, dx, 0, dx + dw, dh);          /* (clear) */
-            ad(GS_REG_TEX0_2, post_tex(sp, STAGE_W / 64, 9, 7));
+            ad(GS_REG_TEX0_2, post_tex(sp, POST_WIDTH / 64, 9, 7));
             ad(GS_REG_CLAMP_2, GS_SET_CLAMP(2, 2, sx, sx + dw - 1, 0, dh - 1));   /* (this half alone) */
             ad(GS_REG_ALPHA_2, GS_SET_ALPHA(0, 2, 2, 1, 32));               /* Cd + Cs / 4 */
             static const int k_off[4][2] = { { -1, -1 }, { 1, -1 }, { -1, 1 }, { 1, 1 } };
@@ -231,12 +236,12 @@ static void gs_post_world(int t)
         /* 4: added back over the picture, stretched */
         ad(GS_REG_TEXFLUSH, 0);
         post_frame(h->fbp, target_fbw(), W, H);
-        ad(GS_REG_TEX0_2, post_tex(sp, STAGE_W / 64, 9, 7));
+        ad(GS_REG_TEX0_2, post_tex(sp, POST_WIDTH / 64, 9, 7));
         ad(GS_REG_CLAMP_2, GS_SET_CLAMP(2, 2, 0, dw - 1, 0, dh - 1));
         ad(GS_REG_ALPHA_2, GS_SET_ALPHA(0, 2, 2, 1, g_gs_bloom == 1 ? 64 : 112));   /* Cd + Cs x FIX */
         post_sprite(1, 1, 0x808080, 8, 8, (dw << 4) - 8, (dh << 4) - 8, 0, 0, W, H);
     }
-    if (shafts) post_shafts(h, W, H);
+    if (shafts) post_shafts(h, W, H, sp);
     if (g_photo.on) gs_photo(h, W, H);
     if (g_canvas) gs_canvas(g_canvas, W, H);
     post_end();

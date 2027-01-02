@@ -155,7 +155,8 @@ u32 o2_selector_alloc(void)
         }
     }
     else skin_hangar_opens(o2_aircraft_id(mem_r16s(scene + SC_MISSION), 0));
-    o2_panel_scene_alloc(); o2_panel_camera_init();
+    if (o2_panel_scene_alloc()) return 0;
+    o2_panel_camera_init();
     u32 menu = mem_r32(K_MENU), current = mem_r32(K_SELECTOR);
     mem_w32(current + 12, 0x8010EB0C); mem_w8(current + K_ACTIVE_ROW, 0);
     mem_w32(current + 8, mem_r32(menu + 0xB8) + (o2x_free_hangar() ? 0 : 24 * mem_r32(menu + 0xC0)));        /* (the simulator's index is no pack's) */

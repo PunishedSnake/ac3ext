@@ -19,6 +19,7 @@ static void clut_switch(RasterState *rs, PrimState *p, uint32_t uv0)
     const int cbp = p->depth == UNIT_DEPTH ? up_clut(p->clutx, p->cluty, &tc) : clut_ref(p->clutx, p->cluty, p->depth == 0 ? 16 : 256, &tc);
     const uint64_t tex0 = (s_tex0_want & ~(0x3FFFull << 37)) | (uint64_t)cbp << 37;   /* (CBP: the image or the palette cache) */
     set_reg(GS_REG_TEXCLUT, tc, &s_texclut);
+    if (p->semi) set_flag(GS_REG_PABE, pabe_of(p), &s_pabe);
     s_tex0_want = tex0;
     s_tex0 = ~0ull;                          /* (written by tex_bind: CLD=1 loads the palette) */
 }
@@ -37,11 +38,6 @@ static inline uint32_t native_key(const NativePoly *np)
  * and depth come with the polygon. */
 static void native_draw_list(RasterState *rs, const NativePoly *pool, const NativePoly **list, int count, uint8_t *done);
 
-int g_native_palette_pairs = 1;
-int g_layer_palette_guard = !!(LAYER_DEFAULT & LAYER_INTERVALS);
-int g_native_vu_models = 1;
-int g_native_strips = 1;
-int g_vu_images = 1;   /* cached images through the VU1 model path too (0: on the EE, as before) */
 
 /* Within one OT slot, turn alternating opaque palettes ABAB into AABB.
  * Only swap the middle primitives when they have disjoint screen bounds.
@@ -67,11 +63,10 @@ static inline int native_separate(const NativePoly *a, const NativePoly *b, unsi
 
 static void native_pair_palettes(const NativePoly **list, int count)
 {
-    if (!g_native_palette_pairs) return;
     for (int i = 0; i + 3 < count; ++i) {
         const NativePoly *a = list[i];
         const unsigned op = a->w[0] >> 24, page = (op & 16) ? 5 : 4;
-        if ((op & 0xe6) != 0x24 || (g_layer_palette_guard && layer_ordered(op, a->w[page] >> 16)) ||
+        if ((op & 0xe6) != 0x24 || layer_ordered(op, a->w[page] >> 16) ||
             !((a->w[2] ^ list[i+1]->w[2]) >> 16)) continue;
         /* A B [C D] A E -> A A B [C D] E. Leave both boundaries
          * fixed. Never move a polygon past an overlapping neighbour. */
@@ -88,10 +83,8 @@ static void native_pair_palettes(const NativePoly **list, int count)
             if (k != i) break;
             /* The native fallback can emit at slot depth. Keep such draws
              * and everything crossing them in the original sequence. */
-            if (g_layer_palette_guard) {
-                for (k = i + 1; k <= j && layer_has_depth(op, list[k]->vz); ++k) {}
-                if (k <= j) break;
-            }
+            for (k = i + 1; k <= j && layer_has_depth(op, list[k]->vz); ++k) {}
+            if (k <= j) break;
             for (k = j; k > i+1; --k) list[k] = list[k-1];
             list[i+1] = b;
 #ifdef AC3_NATIVE_PS2
@@ -108,7 +101,7 @@ void gsb_native_polys(RasterState *rs, const NativePoly *pool, uint16_t head, ui
     ZONE(Z_G_NATIVE);
     /* Preserve boundaries between ordering-table entries. */
     const unsigned flags = MAT_DEPTH | (rs->mask_set || rs->mask_check ? MAT_FB_MASK : 0);
-    const int pair = s_world_z && (!g_layer_palette_guard || (layer_material(0, 0, flags) & MAT_BATCH));
+    const int pair = s_world_z && (layer_material(0, 0, flags) & MAT_BATCH);
     static const NativePoly *list[512];
     int count = 0;
     for (uint16_t i = head; i; i = pool[i - 1].next) {
@@ -158,7 +151,6 @@ static inline int nlast_env_same(const RasterState *rs)
  * tiles, bright threads along the canyon's walls). With half a texel added
  * the corners stand on the centres, as the terrain's programs have it. Not
  * without the filter: there the PS1's own rounding is wanted. */
-int g_half_texel = 1;
 /* one of them with a corner the GS does not count to, as a polygon of its own */
 static void native_far_corner(const RasterState *env, const NativePoly *np, int g, int tex, int n)
 {
@@ -182,7 +174,7 @@ static void native_far_corner(const RasterState *env, const NativePoly *np, int 
 }
 static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const NativePoly **list, int count, uint8_t *done)
 {
-    const float half = g_half_texel && (s_tex1_base >> 5 & 1) && s_tex1_base != ~0ull ? 0.5f : 0.0f;
+    const float half = (s_tex1_base >> 5 & 1) && s_tex1_base != ~0ull ? 0.5f : 0.0f;
     uint32_t key0 = 0, key1 = 0, key2 = 0;
     int have_state = 0;
     PrimState p;
@@ -190,7 +182,7 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
     /* A polygon with the texture, palette and kind of the one before it, which
      * went to VU1: nothing is looked up or set again, its corners follow.
      * (Not with replacement or cached images: those go by the coordinates.) */
-    const int plain_pages = !s_rep_slots && !s_img_slots;
+    const int plain_pages = !s_rep_slots;
     int follows = 0;
     for (int li = 0; li < count; li++) {
         const NativePoly *np = list[li];
@@ -232,9 +224,11 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
             layer_has_depth(op, np->vz)) {
 #ifdef AC3_NATIVE_PS2
             ++hw_stats.model_vu;
-            hw_stats.strip_quads += quad && g_native_strips;
+            hw_stats.strip_quads += quad;
 #endif
-            gsb_vu_polygon(n, g_native_strips, cmd, stride, p.raw, g, 1, vx, vy, np, 1, 1, NULL);
+            /* The stream skips tex_bind and hence has no measured UV envelope. */
+            adaptive_keep_full(p.tpx, p.tpy, p.depth);
+            gsb_vu_polygon(n, 1, cmd, stride, p.raw, g, 1, vx, vy, np, 1, 1, NULL);
             continue;
         }
         follows = 0;
@@ -315,25 +309,25 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
          * (texture cache on) goes too: its coordinates moved to its corner
          * (scale 1, so they stay bytes) and its own S and T per texel; HD
          * replacements (coordinates scaled past a byte) stay on the EE, as
-         * do framebuffers and decals. g_vu_images 0: images on the EE. */
+         * do framebuffers and decals. */
         uint32_t vu_uv[4];
         int vu_image = 0;
-        if (rep && s_tex_src == 2 && ru.scale == 1 && g_vu_images) {
+        if (rep && s_tex_src == 2 && ru.scale == 1) {
             vu_image = 1;
             for (int v = 0; v < n; v++) {
                 if ((unsigned)ru_u[v] > 255u || (unsigned)ru_v[v] > 255u) { vu_image = 0; break; }
                 vu_uv[v] = (uint32_t)ru_u[v] | (uint32_t)ru_v[v] << 8;
             }
         }
-        const int stream = g_native_vu_models && tex && persp && !p.semi && zmode == 1;
-        if ((g_gs_vu1 || stream) && (!rep || vu_image) && s_fb_t < 0 && !g_gs_drawpath) {
+        const int stream = tex && persp && !p.semi && zmode == 1;
+        if (stream && (!rep || vu_image) && s_fb_t < 0 && !g_gs_drawpath) {
 #ifdef AC3_NATIVE_PS2
             ++hw_stats.model_vu;
-            hw_stats.strip_quads += quad && g_native_strips;
+            hw_stats.strip_quads += quad;
 #endif
             /* ADC on the first two vertices isolates each strip even
              * when a triangle and a quad share the same GIF tag. */
-            const int strip = g_native_strips;
+            const int strip = 1;
             const uint64_t prim = prim_bits(strip ? 4 : 3, &p) & ~(1ull << 8);
             /* S and T per texel: the EE path's inv_w and inv_h below */
             const float su = vu_image ? 1.0f / (float)(1 << ru.tw_log) : 1.0f / 256.0f;
@@ -341,12 +335,18 @@ static void native_draw_list_body(RasterState *rs, const NativePoly *pool, const
             if (!gsb_vu_same(prim, 256.0f, half, su, sv)) gsb_vu_open(prim, 256.0f, half, su, sv);
             gsb_vu_polygon(n, strip, cmd, stride, p.raw, g, tex, vx, vy, np, zmode, persp, vu_image ? vu_uv : NULL);
             follows = plain_pages && stream && !vu_image &&
-                      (!g_layer_palette_guard || (!rs->mask_set && !rs->mask_check && !layer_ordered(op, key2)));
+                      !rs->mask_set && !rs->mask_check && !layer_ordered(op, key2);
             continue;
         }
 #ifdef AC3_NATIVE_PS2
         ++hw_stats.model_ee;
 #endif
+        if (world_kept() && s_dir_draws != 1) {         /* (by the EE's own hand, and its state is not all there: once more, with all of it) */
+            world_direct();
+            have_state = s_nlast.valid = 0;
+            --li;
+            continue;
+        }
         qword *qw = ad_reserve(1 + n * (tex ? 3 : 2));
         const uint64_t prim = prim_bits(quad ? 4 : 3, &p);
         AD_PUT(qw, GS_REG_PRIM, persp ? prim & ~(1ull << 8) : prim);   /* FST off: ST and Q */

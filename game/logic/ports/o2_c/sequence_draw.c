@@ -56,7 +56,7 @@ u32 o2_sequence_events(void)
     const u32 kRecordBytes = 44, kLabelId = 40, kLabelCount = 41;
     u32 sequence = mem_r32(kSequence), source = mem_r32(kSource);
     u32 index = mem_r8(sequence + kEventCursor), total = mem_r8(source + 10);
-    if (index >= total) return 0;
+    if (index >= total || index >= 64) return 0;
     u32 event = source + kEvents + kEventBytes * index;
     u32 destination = sequence + 16 + 4 * index;
     if (mem_r16s(sequence + 2) < mem_r16s(event + 2)) return 1;
@@ -75,17 +75,23 @@ u32 o2_sequence_events(void)
             const u32 bank = category == 1 ? 0x110u : 0x270u;
             const u32 countField = category == 1 ? 0x3D0u : 0x3D1u;
             sequence = mem_r32(kSequence);
-            const u32 count = mem_r8(sequence + countField);
+            const u32 count = AC3_MIN(mem_r8(sequence + countField), 8u);
             u32 row = 0;
             while (row < count && mem_r8(sequence + bank + kRecordBytes * row + kLabelId) != id) ++row;
             if (row < count) {
                 const u32 record = sequence + bank + kRecordBytes * row;
                 mem_w8(record + kLabelCount, mem_r8(record + kLabelCount) + 1);
-            } else {
+            } else if (row < 8) {
                 mem_w8(sequence + bank + kRecordBytes * row + kLabelId, id);
                 const u32 labels = category == 1 ? 0x8010E560u : 0x8010E620u;
                 const u32 labelIndex = category == 1 ? id : id - 112u;
-                libc_strcpy(mem_r32(kSequence) + bank + kRecordBytes * row, mem_r32(labels + 4 * labelIndex));
+                const u32 src = mem_r32(labels + 4 * labelIndex), dst = sequence + bank + kRecordBytes * row;
+                u32 n = 0;
+                while (src && n + 1 < kLabelId && mem_r8(src + n)) {
+                    mem_w8(dst + n, mem_r8(src + n));
+                    ++n;
+                }
+                mem_w8(dst + n, 0);
                 mem_w8(mem_r32(kSequence) + bank + kRecordBytes * row + kLabelCount, 1);
                 sequence = mem_r32(kSequence);
                 mem_w8(sequence + countField, mem_r8(sequence + countField) + 1);
@@ -94,7 +100,7 @@ u32 o2_sequence_events(void)
         }
         sequence = mem_r32(kSequence); source = mem_r32(kSource);
         index = mem_r8(sequence + kEventCursor); total = mem_r8(source + 10);
-        if (index == total) return 1;
+        if (index >= total || index >= 64) return 1;
         event = source + kEvents + kEventBytes * index;
         destination = sequence + 16 + 4 * index;
         if (mem_r16s(sequence + 2) < mem_r16s(event + 2)) return 1;
@@ -108,7 +114,7 @@ u32 o2_sequence_markers(u32 packet)
     GUEST_FRAME(frame, 104);
     const u32 kSequence = 0x80112E04u, kSource = 0x80112E08u, kMenu = 0x80112DC4u;
     const s32 sample = mem_r16s(mem_r32(kSequence) + 2) / 4;
-    const u32 point = mem_r32(kSource) + 12 + 2 * ((u32)(sample));
+    const u32 point = mem_r32(kSource) + 12 + 2 * (u32)AC3_MAX(0, AC3_MIN(sample, (0x390 - 12) / 2 - 1));
     const s32 scrollX = mem_r8(point), scrollY = mem_r8(point + 1);
     const u32 line = FRAME_AT(frame, 16), mode = FRAME_AT(frame, 32);
     for (u32 index = 0; index < 64; ++index) {

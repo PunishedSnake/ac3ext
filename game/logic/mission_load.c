@@ -5,6 +5,7 @@
 #include "logic/wing_planes.h"
 #include "logic/menu_kit.h"
 #include "logic/planes.h"
+#include "logic/paint.h"
 #include "logic/port.h"
 #include "logic/own_mission.h"
 #include "logic/skins.h"
@@ -54,6 +55,7 @@ u32 request_mission(void)
     cd_reset(0, 0);
     reverb_off();
     /* Retry optional packs once per transition, never in the menu scan. */
+    emblems_retry();
     unit_models_retry();
     planes_retry();
     if (mem_r8(mem_r32(G_SCENE) + 0x3A5)) demo_next_mission();

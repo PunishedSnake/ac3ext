@@ -69,6 +69,12 @@ static void reuse_fans(void)
 
 int main(void)
 {
+    /* Clip at exactly 25% of the segment, including a descending Z. */
+    float line_at[2][2] = {{0, 40}, {64, 40}}, line_rgb[2][3] = {{0}, {128}};
+    uint32_t line_z[2] = {600, 200};
+    assert(line_cut(line_at, line_rgb, line_z));
+    assert(line_at[0][0] == CUT_LOW && line_rgb[0][0] == 32);
+    assert(line_z[0] == 500 && line_z[1] == 200);
     materials();
     reuse_fans();
     assert(layer_zmode(0,0)==0 && layer_zmode(0,1)==0);

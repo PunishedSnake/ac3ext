@@ -89,7 +89,8 @@ u32 o2_catalogue_begin(void)
     mem_w8(mem_r32(K_SELECTION) + 0x4002, 0); mem_w8(mem_r32(K_SELECTION) + K_CHOICE, 0);
     s_another = false;
     o2x_model_begin();
-    o2_panel_scene_alloc(); o2_panel_camera_init(); o2_selector_model_request();
+    if (o2_panel_scene_alloc()) return 0;
+    o2_panel_camera_init(); o2_selector_model_request();
     o2_upload_pack_sized(mem_r32(mem_r32(K_MENU) + 0xA4), 0x10000);
     o2_upload_pack(mem_r32(mem_r32(mem_r32(K_MENU) + 24) + 24));        /* (the numbers' letters: KEY CONFIG's pictures lie over them, save_setup.c) */
     o2_entry_reset(2, 20); o2_group_set(2, 0x100000);

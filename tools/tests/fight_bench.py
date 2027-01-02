@@ -53,7 +53,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("images", nargs="+", type=Path)
     p.add_argument("--levels", default="0123")
-    p.add_argument("--pilot", choices=("circle", "fight", "evade"), default="fight")
+    p.add_argument("--pilot", choices=("circle", "fight", "evade", "sites"), default="fight")
     p.add_argument("--seconds", type=int, default=180)
     p.add_argument("--seeds", type=int, default=3)
     p.add_argument("--set", action="append", default=[], metavar="KEY=VALUE")

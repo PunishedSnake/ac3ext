@@ -12,11 +12,43 @@
 
 #include <stdint.h>
 
-#define FAR_VU_MATS 8              /* materials per batch (each opaque and fading) */
+#define FAR_VU_AROUND 1536.0f       /* (a tile's corner is 1448 from its middle) */
+#define FAR_VU_MATS 16             /* materials per batch */
 
 /* The map's materials in tables of FAR_VU_MATS: each tile model that has no
  * more of them names those of one table (far_terrain.c, plan_tables) */
 typedef struct { uint32_t key[FAR_VU_MATS]; uint8_t op[FAR_VU_MATS]; } FarVuTable;
+/* A model's heights in the tile's two bytes, or 0, 0: too wide or too high for them.
+ * around: how far it reaches from its middle, squared. */
+static inline void far_vu_heights(float around, float top, float foot, int8_t *t, int8_t *f)
+{
+    const int known = around <= FAR_VU_AROUND * FAR_VU_AROUND && top > -127.0f * 64.0f && foot < 126.0f * 64.0f;
+    *t = *f = 0;
+    if (!known) return;
+    if (top > 0.0f) top = 0.0f;
+    if (foot < 0.0f) foot = 0.0f;
+    *t = (int8_t)(-(int)(-top / 64.0f) - 1); *f = (int8_t)((int)(foot / 64.0f) + 1);
+}
+#define GROUND_ARENA 4u                /* FarVuFrame.arena_bit of the ground's first arena; the second's is twice that */
+
+/* Called before model quads acquire indices. Both keys and operations
+ * must agree. Each table contains distinct pairs, so a resolved slot
+ * cannot be displaced by a later match. */
+static inline unsigned far_align_table(const FarVuTable *prev, unsigned np, FarVuTable *cur, unsigned nc)
+{
+    unsigned moves=0;
+    for (unsigned i=0; i<np && i<nc; ++i) {
+        for (unsigned j=0; j<nc; ++j) {
+            if (prev->key[i]!=cur->key[j] || prev->op[i]!=cur->op[j]) continue;
+            if (i==j) break;
+            cur->key[j]=cur->key[i]; cur->op[j]=cur->op[i];
+            cur->key[i]=prev->key[i]; cur->op[i]=prev->op[i];
+            ++moves;
+            break;
+        }
+    }
+    return moves;
+}
 
 typedef struct {
     float r[3][3];                 /* view rotation (geom.rot / 4096) */
@@ -29,7 +61,7 @@ typedef struct {
     uint32_t nmat;
     uint32_t fog;                  /* 1: GS fog (XYZF2, F = clamp((K0 + K1 * vz) / 16, 0, 255), colours left as they are) */
     uint32_t fogcol;               /* its colour (FOGCOL: r | g << 8 | b << 16) */
-    uint32_t arena_bit;            /* EE source arena, bit 0 or bit 1 */
+    uint32_t arena_bit;            /* EE source arena (GROUND_ARENA << 0 or 1) */
     const FarVuTable *tables;      /* the map's, by FarVuTile.table - 1 */
 } FarVuFrame;
 
@@ -50,16 +82,18 @@ static inline FarVertexRef far_vertex_ref(uintptr_t data, uint32_t nv)
 
 typedef struct {
     float o[3];                    /* the tile's origin in view space */
-    uint8_t local_mats;           /* map overflow: use material ids local to each run */
-    uint8_t material_mask;         /* live global IDs, zero for local/unspecified */
-    uint8_t packed;               /* verts points at a FarVertexRef followed by signed V4-16 */
-    uint8_t fade;                 /* it reaches into the fading stretch (far_vu_fade), 0: not */
+    uint16_t material_mask;        /* live global IDs, zero for local/unspecified */
+    uint8_t local_mats : 1;       /* map overflow: use material ids local to each run */
+    uint8_t packed : 1;           /* verts points at a FarVertexRef followed by signed V4-16 */
+    uint8_t fade : 3;             /* it reaches into the fading stretch (far_vu_fade), 0: not */
+    uint8_t radius;                /* the model's, outward, in 256ths; zero if unknown */
     const void *verts;            /* nv x (x, y, z, 1), 16-byte aligned */
     uint16_t nv;
     uint8_t table;                 /* its quads' ids are of FarVuFrame.tables[table - 1] (0: of the frame's materials) */
     uint8_t clip;                  /* it reaches behind the camera or past the GS's range: runtime/src/vu/vu1_clip.vsm */
     const uint32_t *quads;         /* nq x FAR_VU_QUAD_WORDS */
-    uint32_t nq;
+    uint16_t nq;                   /* at most the model pool (16384 quads) */
+    int8_t top, foot;              /* its heights, outward, in 64ths (y down), no wider than FAR_VU_AROUND; 0, 0: unknown */
 } FarVuTile;
 
 /* Where a tile lies in the stretch it fades out over: 1 (the farthest) to 4,
@@ -80,16 +114,13 @@ static inline uint8_t far_vu_fade(float z, float farthest)
  * tile fades into is drawn before any of them: the near ground's twin in the
  * far rings, the far rings' coarse land. Only where one fading tile hides
  * another does the hidden one's share, a quarter at most, come from that
- * twin instead.
- * g_vu_table_order 0 (native_batch +4194304): the fading ones of all tables
- * first, a level at a time: five calls a table. */
+ * twin instead. */
 #define FAR_VU_TABLES 62
 #define FAR_VU_ORDERS (5 * (FAR_VU_TABLES + 1))
-extern int g_vu_table_order;
 static inline uint32_t far_vu_place(uint32_t fade, uint32_t of_table)
 {
     const uint32_t level = fade ? fade - 1u : 4u, table = of_table ? of_table - 1u : (uint32_t)FAR_VU_TABLES;
-    return g_vu_table_order ? 5u * table + level : level * (FAR_VU_TABLES + 1u) + table;
+    return 5u * table + level;
 }
 static inline uint32_t far_vu_order(const FarVuTile *t) { return far_vu_place(t->fade, t->table); }
 

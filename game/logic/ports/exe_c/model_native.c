@@ -17,15 +17,12 @@
 #include "model_polygons.h"
 #include "ac3/layers.h"
 
-int g_layer_quads = !!(LAYER_DEFAULT & LAYER_QUADS);
 u32 g_quad_high;
 static inline s32 model_quad_depth(const u32 *z, u32 shift)
 {
     /* Projected SZ is unsigned, including when a model uses extra precision. */
     if (__builtin_expect((z[0] | z[1] | z[2] | z[3]) >= 32768, 0)) {
         ++g_quad_high;
-        if (!g_layer_quads)
-            return ((s16)z[0] + (s16)z[1] + (s16)z[2] + (s16)z[3]) >> 2 >> shift;
     }
     return (s32)((z[0] + z[1] + z[2] + z[3]) >> 2 >> shift);
 }

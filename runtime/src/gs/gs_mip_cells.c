@@ -18,7 +18,6 @@
  * canyon's 53 are 5: three slots, resident for good.
  */
 #include <stdlib.h>
-int g_mip_shared = 1;                 /* 0 (native_batch +2048): a set for each pair */
 #define MPL_MAX 24                    /* layers of a map */
 #define MPL_PALS 64                   /* palettes of a layer */
 #define MPL_PAIRS 384                 /* page and palette pairs of a map */
@@ -28,15 +27,23 @@ typedef struct {
     uint8_t page, npal, ntile, tile[MPL_TILES], made, pending;
     uint16_t clut[MPL_PALS];          /* the PS1's palette words (x / 16 | y << 6) */
     uint8_t cell[1024];               /* each cell's palette */
-    uint32_t seen, hash, next, since, frame;
+    uint32_t layout, seen, hash, next, since, frame;
     uint32_t lv_ver, lv_page;         /* what its levels in s_mpl_lv were made from: page and colours, the page */
     uint8_t lv_ok;
+    uint16_t waiting; /* uses that fell back while this layer was unpublished */
+    uint16_t start;   /* the map's start shows it (gsb_mip_map_vote) */
 } MipLayer;
 static MipLayer *s_mpl;
 static int s_nmpl;
 #define MPL_BYTES (8192 + 2048 + 512) /* the three levels of a layer */
 static uint8_t *s_mpl_lv;             /* every layer's, kept for the map */
-static inline uint8_t *mpl_levels(int li) { return s_mpl_lv + li * MPL_BYTES; }
+static EpHandle s_layer_owner[MPL_MAX], s_pack_owner[2];
+static void *s_layer_store[MPL_MAX], *s_pack_store[2];
+static inline uint8_t *mpl_levels(int li)
+{
+    if (s_layer_owner[0]) return s_layer_store[li];
+    return s_mpl_lv + li * MPL_BYTES;
+}
 typedef struct { uint16_t page, clut; uint32_t bits[32]; } MipPair;
 static MipPair *s_mpp;                /* while a map is read */
 static int s_nmpp;
@@ -47,15 +54,18 @@ uint32_t g_mip_layers, g_mip_layer_pairs, g_mip_pairs_alone;   /* (of the map; t
 /* The levels of one layer at a time, a slice of about 1 ms a frame: a page
  * of the city takes 5 (the EE worked one out whole, 4 to 5 ms, in each of
  * the first frames of a mission). Drawn from the page itself until then. */
-#define MPL_SLICE 14000
-#define MPL_FIRST 56000               /* in a map's first pictures: about 4 ms */
+#define MPL_US 14                     /* a microsecond's share of a budget */
+#define MPL_SLICE (1000 * MPL_US)
+#define MPL_FIRST (4000 * MPL_US)               /* in a map's first pictures: about 4 ms */
 static int s_mpl_first, s_mpl_turn;
 static uint16_t s_mp_page[64 * 256] __attribute__((aligned(16)));
-static uint8_t s_mp_lv[2][128 * 128 / 2] __attribute__((aligned(16)));   /* (level 1; levels 2 and 3 in the second, 2048 bytes apart) */
+/* Shared refresh and unlayered build scratch. All three destinations
+ * are disjoint, aligned and in the same order as the resident EE copy. */
+static uint8_t s_mp_lv[MPL_BYTES] __attribute__((aligned(16)));
 static uint16_t s_mp_pals[MPL_PALS][16], s_mp_order[1024];
-static struct { int layer, at; uint32_t ver; } s_mpj;             /* layer + 1, 0: none */
+static struct { int layer, at, ready, hold; uint32_t ver; } s_mpj;             /* layer + 1, 0: none */
 static int s_mpl_waits;                                                  /* frames to wait for a first fog copy */
-static uint32_t s_mpl_wait_frame;
+static uint32_t s_mpl_wait_frame, s_mpl_pumped=~0u;
 
 static inline unsigned mpk_slot(uint32_t key) { return (key * 2654435761u) >> 22; }
 static int mpl_find(uint32_t page, uint32_t clut)
@@ -70,11 +80,25 @@ static int mpl_find(uint32_t page, uint32_t clut)
 /* a map's terrain: begin, every quad of its tile models, end */
 void gsb_mip_map_begin(void)
 {
+    _Static_assert(MPL_MAX == DEMAND_LAYERS, "demand mask must cover shared layers");
+    demand_reset();
+    memset(s_heat, 0, sizeof s_heat);
     s_nmpl = 0; s_nmpp = 0;
-    free(s_mpl); free(s_mpl_lv);
+    s_mpj.ready = 0;
+    s_mpj.layer = 0;   /* even a map without layers must release the previous build's scratch */
+    s_mpl_wait_frame = s_img_frame - 1;
+    free(s_mpl);
+    /* texrep_upload copies to the packet. No REF points to these bytes. */
+    if (s_layer_owner[0]) ep_group_release(s_layer_owner, MPL_MAX);
+    else
+        free(s_mpl_lv);
     s_mpl = NULL; s_mpl_lv = NULL;
     memset(s_mpk, 0, sizeof s_mpk);
     g_mip_layers = g_mip_layer_pairs = g_mip_pairs_alone = 0;
+    if (!s_mpp) {
+        const uint32_t bytes[] = { MPL_PAIRS * sizeof *s_mpp, MPL_MAX * 32 * sizeof(uint32_t) };
+        if (ep_group(s_pack_owner, s_pack_store, bytes, 2, EP_WORK)) s_mpp = s_pack_store[0];
+    }
     if (!s_mpp) s_mpp = malloc(MPL_PAIRS * sizeof *s_mpp);
 }
 /* uv0, uv1: the words with the palette and the page over them; uv2: two corners */
@@ -116,7 +140,9 @@ void gsb_mip_map_end(void)
 {
     if (!s_mpp) return;
     s_mpl = malloc(MPL_MAX * sizeof *s_mpl);
-    uint32_t (*held)[32] = malloc(MPL_MAX * sizeof *held);
+    uint32_t (*held)[32] =
+        s_pack_owner[0] ? s_pack_store[1] :
+        malloc(MPL_MAX * sizeof *held);
     if (s_mpl && held) {
         /* the pairs with most cells first: the small ones fill in after */
         static uint16_t order[MPL_PAIRS], cells[MPL_PAIRS];
@@ -154,18 +180,40 @@ void gsb_mip_map_end(void)
             s_mpk[h].key = key; s_mpk[h].layer = (uint8_t)li;
             ++g_mip_layer_pairs;
         }
-        g_mip_layers = (uint32_t)s_nmpl;
-        s_mpl_waits = 2; s_mpj.layer = 0; s_mpl_turn = 0; s_mpl_first = 60;
-        s_mpl_lv = s_nmpl ? malloc((size_t)s_nmpl * MPL_BYTES) : NULL;
-        if (!s_mpl_lv) s_nmpl = 0;            /* (no memory: a set for each pair, on demand) */
-        if (s_nmpl) {
-            MipLayer *fit = realloc(s_mpl, (size_t)s_nmpl * sizeof *s_mpl);
-            if (fit) s_mpl = fit;
+        /* A grid revision can reassign cells without changing the page
+         * or palette bytes. Include ownership once, outside the draw loop. */
+        for (int i = 0; i < s_nmpl; ++i) {
+            uint32_t seed = 2166136261u;
+            for (int k = 0; k < 1024; ++k) seed = (seed ^ s_mpl[i].cell[k]) * 16777619u;
+            s_mpl[i].layout = seed;
         }
     }
-    free(held);
-    free(s_mpp);
+    /* Retire the packing workspaces before requesting the largest block. */
+    if (s_pack_owner[0]) ep_group_release(s_pack_owner, 2);
+    else
+    {
+        free(held);
+        free(s_mpp);
+    }
     s_mpp = NULL;
+    if (s_nmpl) {
+        MipLayer *fit = realloc(s_mpl, (size_t)s_nmpl * sizeof *s_mpl);
+        if (fit) s_mpl = fit;
+        uint32_t sizes[MPL_MAX];
+        for (int i = 0; i < s_nmpl; ++i) sizes[i] = MPL_BYTES;
+        if (ep_group(s_layer_owner, s_layer_store, sizes, s_nmpl, EP_MIP))
+            s_mpl_lv = s_layer_store[0];
+    }
+    if (!s_mpl_lv) {
+        /* No memory or no shared pairs. On-demand builds use the same
+         * scratch, so leave no pending work or misleading layer counts. */
+        free(s_mpl); s_mpl = NULL;
+        s_nmpl = 0;
+        g_mip_pairs_alone += g_mip_layer_pairs;
+        g_mip_layer_pairs = 0;
+    }
+    g_mip_layers = (uint32_t)s_nmpl;
+    s_mpl_waits = 2; s_mpl_turn = 0; s_mpl_first = 60;
 }
 
 /* where a palette's own colours are: the fog bands are copied over rows
@@ -174,13 +222,13 @@ void gsb_mip_map_end(void)
 static int s_fog_recent;
 static inline int mpl_row(int cx, int cy)
 {
-    return g_stable_mip_palette && s_fog_recent && cx == 320 && cy >= 256 && cy < 320 ? cy + 128 : cy;
+    return s_fog_recent && cx == 320 && cy >= 256 && cy < 320 ? cy + 128 : cy;
 }
 /* a map's first frames: the nearest band's rows are known once the walk has
  * copied a band. Levels made before that would be made twice */
 static int mpl_early(const MipLayer *l)
 {
-    if (s_fog_recent || !g_stable_mip_palette || (!s_mpl_waits && s_mpl_wait_frame != s_img_frame)) return 0;
+    if (s_fog_recent || (!s_mpl_waits && s_mpl_wait_frame != s_img_frame)) return 0;
     int t = 0;
     while (t < l->ntile && l->tile[t] != 69) t++;
     if (t == l->ntile) return 0;
@@ -204,12 +252,12 @@ static uint32_t mpl_version(MipLayer *l)
     uint32_t v = s_fog_recent ? 0x80000000u : 0;
     for (int t = 0; t < l->ntile; t++) {
         const int tile = l->tile[t];
-        v += s_tile_ver[tile == 69 && g_stable_mip_palette && s_fog_recent ? 101 : tile];
+        v += s_tile_ver[tile == 69 && s_fog_recent ? 101 : tile];
     }
     if (!l->made || v != l->seen) {
         static uint16_t pals[MPL_PALS][16];
         mpl_colours(l, pals);
-        uint32_t h = 2166136261u;
+        uint32_t h = l->layout;
         for (int p = 0; p < l->npal; p++) for (int i = 0; i < 16; i++) h = (h ^ pals[p][i]) * 16777619u;
         l->seen = v;
         if (!l->made) { l->made = 1; l->hash = h; }
@@ -220,7 +268,7 @@ static uint32_t mpl_version(MipLayer *l)
     return l->hash;
 }
 
-/* Some of the work on layer li's levels (version ver) into s_mp_lv, up to
+/* Some of the work on layer li's levels (version ver), up to
  * budget; what is left of it. s_mpj.at 1024: they are done. */
 static int mpl_work(const MipLayer *l, int li, int tpx, int tpy, uint32_t ver, int budget)
 {
@@ -233,10 +281,110 @@ static int mpl_work(const MipLayer *l, int li, int tpx, int tpy, uint32_t ver, i
     }
     const uint32_t misses = s_mip4_misses;
     const int at = s_mpj.at;
+    /* First publication has no readers. Write straight to its allocated
+     * store. Refreshes still stage until the last cell so an animated
+     * palette cannot expose a mixture of generations. */
+    uint8_t *first = l->lv_ok ? s_mp_lv : mpl_levels(li);
+    uint8_t *rest = first + 8192;
     s_mpj.at = mip_cells_run((const uint8_t *)s_mp_page, l->cell, (const uint16_t (*)[16])s_mp_pals, s_mp_order,
-                             at, budget, s_mp_lv[0], s_mp_lv[1], s_mp_lv[1] + 2048);
+                             at, budget, first, rest, rest + 2048);
     return budget - 21 * (s_mpj.at - at) - 8 * (int)(s_mip4_misses - misses);
 }
+/* AA. A VIF gate can end before any layer is staged. Also use a
+ * field wait that already exists after FINISH. Never start a new page,
+ * reset a palette, issue GS work, allocate or publish from either wait.
+ * Deadline checks use unsigned COP0 deltas across counter wrap. */
+static uint32_t s_wait_seq;              /* (a wait for this packet, if field is that) */
+static inline int mpl_wait_open(const volatile uint32_t *field, uint32_t expected)
+{
+    if (field == &s_wait_seq) return (int32_t)(s_started - expected) < 0;
+    return field ? *field==expected : s_flip_pending;
+}
+
+static void mpl_slice(uint32_t start, const volatile uint32_t *field, uint32_t expected)
+{
+    if (!s_mpj.ready || !s_mpj.layer || s_mpj.layer>s_nmpl || ep_stats.pressure ||
+        !mpl_wait_open(field,expected)) return;
+    if (s_mpj.hold) { --s_mpj.hold; return; }
+    const int li=s_mpj.layer-1;
+    MipLayer *l=&s_mpl[li];
+    if (l->lv_ok || s_mpj.at>=1024) return;
+    uint8_t *dst=mpl_levels(li);
+    const int begin=s_mpj.at;
+    /* At most one four-cell slice at VIF retirement. At a real field
+     * wait, reuse up to 320 us in independently timed four-cell slices. */
+    /* Charge time already spent entering the wait. Reserve the tail for
+     * returning to the caller, even when the previous slice ran long. */
+    const uint32_t allowance=ep_stats.job_peak>8847u ? ep_stats.job_peak : 8847u;
+    const int slices=field ? 16 : 1;
+    for (int i=0; i<slices && s_mpj.at<1024; ++i) {
+        const uint32_t t=i ? prof_now() : start;
+        if (t-start>=94371u-allowance) break; /* 320 us including the final slice */
+        const int at=s_mpj.at;
+        for (; s_mpj.at<1024 && s_mpj.at-at<4; ) {
+            if (!mpl_wait_open(field,expected) || prof_now()-t>=8847u) break;
+            const unsigned p=l->cell[s_mp_order[s_mpj.at]];
+            if (!s_mip4_valid || memcmp(s_mip4_pal,s_mp_pals[p],sizeof s_mip4_pal)) {
+                ++ep_stats.job_palette;
+                break;
+            }
+            s_mpj.at=mip_cells_run((const uint8_t *)s_mp_page,l->cell,
+                         (const uint16_t (*)[16])s_mp_pals,s_mp_order,s_mpj.at,1,dst,dst+8192,dst+10240);
+        }
+        if (s_mpj.at==at) break;
+        const uint32_t spent=prof_now()-t;
+        if (spent>ep_stats.job_peak) ep_stats.job_peak=spent;
+        if (spent>14745u) ++ep_stats.job_over;
+        if (!mpl_wait_open(field,expected)) ++ep_stats.job_crossed;
+        if (spent>14745u || !mpl_wait_open(field,expected)) { s_mpj.hold=300; break; }   /* (an interrupt, or too late: a few seconds without) */
+        if (s_mpj.at-at<4) break;
+    }
+    s_mpj.ready=0;
+    if (begin==s_mpj.at) return;
+    ++ep_stats.jobs;
+    if (field) ++ep_stats.job_paced;
+    ep_stats.job_cells+=s_mpj.at-begin;
+}
+static inline void mpl_idle(uint32_t start) { mpl_slice(start,NULL,0); }
+/* (packet seq is not even begun: there is time) */
+static inline void mpl_idle_packet(uint32_t start, uint32_t seq) { mpl_slice(start,&s_wait_seq,seq); }
+
+/* A partial layer always goes first. For the remaining first builds,
+ * prefer actual unsatisfied draws over binary visibility. Break ties in
+ * round-robin order and retain the same aggregate foreground budget. */
+static void mpl_vote(MipLayer *l)
+{
+    if (l && !l->lv_ok && l->waiting<65535) ++l->waiting;
+}
+/* A map's first layers: those the draws went without most often, and before
+ * there was a draw (or as often) those of the ground round the start. In the
+ * city 337 draws of the first seconds go without, where 399 did with no start to
+ * go by, and 431 when that ground came before what the draws ask for. */
+static inline unsigned mpl_score(unsigned li)
+{
+    const MipLayer *l=&s_mpl[li];
+    return l->lv_ok ? 0 : (unsigned)l->waiting<<15 | (unsigned)l->start<<1 | ((s_demand.requests>>li)&1u);
+}
+static void mpl_order(uint8_t *order, int turn)
+{
+    const int first=s_mpj.layer!=0;          /* (one begun is finished) */
+    for (int k=0; k<s_nmpl; ++k) {
+        const int li=(turn+k)%s_nmpl;
+        const unsigned score=mpl_score(li);
+        int j=k;
+        for (; j>first && score && mpl_score(order[j-1])<score; --j) order[j]=order[j-1];
+        order[j]=(uint8_t)li;
+    }
+}
+/* the ground near the start shows this page with this palette, in n tables */
+void gsb_mip_map_vote(uint32_t page, uint32_t clut, uint32_t n)
+{
+    const int li=mpl_find((page & 15) | (page >> 4 & 1) << 4, clut);
+    if (li<0 || s_mpl[li].lv_ok) return;
+    n+=s_mpl[li].start;
+    s_mpl[li].start=(uint16_t)(n<16383 ? n : 16383);
+}
+
 /* Once a frame, whether anything asks for them or not: the next layers
  * whose levels are not those of the page and colours as they are. Asked for
  * by the draws, one build a frame between all of them and each a frame's
@@ -247,14 +395,23 @@ static int mpl_work(const MipLayer *l, int li, int tpx, int tpy, uint32_t ver, i
  * within a second of the first picture (MPL_FIRST) and stay in RAM. */
 static void mpl_pump(void)
 {
-    static uint32_t frame = ~0u;
-    if (frame == s_img_frame || !s_nmpl) return;
-    frame = s_img_frame;
-    int left = MPL_SLICE;
-    if (s_mpl_first) { --s_mpl_first; left = MPL_FIRST; }
-    const int turn = s_mpj.layer ? s_mpj.layer - 1 : s_mpl_turn;
+    if (s_mpl_pumped == s_img_frame || !s_nmpl) return;
+    s_mpl_pumped = s_img_frame;
+    if (s_mpj.ready) ++ep_stats.job_missed;
+    s_mpj.ready = 0; /* readbacks during setup must never run the old job */
+    /* more where the last picture had time to spare, less where it had none (Emotion Clock) */
+    int left = (int)display_spare(MPL_SLICE / MPL_US, 300, 3000) * MPL_US;
+    if (s_mpl_first) { --s_mpl_first; left = (int)display_spare(MPL_FIRST / MPL_US, 2000, 6000) * MPL_US; }
+    int turn = s_mpj.layer ? s_mpj.layer - 1 : s_mpl_turn;
+    uint8_t order[MPL_MAX];
+    const int rank=s_mpl_first && !demand_pressure();
+    if (rank) {
+        mpl_order(order,turn);
+        if (order[0]!=turn) ++ep_stats.priority;
+    }
     for (int k = 0; k < s_nmpl && left > 0; k++) {
-        const int li = (turn + k) % s_nmpl;
+        int li = (turn + k) % s_nmpl;
+        if (rank) li=order[k];
         MipLayer *l = &s_mpl[li];
         if (mpl_early(l)) continue;
         const int tpx = (l->page & 15) * 64, tpy = (l->page >> 4) * 256;
@@ -265,13 +422,21 @@ static void mpl_pump(void)
         }
         if (s_mpj.layer == li + 1 && s_mpj.ver != ver) {   /* (a page that keeps changing gives way) */
             s_mpj.layer = 0;
+            ++ep_stats.job_cancelled;
             s_mpl_turn = (li + 1) % s_nmpl;
             continue;
         }
         left = mpl_work(l, li, tpx, tpy, ver, left);
-        if (s_mpj.at < 1024) break;
-        memcpy(mpl_levels(li), s_mp_lv[0], 8192);
-        memcpy(mpl_levels(li) + 8192, s_mp_lv[1], 2048 + 512);
+        if (s_mpj.at < 1024) {
+            if (!l->lv_ok) {
+                s_mpj.ready=1;
+                ++ep_stats.job_ready;
+            }
+            break;
+        }
+        if (rank && l->waiting) ++ep_stats.job_voted;
+        l->waiting=0;
+        if (l->lv_ok) memcpy(mpl_levels(li), s_mp_lv, MPL_BYTES);
         l->lv_ok = 1; l->lv_ver = ver; l->lv_page = page;
         s_mpj.layer = 0;
         ++g_mip_layers_made;

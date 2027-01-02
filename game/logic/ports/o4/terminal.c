@@ -190,16 +190,23 @@ u32 o4_purge_line(u32 i)
     
     GUEST_FRAME(f, 0x120);
     const u32 line = FRAME_AT(f, 0x10);
-    mem_w8(line, mem_r8(K_NEWLINE));
-    mem_w8(line + 1, mem_r8(K_NEWLINE + 1));
-    lib_memset(line + 2, 0, 254);
-    libc_strcat(line, mem_r32(K_PURGE_LINES + 4 * i));
-    /* the suffix strings: translations move them (patched_addr) */
-    if (i < 10) libc_strcat(line, patched_addr(0x800CE35Cu, K_ESPECIAL));
-    if (i - 10 < 73) libc_strcat(line, patched_addr(0x800CE378u, K_SPECIAL));
-    if (i - 83 < 21) libc_strcat(line, patched_addr(0x800CE394u, K_PARAMETER));
-    if (((s32)(i)) >= 104) libc_strcat(line, patched_addr(0x800CE3ACu, K_SUBSYSTEM));
-    libc_strcat(line, patched_addr(0x800CE3BCu, K_PURGED));
+    u32 n = 0;
+    void append(u32 src) {
+        if (!src) return;
+        for (u32 j = 0; n < 255; ++j) {
+            const u32 c = mem_r8(src + j);
+            if (!c) break;
+            mem_w8(line + n++, c);
+        }
+    }
+    for (; n < 2 && mem_r8(K_NEWLINE + n); ++n) mem_w8(line + n, mem_r8(K_NEWLINE + n));
+    append(mem_r32(K_PURGE_LINES + 4 * i));
+    if (i < 10) append(patched_addr(0x800CE35Cu, K_ESPECIAL));
+    else if (i < 83) append(patched_addr(0x800CE378u, K_SPECIAL));
+    else if (i < 104) append(patched_addr(0x800CE394u, K_PARAMETER));
+    else append(patched_addr(0x800CE3ACu, K_SUBSYSTEM));
+    append(patched_addr(0x800CE3BCu, K_PURGED));
+    mem_w8(line + n, 0);
     o4_print_text(line, 0);
     return mem_r32(K_PURGE_LINES + 4 * (i + 1)) == 0 ? 1u : 0u;
 }
@@ -209,6 +216,7 @@ u32 o4_name_char(u32 cmd)
 {
     
     GUEST_FRAME(f, 24);
+    if (mem_r8(cmd + 3) >= 8) return 1;
     const u32 c = mem_r8(mem_r32(G_SCENE) + K_PLAYER_NAME + mem_r8(cmd + 3));
     if (c < 32) return 1;
     o4_cell_put(c);

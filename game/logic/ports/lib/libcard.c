@@ -40,10 +40,13 @@ bool card_frame_write(u32 chan, u32 frame)
     return psx_card_write(chan, frame, K_FRAME) == 1;
 }
 
+/* 1, or 0 if there is no unformatted card any more or a write failed. Only
+ * then has the PS2's card been formatted as well (platform/ps2/card_store.c). */
 u32 card_format(u32 fn, u32 chan)
 {
-    
+    (void)fn;
     GUEST_FRAME(f, 0x38);
+    if (!psx_card_blank(chan)) return 0;
     for (u32 i = 0; i < K_DIR_ENTRIES; ++i) {
         const u32 entry = K_DIRECTORY + K_DIR_ENTRY_SIZE * i;
         mem_fill(K_FRAME, 0, K_FRAME_SIZE);
@@ -54,7 +57,7 @@ u32 card_format(u32 fn, u32 chan)
         mem_copy(K_FRAME, entry, 16);
         mem_copy(K_FRAME + 16, entry + 16, 16);
         card_frame_checksum();
-        if (!card_frame_write(chan, K_DIR_FIRST_FRAME + i)) return 0;
+        if (!card_frame_write(chan, K_DIR_FIRST_FRAME + i)) return psx_card_format_commit(chan);
     }
     for (u32 i = 0; i < K_BROKEN_ENTRIES; ++i) {
         const u32 entry = K_BROKEN_SECTORS + 4 * i;
@@ -62,16 +65,16 @@ u32 card_format(u32 fn, u32 chan)
         mem_fill(K_FRAME, 0, K_FRAME_SIZE);
         mem_copy(K_FRAME, entry, 4);
         card_frame_checksum();
-        if (!card_frame_write(chan, K_BROKEN_FIRST_FRAME + i)) return 0;
+        if (!card_frame_write(chan, K_BROKEN_FIRST_FRAME + i)) return psx_card_format_commit(chan);
     }
     mem_fill(K_FRAME, 0, K_FRAME_SIZE);
     mem_w8(K_FRAME, 'M');
     mem_w8(K_FRAME + 1, 'C');
     card_frame_checksum();
-    if (!card_frame_write(chan, 0)) return 0;
+    if (!card_frame_write(chan, 0)) return psx_card_format_commit(chan);
     mem_fill(K_FRAME, 0, K_FRAME_SIZE);
     if (psx_card_read(chan, 0, K_FRAME) != 1) return 0;
     if (psx_card_load(chan) != 1) return 0;
-    return 1;
+    return psx_card_format_commit(chan);
 }
 

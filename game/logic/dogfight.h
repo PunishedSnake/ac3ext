@@ -14,6 +14,9 @@ u32  special_of(s32 type);                      /* what an aircraft of that numb
 
 /* the enemy's */
 void enemies_reset(void);                       /* a mission begins */
+bool cloud_cover(u32 pos);                      /* they are, and that place is in a cloud: what is there is harder to lock on to and to follow */
+s32  cloud_reach(s32 reach, u32 pos);           /* a missile's reach for one who is there */
+bool enemies_fight(void);                       /* they are aggressive in this mission, on this level */
 void enemies_tick(void);                        /* before the weapons act: flares, and who is gone */
 void enemies_launched(u32 n);                   /* a new weapon in the n-th place */
 bool enemy_goal(u32 i);                         /* ai_goals: whom it goes for; false: as the mission has it */

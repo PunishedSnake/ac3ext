@@ -389,6 +389,10 @@ def main():
     ap.add_argument('--image', help='OUT_BASE: also write OUT_BASE.iso, a bootable disc image')
     ap.add_argument('--textures', help='folder of replacement textures, <hash>.png (tools/assets/texpack.py dump)')
     a = ap.parse_args()
+    for entry in a.name:
+        key, sep, value = entry.partition('=')
+        if not sep or not key or not value:
+            ap.error('--name expects KEY=NAME')
     if a.image and not a.elf:
         die('--image needs --elf (the game goes on the disc)')
     if a.ac2:                                   # (said now, not after half an hour)

@@ -30,6 +30,13 @@
 		.global	vu1_mesh_start
 		.global	vu1_mesh_end
 vu1_mesh_start:
+	NOP					ilw.y VI05, 9(VI00)	; the bands of the screen it can reach, and this one's bit (gs_samples.c)
+	NOP					ilw.y VI06, 949(VI00)
+	NOP					NOP
+	NOP					iand VI05, VI05, VI06
+	NOP					NOP
+	NOP					ibeq VI05, VI00, done
+	NOP					NOP
 	NOP					lq VF01, 0(VI00)
 	NOP					lq VF02, 1(VI00)
 	NOP					lq VF03, 2(VI00)
@@ -141,7 +148,16 @@ mloop:
 	NOP					iaddiu VI04, VI00, 504
 	NOP					sq VF23, 504(VI00)
 	NOP					NOP
+	NOP					ilw.x VI05, 949(VI00)	; once for every place the picture is drawn at (gs_samples.c)
+	NOP					iaddiu VI06, VI00, 950
+kick:
+	NOP					xgkick VI06
+	NOP					ilw.y VI06, 0(VI06)	; (the next place: in its tag)
 	NOP					xgkick VI04
+	NOP					NOP
+	NOP					ibne VI06, VI05, kick
+	NOP					NOP
+done:
 	NOP[E]					NOP
 	NOP					NOP
 		.align 4

@@ -306,24 +306,9 @@ void axes_calibrate(u32 axes, u32 cal)
         } else if (d >= -dead) {
             mem_w16(axes, 0);
         } else {
-            mem_w16(axes, ((u32)(div((d + dead) << 13, -2 * (lo - mid + dead)))));
+            mem_w16(axes, ((u32)(div((d + dead) * 8192, -2 * (lo - mid + dead)))));
         }
     }
-}
-
-void stick_modern(s32 raw_a, s32 raw_b, s32* a, s32* b)
-{
-    const float kDead = 0.10f, kFull = 0.95f;
-    const float x = AC3_CLAMP((((float)(raw_a)) - 128.0f) / 127.0f, -1.0f, 1.0f);
-    const float y = AC3_CLAMP((((float)(raw_b)) - 128.0f) / 127.0f, -1.0f, 1.0f);
-    const float r = sqrtf(x * x + y * y);
-    (*a) = (*b) = 0;
-    if (r <= kDead) return;
-    const float len = AC3_MIN(1.0f, (r - kDead) / (kFull - kDead));
-    const float dx = x / r, dy = y / r, edge = AC3_MAX(fabsf(dx), fabsf(dy));
-    s32 out(float v) { return AC3_CLAMP(((s32)(lroundf(v * 4096.0f))), -4096, 4095); }
-    (*a) = out(dx / edge * len);
-    (*b) = out(dy / edge * len);
 }
 
 /* Re-Sublimation: STICK RESPONSE. A radial dead zone (10%, full at 95%)
@@ -347,7 +332,7 @@ s32 stick_response(int k, s32 in)
     return table[k][i] + ((table[k][i + 1] - table[k][i]) * f >> 6);
 }
 
-static void stick_curve(s32 raw_a, s32 raw_b, int k, s32 *a, s32 *b)
+static void stick_curve(s32 raw_a, s32 raw_b, int k, bool square, s32 *a, s32 *b)
 {
     const float x = AC3_CLAMP(((float)raw_a - 128.0f) / 127.0f, -1.0f, 1.0f);
     const float y = AC3_CLAMP(((float)raw_b - 128.0f) / 127.0f, -1.0f, 1.0f);
@@ -355,10 +340,41 @@ static void stick_curve(s32 raw_a, s32 raw_b, int k, s32 *a, s32 *b)
     *a = *b = 0;
     if (r <= 0.10f) return;
     const float len = AC3_MIN(1.0f, (r - 0.10f) / (0.95f - 0.10f));
-    const float out = (float)stick_response(k, (s32)(len * 4096.0f)) / 4096.0f;
-    const float dx = x / r, dy = y / r, edge = AC3_MAX(fabsf(dx), fabsf(dy));   /* (the square's corners reach full on both axes) */
+    const float out = k ? (float)stick_response(k, (s32)(len * 4096.0f)) / 4096.0f : len;
+    const float dx = x / r, dy = y / r, edge = square ? AC3_MAX(fabsf(dx), fabsf(dy)) : 1.0f;
     *a = AC3_CLAMP((s32)lroundf(dx / edge * out * 4096.0f), -4096, 4095);
     *b = AC3_CLAMP((s32)lroundf(dy / edge * out * 4096.0f), -4096, 4095);
+}
+
+/* A thumb that pulls never pulls quite straight. The original's mixing
+ * weighs the smaller axis twice (flight_mix), which hides that; a disc gives
+ * the sine of the angle and rolled the aircraft with every pull. So what
+ * leans less than LEAN (a fifth of the larger axis: 11 degrees) off an axis
+ * counts as straight, and from there the smaller axis comes in gently up to
+ * the diagonal, where it is equal. How far the stick is out does not change. */
+static void stick_straight(s32 *a, s32 *b)
+{
+    const float LEAN = 0.2f, x = (float)*a, y = (float)*b, ax = fabsf(x), ay = fabsf(y);
+    const float most = AC3_MAX(ax, ay), least = AC3_MIN(ax, ay);
+    if (most <= 0.0f || ax == ay) return;
+    const float past = (least / most - LEAN) / (1.0f - LEAN), lean = past > 0.0f ? past * sqrtf(past) : 0.0f;
+    const float one = sqrtf((x * x + y * y) / (1.0f + lean * lean)), other = one * lean;
+    *a = AC3_CLAMP((s32)lroundf(copysignf(ax > ay ? one : other, x)), -4096, 4095);
+    *b = AC3_CLAMP((s32)lroundf(copysignf(ax > ay ? other : one, y)), -4096, 4095);
+}
+
+/* STICK HANDLING: a pilot with MODERN's buttons may keep the original's stick,
+ * from the packet to the mixer: each axis on its own with the pilot's
+ * calibration, a deflection that builds up (pitch over 8 ticks, roll over 32)
+ * and the mixing that weighs the smaller axis twice. */
+bool stick_flies_modern(void) { return g_setting[SET_CONTROLS] && g_setting[SET_STICK_HANDLING]; }
+
+/* Modern flight uses a disc. ORIGINAL retains linear travel here and
+ * the pilot's calibration for the menu and camera. */
+void stick_modern(s32 raw_a, s32 raw_b, s32 *a, s32 *b)
+{
+    stick_curve(raw_a, raw_b, g_setting[SET_STICK], false, a, b);
+    stick_straight(a, b);
 }
 
 int g_radar_zoom, g_highg_request;
@@ -521,7 +537,7 @@ void input_map(u32 pad, u32 in, u32 cfg)
         if (type == 0x73 && g_setting[SET_STICK]) {
             for (u32 k = 0; k < 4; k += 2) {
                 s32 a = 0, b = 0;
-                stick_curve(s16v(mem_r16(axes + 2 * k)), s16v(mem_r16(axes + 2 * k + 2)), g_setting[SET_STICK], &(a), &(b));
+                stick_curve(s16v(mem_r16(axes + 2 * k)), s16v(mem_r16(axes + 2 * k + 2)), g_setting[SET_STICK], true, &a, &b);
                 mem_w16(axes + 2 * k, ((u32)(a)));
                 mem_w16(axes + 2 * k + 2, ((u32)(b)));
             }
@@ -595,7 +611,16 @@ void input_map(u32 pad, u32 in, u32 cfg)
         if (s_back[g_seat] > 2) bits |= BACK;
         u32 pr(u32 b) { return (buttons & b) ? platform_button_pressure(b) : 0u; }
         const s32 l1 = (s32)pr(L1), r1 = (s32)pr(R1), l2 = (s32)pr(L2), r2 = (s32)pr(R2), sq = (s32)pr(SQ);
-        mem_w32(in + 24, mem_r32(in + 24) | 8u | 4u);
+        /* pad_parse stores RY, RX, LY, LX. Keep the menu bits and camera
+         * from the original mapping. Apply pitch inversion once below. */
+        mem_w32(in + 24, mem_r32(in + 24) | 12u);
+        if (stick_flies_modern()) {
+            s32 pitch, bank;
+            stick_modern(mem_r16(pad + 22), mem_r16(pad + 24), &pitch, &bank);
+            mem_w32(in + 24, mem_r32(in + 24) | 3u);
+            mem_w32(in + 28, (u32)pitch);
+            mem_w32(in + 32, (u32)bank);
+        }
         mem_w32(in + 40, (u32)((r2 - l2) * 4096 / 255));
         mem_w32(in + 36, (u32)((r1 - l1) * 4096 / 255));
         if (l1) bits |= RUDDER_L;

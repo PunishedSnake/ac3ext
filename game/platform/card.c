@@ -182,6 +182,7 @@ u32 psx_card_info(u32 chan)
     int slot = slot_of(chan);
 #ifdef _EE
     /* Rebind only at a card check, never in the middle of a file write. */
+    if (card.loaded[slot] && !card_formatted(slot)) card_store_probe(slot);     /* (an unformatted one: the game has a question about it on the screen) */
     if (card_store_changed(slot)) card.loaded[slot] = 0;
 #endif
     card_ensure(slot);
@@ -202,7 +203,7 @@ u32 psx_card_read(u32 chan, u32 index, u32 dst)
 {
     int slot = slot_of(chan);
     card_ensure(slot);
-    if (index >= FRAMES)
+    if (index >= FRAMES || card.absent[slot])
         return 0;
     const u8 *src = frame(slot, index);
     for (u32 i = 0; i < FRAME_SIZE; i++)
@@ -215,7 +216,7 @@ u32 psx_card_write(u32 chan, u32 index, u32 src)
 {
     int slot = slot_of(chan);
     card_ensure(slot);
-    if (index >= FRAMES)
+    if (index >= FRAMES || card.absent[slot])
         return 0;
     u8 *dst = frame(slot, index);
     int changed = 0;
@@ -229,6 +230,24 @@ u32 psx_card_write(u32 chan, u32 index, u32 src)
         card_save(slot);
     complete(chan, EVENT_CLASS_CARD_HW, EVENT_IOE);
     return 1;
+}
+
+/* Formatting erases a PS2 card, so only one that is there and has no format
+ * may be written to, whatever the screen that asked believes. */
+u32 psx_card_blank(u32 chan)
+{
+    const int slot = slot_of(chan);
+    card_ensure(slot);
+    return !card.absent[slot] && !card_formatted(slot);
+}
+
+u32 psx_card_format_commit(u32 chan)
+{
+    const int slot = slot_of(chan);
+    if (card.loaded[slot] && !card.absent[slot] && card_formatted(slot) && card_store_format(slot, card.image[slot]))
+        return 1;
+    card.loaded[slot] = 0;      /* read again what is really there */
+    return 0;
 }
 
 /* _card_clear: acknowledge the card (rewrites frame 63 from the header). */
@@ -633,6 +652,12 @@ void card_store_save(int slot, const u8 *image, u32 size)
         fprintf(stderr, "[warn ] memory card %d: cannot write %s -- saves will NOT persist\n", slot + 1,
                 store_path[slot]);
     }
+}
+
+int card_store_format(int slot, const u8 *image)
+{
+    card_store_save(slot, image, CARD_SIZE);
+    return 1;
 }
 
 void card_store_note(int slot, const char *what)

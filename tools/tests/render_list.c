@@ -17,6 +17,8 @@ u8 *g_mem_ram = g_ram, *g_mem_scratch;
 u32 mem_slow_read(u32 a, u32 n) { (void)a; (void)n; abort(); }
 void mem_slow_write(u32 a, u32 v, u32 n) { (void)a; (void)v; (void)n; abort(); }
 int g_gs_dropped;
+int g_gs_turns;
+void gsb_looks_ahead(const uint32_t *source, int n) { (void)source; (void)n; }
 static int s_drop;                      /* everything to the software rasteriser */
 static int s_logs;
 void rt_log(const char *fmt, ...) { s_logs += !strncmp(fmt, "draw ", 5); }
@@ -29,7 +31,7 @@ static void ev(uint32_t what) { event(1, what); }
 void gsb_poly(RasterState *s, const GsPoly *p) { (void)s; g_gs_dropped = s_drop; ev(0x1000000u | p->rgb[0]); }
 void gsb_rect_rec(RasterState *s, const GsRect *r) { (void)s; g_gs_dropped = s_drop; ev(0x2000000u | r->rgb); }
 int gsb_dots(RasterState *s, const uint32_t *w, uint32_t n) { (void)s; (void)w; (void)n; return 0; }
-void gsb_line(RasterState *s, uint32_t c, uint32_t a, uint32_t d, uint32_t b, int g, int t) { (void)s; (void)a; (void)d; (void)b; (void)g; (void)t; g_gs_dropped = s_drop; ev(0x3000000u | (c & 0xFFFFFF)); }
+void gsb_line(RasterState *s, const GsLine *l) { (void)s; g_gs_dropped = s_drop; ev(0x3000000u | l->rgb[0]); }
 void gsb_native_polys(RasterState *r, const NativePoly *p, uint16_t h, uint8_t *d)
 {
     (void)r;
@@ -41,13 +43,12 @@ int gsb_world_z(void) { return s_z; }
 void gsb_z_frame(void) {}
 /* EDGE SMOOTHING: the world is drawn again when it ends, before the effects over it */
 static int drawn_again;
-void gsb_world_begin(void) {}
+void gsb_world_begin(int x, int y, int w, int h) { (void)x; (void)y; (void)w; (void)h; }
 void gsb_world_again(void) { drawn_again = 1; }
 void gsb_post_world(void) { assert(drawn_again); drawn_again = 0; ev(0x5000003u); }
 void gsb_acquire_picture(uint32_t bit) { (void)bit; }
 void gsb_set_mirrored(int v) { (void)v; }
 void gsb_set_dither(int v) { (void)v; }
-void gsb_note_image(int x, int y, int w, int h) { (void)x; (void)y; (void)w; (void)h; }
 void gsb_fill(int x, int y, int w, int h, uint32_t c, uint16_t mask[8]) { (void)x; (void)y; (void)w; (void)h; (void)c; (void)mask; }
 int gsb_copy(int a, int b, int x, int y, int w, int h, int m) { (void)w; (void)h; (void)m; if (!s_drop) ev(0x6000000u | (uint32_t)((a ^ b * 3 ^ x * 5 ^ y * 7) & 0xFFFF)); return 0; }
 int gsb_vu_far_ready(void) { return 0; }

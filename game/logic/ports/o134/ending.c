@@ -307,7 +307,7 @@ u32 o3_sector(u32 p)
     }
     {
         const u32 s = sector(), cue = mem_r8(s + 0x10);
-        if ((cue & 0xFu) == 1) {
+        if ((cue & 0xFu) == 1 && (cue >> 4) < 5) {
             const u32 k = cue >> 4;
             mem_w8(record(k) + 0x12, mem_r8(s + 0x11) & 0xFu);
             mem_w16(record(k) + 0x14, mem_r16(s + 0x14));
@@ -315,8 +315,8 @@ u32 o3_sector(u32 p)
             for (u32 j = 0; j < 4; ++j) mem_w16(record(k) + 0x18 + 2 * j, mem_r16(s + 0x18 + 2 * j));
         }
     }
-    if (!(flags & 0xFu)) {
-        const u32 kRects = 0x8011EA4Cu, kSources = 0x8011EA9Cu;
+    const u32 kRects = 0x8011EA4Cu, kSources = 0x8011EA9Cu;
+    if (!(flags & 0xFu) && strip < (kSources - kRects) / 8) {
         const u32 rect = kRects + 8 * strip;
         if (strip) {
             const s32 x0 = mem_r8(p + 0x9E) ? 0x200 : 0x140, n = ((s32)(strip)) - 1, row = n >> 2;
@@ -418,7 +418,9 @@ u32 o3_trail(u32 b, u32 ot, u32 pk)
     
     s32 end(void) { return mem_r32s(local + 8 * segment() + 4); }
     
+    if (mem_r32(b + 0x2D0) >= 100 || mem_r32(b + 0x2D4) > 100) return pk;
     void add_point(u32 brightness) {
+        if (mem_r32(b + 0x2D0) >= 99) return;
         const u32 x = mem_r16(b), n = mem_r32(b + 0x2D0) + 1;
         mem_w32(b + 0x2D0, n);
         mem_w16(b + 0x14 + 2 * n, x);

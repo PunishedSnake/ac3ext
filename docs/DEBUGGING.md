@@ -75,7 +75,8 @@ Minutes of PCSX2 become seconds. The dumps hold game data: keep them out of
 the repository.
 
 `tools/tests/host_gs/materials.py` (no dumps needed) draws random batches of
-ground and checks that each material's TEX0 names the page it asked for.
+ground and checks that each material's TEX0 names the page it asked for, and that a
+kept set of materials (`VufHead`) is what the batch would get that is put together anew.
 
 `tools/tests/flight_compare.py REVISION RAM_<field>.BIN...` answers "does
 the flight still draw what it drew?" for any change to the game's code: it
@@ -110,6 +111,21 @@ buttons, which as a TESTPAD script fly the same fight in PCSX2 for a few hundred
   misses, ms). `--revision REV` for before and after, `--flags="-Os"` to try
   compiler flags. An estimate, for ranking: its header says what it leaves
   out.
+- Which part of the machine a picture waits for: `tools/tests/chain_cost.py
+  RAM.BIN VRAM.BIN`. The EE as above; the DMA chains of the same flight through
+  a VIF1, a VU1 that runs the real programs, and a GS, on one clock. It also
+  names words of VU1's memory written over while a kick or a program still
+  needs them, which PCSX2 cannot show. `--labels`, `--seen`, `--plan`.
+  `--no-ee` takes seconds. [What it found](RENDER_STUDY.md).
+- Whether the DMA controller reads what the EE wrote (PCSX2 has no data cache):
+  `tools/tests/flight_dcache.py RAM.BIN VRAM.BIN`. Run it after any change to
+  what lists read in place.
+  It also says when a block is written that a picture under way still reads in
+  place (since the EE no longer waits for the GS, the second way to go wrong).
+- Whether a changed VU1 program still does the same: `tools/tests/vu_compare.py
+  far OLD.vsm --ram RAM.BIN --vram VRAM.BIN`. It flies one flight, runs its chains
+  through both, and compares every packet in what the GS reads of it. It takes
+  seconds, PCSX2 minutes.
 - Zone profile: `PROF_NATIVE=1` (`tools/tests/harness/gold.sh` with
   `MODE=prof`; `zones.py` averages the `zones (ms/field)` lines). Its own
   bookkeeping inflates the GPU list walk; use it for comparisons.

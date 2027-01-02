@@ -184,7 +184,42 @@ static void tiles(const FarVuFrame *f, const FarVuTile *t, const u16 *slots, u32
         push(p, words_sum(t->quads, FAR_VU_QUAD_WORDS * t->nq));
     }
 }
-void display_near_vu(u32 at, const FarVuFrame *f, const FarVuTile *t, const u16 *slots, u32 n) { (void)at; tiles(f, t, slots, n); }
+/* (no pool: blocks from the heap, never given back; weak, for revisions that bring their own) */
+#include "ac3/emotion_pool.h"
+__attribute__((weak)) EpStats ep_stats;
+__attribute__((weak)) int ep_group(EpHandle *h, void **parts, const uint32_t *sizes, unsigned count, unsigned tag)
+{
+    (void)tag;
+    for (unsigned i = 0; i < count; ++i) { parts[i] = calloc(1, sizes[i]); h[i] = 1; }
+    return 1;
+}
+__attribute__((weak)) void ep_group_release(EpHandle *h, unsigned count) { memset(h, 0, count * sizeof *h); }
+__attribute__((weak)) u32 display_spare(u32 steady, u32 least, u32 most) { (void)least; (void)most; return steady; }   /* (no time to spare: the same work in both) */
+static struct { void *at; uint32_t bytes; } s_owned[32];
+__attribute__((weak)) void *ep_open(EpHandle *owner, unsigned tag, uint32_t bytes)
+{
+    (void)tag;
+    for (u32 i = 1; i < 32; ++i) if (!s_owned[i].at) { s_owned[i].at = calloc(1, bytes); s_owned[i].bytes = bytes; *owner = i; return s_owned[i].at; }
+    return NULL;
+}
+__attribute__((weak)) void *ep_pin(EpHandle owner) { return s_owned[owner].at; }
+__attribute__((weak)) int ep_unpin(EpHandle owner) { (void)owner; return 1; }
+__attribute__((weak)) int ep_release(EpHandle *owner) { free(s_owned[*owner].at); s_owned[*owner].at = NULL; *owner = 0; return 1; }
+static struct { FarVuTile t[1024]; u16 slot[1024]; u32 n; } s_last;
+void display_near_vu(u32 at, const FarVuFrame *f, const FarVuTile *t, const u16 *slots, u32 n)
+{
+    (void)at; tiles(f, t, slots, n);
+    s_last.n = n <= 1024 ? n : 0;
+    if (s_last.n) { memcpy(s_last.t, t, n * sizeof *t); memcpy(s_last.slot, slots, n * sizeof *slots); }
+}
+int display_near_again(u32 at, const FarVuFrame *f, const float (*o)[3], u32 n)
+{
+    (void)at;
+    if (n != s_last.n) return 0;
+    for (u32 i = 0; i < n; ++i) memcpy(s_last.t[i].o, o[i], sizeof o[i]);
+    tiles(f, s_last.t, s_last.slot, n);
+    return 1;
+}
 void display_far_vu(u32 base, u32 at, const FarVuFrame *f, const FarVuTile *t, u32 n) { (void)base; (void)at; tiles(f, t, NULL, n); }
 /* ---- a picture as primitives ---- */
 static Prim *add(Class cls, u32 from)

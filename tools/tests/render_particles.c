@@ -1,5 +1,5 @@
 /* Project two banks through the real spray and sprite producers. The
- * optional centre depth must leave every emitted packet word intact. */
+ * centre depth goes with each, its place in the list stays. */
 #include <assert.h>
 #include <string.h>
 #include "logic/ports/exe_c/particle_projection.c"
@@ -43,27 +43,14 @@ int main(void)
         mem_w16(p+24,0x100 | (i&3)<<4);
         mem_w16(p+26,128);
     }
-    u32 packet[64][12]={{0}}, original[64];
-    for (int exact=0;exact<=1;exact++) {
-        g_layer_particles=exact;
-        used=links=0;
-        particle_spray_draw(bank);
-        assert(!g_particle_depth && links==64 && used==64);
-        for (unsigned i=0;i<64;i++) {
-            const GsPoly *q=&rec[i].poly;
-            const unsigned sz=i&1 ? 2049 : 321;
-            assert(q->notes==(NOTE_FRACTIONS | (exact ? NOTE_SPRITE_Z : 0)));
-            assert(slots[i]==table+4*((sz>>3)-1));
-            if (!exact) {
-                gs_poly_words(q,packet[i]);
-                original[i]=slots[i];
-            } else {
-                u32 actual[12]={0};
-                gs_poly_words(q,actual);
-                assert(q->z[0]==sz && slots[i]==original[i]);
-                assert(!memcmp(packet[i],actual,sizeof actual));
-            }
-        }
+    used=links=0;
+    particle_spray_draw(bank);
+    assert(!g_particle_depth && links==64 && used==64);
+    for (unsigned i=0;i<64;i++) {
+        const GsPoly *q=&rec[i].poly;
+        const unsigned sz=i&1 ? 2049 : 321;
+        assert(q->notes==(NOTE_FRACTIONS | NOTE_SPRITE_Z) && q->z[0]==sz);
+        assert(slots[i]==table+4*((sz>>3)-1));
     }
     assert(g_particle_exact==64 && !g_particle_fallback);
     return 0;

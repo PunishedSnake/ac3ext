@@ -186,6 +186,11 @@ row, left/right or Circle to change it, Cross to go back. Changes take effect at
 `AC3EXT.CFG` in the game folder when the page closes; the file can still be
 edited by hand.
 
+There are no hidden switches of the renderer any more (since 1 January 2027).
+Lines of an older file that name one (`texcache`, `native_batch`, `render_batch`,
+`render_recovery`, `layer_rules`, `emotion_pool`, `renderer_stages`,
+`renderer_policy`) do nothing and go with the next save.
+
 GRAPHICS, the first row of the first tab, is the choice most players need:
 **ENHANCED** (the default) or **ORIGINAL**, the picture of 1999. It sets every
 row of DETAILS; whoever changes one of them has CUSTOM. The values are in one
@@ -204,7 +209,7 @@ FRAME RATE are no part of the presets.
 | GRAPHICS | VIDEO OUTPUT | `video_output` | 480I, 480P, 1080I (component / D-terminal). The old key `output` is still read; its 720P becomes 480P. |
 | GRAPHICS | SCANLINES | `scanlines` | OFF, ON (every other line of the 480-line picture darkened, HUD included) |
 | DETAILS | RESOLUTION | `hires` | 480 LINES (2x), 240 LINES |
-| DETAILS | EDGE SMOOTHING | `edge_smoothing` | 2X, 4X, OFF (480 lines, in a flight: the 3D world is drawn two or four times, a part of a pixel apart, and averaged; the HUD once, over it. The EE makes the world once, VU1 and the GS do the rest: runtime/src/gs/gs_samples.c. The texture cache has 21 slots then. After four pictures that were late with it the passes stay away for a second or more; FRAME RATE 60 gives way after it) |
+| DETAILS | EDGE SMOOTHING | `edge_smoothing` | 2X, 4X, OFF. In 480-line flight the EE and VU1 prepare the world once, and the GS draws it at subpixel offsets, band by band, and averages them before the HUD. It is the most a picture gets: when VU1 and the GS cannot keep up, 4X becomes 2X and 2X none, until there is room again. The [GS layout](VRAM_FREE.md#gs-memory) provides 21 or 24 slots before reservations. After four late pictures smoothing pauses for at least a second. FRAME RATE 60 gives way next. |
 | DETAILS | VIEW DISTANCE | `view_distance` | EXTENDED (1: the far land baked per map out to 4 times the game's cut, the fog bands moved out to end at its horizon), NORMAL (0: the original's). There were 8X and 16X until December 2026: more far land than shows, and no steady 60; a file that has them (2, 3) means EXTENDED |
 | DETAILS | FAR DETAIL | `far_detail` | ON (with VIEW DISTANCE: the game's own tiles past the cut, out to 1.75 times it, drawn by VU1 mipmapped and in GS fog, before the far mesh takes over), OFF (the far mesh alone past the cut) |
 | DETAILS | TERRAIN EDGE | `terrain_fade` | FADE, POP IN |
@@ -220,7 +225,6 @@ FRAME RATE are no part of the presets.
 | DETAILS | BLOOM | `bloom` | OFF, SOFT, STRONG (the brightest parts glow; GS-only, before the HUD) |
 | DETAILS | LIGHT SHAFTS | `light_shafts` | OFF, ON (rays from the sun past aircraft, clouds and ridges in front of it: a radial blur toward the sun's point, GS-only, before the HUD, 2x screens only) |
 | DETAILS | MOTION BLUR | `motion_blur` | OFF, LOW, HIGH (a quarter-size history of the world, without the HUD, laid over it) |
-| DETAILS | TEXTURE CACHE | `texcache` | PAGES (0, default, whole pages), IMAGES (1, sampled regions). See [VRAM storage](VRAM_FREE.md). |
 | SOUND | SOUNDTRACK | `soundtrack` | REMASTERED (the 2024 soundtrack, if the builder was given it), ORIGINAL (the disc's; from the next track on) |
 | SOUND | MENU MUSIC | `menu_music` | SKY MIX (Linkage (Sky mix), if the soundtrack has it), ORIGINAL |
 | CONTROL | HIGH-G TURN | `high_g` | TYPE A (accelerate and brake together, and pull), TYPE B (brake and pull), OFF: see Flight controls below |
@@ -229,6 +233,7 @@ FRAME RATE are no part of the presets.
 | CONTROL | MISSILE CAMERA | `missile_camera` | ON (Modern controls: the fire button held after a launch follows what was fired), OFF |
 | CONTROL | AUTOPILOT | `autolevel` | ON (MODERN: L1 and R1 together level off), OFF |
 | CONTROL | PRESSURE THROTTLE | `pressure_throttle` | OFF, ON (EASY and NORMAL: accelerate/brake follow how hard they are pressed; MODERN always does) |
+| CONTROL | STICK HANDLING | `stick_handling` | MODERN (pitch and roll share a disc, a pull that is up to 11 degrees off counts as straight, full command in four ticks), ORIGINAL (MODERN's buttons with the original's stick: its mixing, its slower build-up). EASY and NORMAL always fly the original's |
 | CONTROL | STICK RESPONSE | `stick` | ORIGINAL, LINEAR, SMOOTH, PRECISE (radial dead zone and curve; the page draws the curve) |
 | CONTROL | VIBRATION | `rumble` | EXTENDED (the original's motors and more: the afterburner catching, the air brakes, explosions near by, a stall, a kill; `logic/rumble_more.c`), FULL (the original's), LOW, OFF |
 | GAME | ENEMIES | `enemies` | AGGRESSIVE (from NORMAL on the enemy's aircraft fight: Flight controls below), ORIGINAL |
@@ -357,9 +362,11 @@ switches: they are development tools, not settings.
   multiplier shows the same detail.
 - **1080i** (VIDEO OUTPUT 1080I, `video_output=2`), the way Gran Turismo 4 did
   it: a 640x540 picture (2x across, 2.25x down; 480 wide for 4:3) that the
-  CRTC triples across and shows in both fields (FRAME mode), so 540 real
-  lines in a 1080i signal. The Z buffer stays; 27 texture slots. 2D gets
+  CRTC triples across and doubles down (each line once in both fields), so 540 real
+  lines in a 1080i signal. Not seen on a console yet. The Z buffer stays; 27 texture slots. 2D gets
   uneven line doubling at 2.25x.
+  With SCREEN 16:9, menus (480 wide) are shown from a copy in the middle of 640
+  pixels and films are 360 of 480, black beside them.
 - **Sub-pixel vertices**: what the projection has left over below the pixel
   goes to the GS (1/16 pixel), so geometry does not snap to whole pixels.
   Every producer says so itself (docs/RENDER_CONTRACT.md, "What a polygon
@@ -379,8 +386,7 @@ switches: they are development tools, not settings.
   gs_display.c: the target lies one page further right in its buffer, and 424
   of its pixels are shown for the 320 of the game's), because PCSX2 stretches
   whatever a narrower display rectangle shows.
-- **Z buffer**: a 640x512 Z16 buffer (GS pages 160..239; the texture cache
-  is 31 slots). In the 3D world, primitives with depths of their own are
+- **Z buffer**: a 640x512 Z16 buffer (GS pages 160..239 at 480 lines). In the 3D world, primitives with depths of their own are
   drawn with a GEQUAL test and, unless semi-transparent, write it; those
   without are tested at their entry's depth; the sky, the HUD and 2D keep
   the draw list's order alone. It is cleared once a world picture.
@@ -507,13 +513,23 @@ marked) need rebuilding with tools/resub_build.py.
 
 ### XA voices and the picture
 
-The XA voices are keyed on 50 ms after a stream's first sector, never get
-silence queued between sectors, and their pitch follows how far the writer
-is ahead (up to 1%), so they neither drift behind the movie nor run dry; a
-voice that does run out is keyed off and the next sector starts it again,
-with 50 ms more lead (up to 250 ms, back down a step after 30 s without
-running out); the pitch steers on the least lead over the last half second,
-to 30 ms.
+XA starts with a four-field cushion including the packet carrying the
+data. A burst of six stereo sectors or the same block count in mono permits earlier key-on. The pitch
+tracks the lowest lead in a 30-poll window, aiming for 30 ms within 1%.
+When either sector arrival or polling detects a negative lead, stop once
+and add three fields to the next start, capped at 15. After 1,800 calm
+polls the cushion can fall by one field.
+
+PCM playback uses two 4,096-frame halves. Reject old replies and
+reacquire the playing half before writing after a long gap. Count from
+the previous request to the current EE time, including the age of the
+latest reply. Reserve 20 ms for SIF queue admission and 2 ms for packing
+and transfer. The margin does not guarantee transfer completion.
+
+The per-window `audio recovery` row separates stale replies, phase
+reacquisition, invalid status and DMA submission failures. The XA
+sector and service counters count restarts by detection path. Only an
+XA ring overflow contributes to both the full and audio error counts.
 
 ### Full-screen movies
 
@@ -541,6 +557,8 @@ sees), and every puff after the first was drawn with the first one's
 colours, so blocks of the flame's white trailed below the engines and over
 the aircraft (it looked see-through). With a slot per puff the result
 matches the PS1 frame for frame.
+In an emulator all of an exhaust's are taken with the first (`gsb_looks_ahead`): each was a
+wait for the graphics card. The puffs then do not show one another, which nobody sees.
 
 ### Mirrored textures at 2x
 
@@ -844,16 +862,57 @@ the better the pilot in the mission's own record:
   its way, and now and then a special weapon by the aircraft: two missiles, a M.I.R.V., a
   homing laser. Between two launches at the player there are 7, 5 or 3.7 seconds at least.
 - Flares are rare. From skill 2 on (NORMAL with a good pilot) an aircraft has one salvo,
-  the best two, with 25 seconds between them; it uses them against a missile that is nearly
-  there in 30 to 55 of a hundred cases; and after anybody's there are none at all for 30,
-  25 or 20 seconds (NORMAL, HARD, VERY HARD). Until the evening of 26 December it was up to
-  three each in 85 of a hundred, one after the other.
+  the best two, with 25 seconds between them, and after anybody's there are none at all for 30,
+  25 or 20 seconds (NORMAL, HARD, VERY HARD). Whether it uses them is one throw of the dice for
+  an **attack**, which is everything that comes within three seconds of its first missile:
+
+  | of a hundred | the first attack at it | the second | from the third on |
+  |---|---|---|---|
+  | NORMAL, a good pilot | 10 | 20 | 30 |
+  | the best there are on VERY HARD | 18 | 37 | 55 |
+
+  In a break, a reversal or one of the figures it throws none: that was its choice. Until 2 January
+  2027 each missile had its own throw at the full 30 to 55, so two at once drew flares
+  from the best in 80 of a hundred cases and the parts of a M.I.R.V. nearly always.
+  Ace Combat 8 is the model, as far as it is known: its pilots choose what to do by weighted dice with
+  a set of weights for each of five ranks, flares are one choice among the manoeuvres, the
+  low ranks never have it, and a mission can forbid it (read from the source of a mod for it,
+  github.com/Mike-0000/ac8-mods, AcePilotsMod; it has no weights in it). That it grows with the
+  attacks is this game's own. Of AC7 no more was found than that enemies have flares, its drones too.
+  In `fight_bench.py` (12 missions, two minutes each, twice) HARD and VERY HARD went from 0.3 to 0.8 salvos
+  a flight to 0.1 to 0.3; what the player shoots down did not change by more than chance.
 
 What the scripts rely on is as it was. An aircraft on a path, with a task, called away or
 held by the script is none of these (`keen`), the goals, counts and flags the scripts ask
 for are not written, an aircraft goes no further than 1.25 to 2.2 times the room its
 mission gives it, and evasion, the ground and the area's edge still come first. In a test
 the missions' clocks and events ran as before; how long a fight takes is another matter.
+Clouds are cover, by the rules of Ace Combat 7 as far as they are known. They need CLOUDS
+with a volume and ENEMIES: AGGRESSIVE, from NORMAL on, and hold for both sides:
+
+| | here | where it is from |
+|---|---|---|
+| a missile inside a cloud | turns 30% slower, until it is out again (`cloud_turn`) | AC7's `HomingReductionInCloud`, standard missile, campaign: 0.3 (online 0.61), from a mod's list of the game's values (nexusmods.com/acecombat7skiesunknown/mods/3633). That 0.3 is what is lost, not what is left, is a reading: its neighbour `LockonRangeReductionInCloud` is |
+| ... with its target over 75 degrees off its nose | has lost it for good (`flares_decoy`) | both games have such an angle; 75 is AC8's standard missile (ac8-database.pages.dev). Out of clouds this game's missiles go on turning, as they always did |
+| a target inside a cloud | a missile locks on from a fifth less far (`cloud_reach`), so a lock near the limit breaks | AC8: 20% of the standard missile's range; AC7 has the same field and does the same by all accounts |
+| from inside a cloud | the seeker, and an enemy's patience, takes half as long again (`lock_box_update`, `ai_missile`) | AC7 does this; **how much is a guess**, nobody gives a figure |
+| special weapons that steer (SHORT RANGE, GROUND MISSILE, M.I.R.V. and its parts, TWO MISSILES) | as the missile, whoever fires them and at the ground too | **this game's own rule**: the sources say most of AC7's are spared |
+| HOMING LASER, O.S.L. | the shorter reach to lock on, nothing after that: the laser flies straight once it is off, the O.S.L. comes from above | the same |
+| bombs, the rocket | nothing: they need no lock | |
+| missiles from the ground | the shorter reach as well (`ground_weapons`); guns not | the same |
+
+Where it is white around the aircraft is where it counts (`clouds_about`). Both games also ice an
+aircraft up that stays in; not here. What it comes to (`fight_bench.py`, twelve missions, VERY HARD, clouds
+nowhere against everywhere): missiles at the player 4.0 and 2.6 a minute, damage 41 and 26%; for a pilot who evades 5.3 and 2.9, 49 and 25%.
+
+**Guns and missile sites fire all round** (`all_round`, ground.c). In the missions each has a sector, 90 to 180
+degrees as a rule and 15 in one place, and nothing above 80 degrees. The enemy's that stand on the ground or a ship have
+neither limit where his pilots are aggressive. What stays: their reach, how low they aim (from level to 10 degrees up, by the mission, so
+flying low helps), one missile at the player at a time, and the sectors of turrets on an airship's or the SPHYRNA's
+side, top and belly and of helicopters, which the hull is in the way of. The player's side keeps its
+sectors. In nine missions, circling 3 km from the densest group (`fight_bench.py --pilot sites`), about three times as many fire at a time
+(NORMAL 0.45 and 1.55 on average, VERY HARD 0.6 and 1.7); their missiles go from 2.0 to 2.9 and 3.0 to 3.4 a minute.
+
 Geofront, space, the net and Bug Hunt are the original's, and so is EASY. With ENEMIES:
 ORIGINAL the flight is the same to the bit (`flight_compare.py`: 5,400 pictures of three missions, the simulated memory included).
 
@@ -875,7 +934,8 @@ getting away from him in 4 to 6, and on its way out and back in 6 to 12 (3 befor
 
 **VERY HARD is settled** (the owner, 26 December: "finally feels challenging. We are keeping
 it this way"). Its line in `k_level` and what `k_skill` gives its pilots stay as they are;
-work on the others, or on what all of them share, is measured against this table.
+work on the others, or on what all of them share, is measured against this table. (The flares in it are
+from before 2 January 2027, when the owner asked for fewer at the first missile.)
 
 **Wingmen** (`logic/wingmen.c`). The original's follow the mission's plan: they leave
 everything marked TGT alone, look for somebody else near their place now and then, and

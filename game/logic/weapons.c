@@ -292,7 +292,7 @@ void wpn_homing(u32 w, bool may_skip_lead)
         mem_w32(lead + 8, mem_r32(tp + 8) + leadZ);
     }
     const s32 d = steer_to(w + 28, lead, w + 88);
-    const s32 lim = mem_r16s(w + 124);
+    const s32 lim = cloud_turn(w, mem_r16s(w + 124));
     mem_w32(w + 104, ((u32)(d)));
     mem_w16(w + 92, 0);
     void clamp(u32 at) {

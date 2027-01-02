@@ -55,7 +55,7 @@ void skin_hangar_opens(s32 base) { s_hangar = s_worn && skin_base(s_worn) == bas
 s32 skin_hangar(void) { return s_hangar; }
 bool skin_hangar_step(s32 base, u32 repeat)
 {
-    u8 id[16];
+    u8 id[ACE_LIMIT];
     const s32 was = s_hangar, n = (s32)skins_on(base, id, sizeof id);
     s32 at = 0;                         /* 0: as it is */
     if (repeat & 12u) { s_hangar = 0; return false; }           /* (another aircraft: the list says whether there is one) */

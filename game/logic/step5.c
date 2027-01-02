@@ -4,6 +4,7 @@
  */
 #include "logic/port.h"
 #include "logic/seat.h"
+#include "logic/dogfight.h"
 
 u32 slot(u32 i)
 { return mem_r32(mem_r32(G_SLOTS) + 4 * i); }
@@ -113,7 +114,8 @@ void relations_to_player(void)
                 if (d < 8192) flags |= 4u;
                 if (d < mem_r32s(G_FAR_DIST)) flags |= 0x20u;
             }
-            if (d < mem_r32s(G_NEAR_DIST)) {
+            const s32 reach = mem_r32s(G_NEAR_DIST);
+            if (d < reach && (d < reach / 5 * 4 || i >= 32 || !special_locks() || d < cloud_reach(reach, e + 8))) {
                 flags |= 0x100u;
                 if (a < mem_r32s(G_NEAR_ANGLE)) flags |= 8u;
                 if (a < 1536) flags |= 0x10u;

@@ -37,17 +37,51 @@
  *   targets and Z buffer as in the plain map (0..239)
  *   W        240..319 CT16
  *   staging 320..335, palettes 336..339, textures 340..423 (21 slots)
+ *   with MIPMAPS a smaller staging buffer (the post effects borrow W once the
+ *   passes are added up, post_scratch):
+ *   staging 320..323, palettes 324..327, textures 328..423 (24 slots)
  */
 #define IMG_PAGE 424
 #define IMG_X0   320                           /* VRAM x of the PS1 VRAM image's left edge (gs_vram.c) */
 #define IMG_FBW  11                            /* 704 / 64 */
 #define IMG_BLK  (IMG_PAGE * 32)
-typedef struct { int fbp1, zbuf, stage_blk, clut_blk, texc0, slots, hmax, samples; } GsMap;   /* (samples: W's page, 0: none) */
-static const GsMap k_map480 = { 80, 160, 240 * 32, 256 * 32, 260 * 32, 41, 512, 0 };
-static const GsMap k_map480s = { 80, 160, 320 * 32, 336 * 32, 340 * 32, 21, 512, 240 };
-static const GsMap k_map1080 = { 90, 180, 270 * 32, 286 * 32, 290 * 32, 33, 576, 0 };
-static GsMap s_map AC3_HOT_INIT = { 80, 160, 240 * 32, 256 * 32, 260 * 32, 41, 512, 0 };
+typedef struct { int fbp1, zbuf, stage_blk, clut_blk, texc0, slots, hmax; uint16_t samples, stage_shift; } GsMap;
+static const GsMap k_map480 = { 80, 160, 240 * 32, 256 * 32, 260 * 32, 41, 512, 0, 0 };
+static const GsMap k_map480s = { 80, 160, 320 * 32, 336 * 32, 340 * 32, 21, 512, 240, 0 };
+static const GsMap k_map480m = { 80, 160, 320 * 32, 324 * 32, 328 * 32, 24, 512, 240, 1 };
+static const GsMap k_map1080 = { 90, 180, 270 * 32, 286 * 32, 290 * 32, 33, 576, 0, 0 };
+static GsMap s_map AC3_HOT_INIT = { 80, 160, 240 * 32, 256 * 32, 260 * 32, 41, 512, 0, 0 };
+/* samples is W's page (zero if absent). Keep the pitch and TEX0 in step
+ * with the installed layout even while a settings change is pending. */
+static inline int stage_w(const GsMap *m) { return 512 >> m->stage_shift; }
+static inline int stage_h(const GsMap *m) { return 128 >> m->stage_shift; }
+static const GsMap *gs_layout(int hd, int fy, int samples, int mipmaps)
+{
+    if (hd) return &k_map1080;
+    if (fy != (2 << 16) || samples <= 1) return &k_map480;
+    return mipmaps ? &k_map480m : &k_map480s;
+}
+
+/* The last resolve reads W before the next TEXFLUSH and post write on
+ * the same GS stream. Each new world overwrites W before blending it.
+ * Only the installed 480m map can lend these pages, never a live replay. */
+enum { POST_WIDTH = 512, POST_HEIGHT = 128, POST_PAGES = POST_WIDTH * POST_HEIGHT * 2 / 8192 };
+static inline int post_scratch(const GsMap *m, int state)
+{
+    /* Reject incomplete or overlapping scratch ranges before choosing
+     * either owner. All addresses below are GS blocks except sample/Z pages. */
+    if (m->stage_shift>1 || m->stage_blk<0 || (m->stage_blk&31) ||
+        m->clut_blk>m->texc0 || m->texc0>512*32 ||
+        m->stage_blk>m->clut_blk-(POST_PAGES*32 >> (2*m->stage_shift)) ||
+        m->zbuf<0 || m->zbuf>m->stage_blk/32-m->fbp1) return -1;
+    if (!m->stage_shift) return m->stage_blk / 32;
+    if (!state && m->samples == k_map480m.samples &&
+        m->zbuf + 80 <= m->samples && m->samples + POST_PAGES <= m->stage_blk / 32)
+        return m->samples;
+    return -1;
+}
 #define K_DIMX GS_SET_DIMX(4, 0, 5, 1, 2, 6, 3, 7, 5, 1, 4, 0, 3, 7, 2, 6)   /* (the PS1's dither matrix, 3-bit signed) */
+int g_gs_turns;                               /* the GS is a PC's graphics card (gs_emulated): where to draw is changed as seldom as can be */
 int g_gs_samples;                             /* EDGE SMOOTHING: times the 3D world is drawn (0 or 1: once; 2, 4) */
 /* The targets' and the Z buffer's formats: of the two groups of the GS (User's
  * Manual 2.5.4), PSMCT16 with PSMZ16. */
@@ -80,8 +114,8 @@ static void dbg_trace(const char *fmt, ...) __attribute__((format(printf, 1, 2))
 #define TARGET_FBP1    (s_map.fbp1)
 #define ZBUF_FBP       (s_map.zbuf)
 #define STAGE_BLK      (s_map.stage_blk)
-#define STAGE_W        512
-#define STAGE_H        128
+#define STAGE_W        stage_w(&s_map)
+#define STAGE_H        stage_h(&s_map)
 #define CLUT_BLK       (s_map.clut_blk)
 #define CLUT_ROWS      32
 #define TEXC_BLOCK0    (s_map.texc0)
@@ -89,7 +123,6 @@ static void dbg_trace(const char *fmt, ...) __attribute__((format(printf, 1, 2))
 #define TEXC_SLOTS_MAX 41
 static int s_rep_slots;           /* slots kept for replacement images (gs_texrep.c), after the page cache's */
 static int s_post_slots;          /* the top slots kept for MOTION BLUR's world history (gs_post.c) */
-static int s_img_slots;           /* 1: the image cache (gs_imgcache.c) borrows page-cache slots */
 #define TEXC_SLOTS     (s_map.slots - s_rep_slots - s_post_slots)
 
 /* ---- the GS stream: one VIF1 DMA stream ----
@@ -111,7 +144,6 @@ static qword s_pkt_memory[PKTS][PKT_QW] __attribute__((aligned(64)));
  * (packet_window). Nothing may read a packet back through it: a load there
  * waits for the bus. */
 static qword (*s_pkt)[PKT_QW] = s_pkt_memory;
-int g_packet_window = 1;                /* 0 (native_batch +8388608): through the cache, untimed */
 /* The stream goes to VIF1 as a DMA chain (source chain mode, tags sent:
  * TTE), so that bulk data already in EE memory (the far land's vertices and
  * quads) is read by the DMA controller where it lies (REF tags) instead of
@@ -126,8 +158,6 @@ static uint32_t s_ref_qw;                 /* qwords the open chain reads by refe
 static int s_ref_dirty;                   /* referenced data was written since the last cache write-back */
 /* Short writes into persistent tile arrays. Large writes, fragmented
  * updates and producers without bounds still take the full write-back. */
-int g_ref_ranges = 1;
-int g_ref_bridge = 1;
 uint32_t g_ref_full_flushes, g_ref_range_syncs, g_ref_fragmented, g_ref_large;
 static struct { uintptr_t lo, hi; } s_ranges[8];
 static unsigned s_nranges;
@@ -142,7 +172,7 @@ void gsb_ref_written(void) { s_ref_dirty = 1; s_nranges = 0; s_dirty_bytes = 0; 
 void gsb_ref_range(const void *p, uint32_t bytes)
 {
     if (!bytes || s_ref_dirty) return;
-    if (!g_ref_ranges || bytes >= 8192) {
+    if (bytes >= 8192) {
         if (bytes >= 8192) ++g_ref_large;
         gsb_ref_written(); return;
     }
@@ -161,7 +191,7 @@ void gsb_ref_range(const void *p, uint32_t bytes)
     }
     /* At capacity bridge at most one clean cache line instead of forcing
      * a full writeback for a ninth small region. Charge the gap too. */
-    if (first == end && s_nranges == 8 && g_ref_bridge) {
+    if (first == end && s_nranges == 8) {
         if (first && lo - s_ranges[first - 1].hi <= 64) {
             --first;
             s_dirty_bytes -= s_ranges[first].hi - s_ranges[first].lo;
@@ -203,6 +233,7 @@ static void ref_writeback(void)
 }
 static int s_tag;                         /* index of the open A+D tag, -1 = none */
 static int s_dir = -1;                    /* index of the open DIRECT segment's VIF header, -1 = none */
+static int s_dir_draws;                   /* it draws: once for every place (world_direct, gs_samples.c); 2: and goes on from a packet before */
 static int s_after_vu;                    /* the last thing in the stream was a VU1 batch */
 static int s_dma_busy;
 /* REF ownership follows the chain, including automatic packet splits.
@@ -210,25 +241,35 @@ static int s_dma_busy;
  * are separate and unchanged. */
 static volatile uint32_t s_sent, s_started;      /* packets handed over, and started */
 static uint32_t s_ref_pending, s_ref_reading, s_ref_seq[8];     /* (seq: the last packet that reads arena n) */
-/* A 3D world whose packets are kept, to be drawn more than once
- * (gs_samples.c): where they are, what they read, and every XYOFFSET in them. */
+/* A 3D world whose packets are kept, to be drawn band by band (gs_samples.c):
+ * where they are, what they read, and every FRAME in them. */
 #define WORLD_PKTS (PKTS - 2)
-#define WORLD_OFFSETS 64
+#define WORLD_FRAMES 32
 static struct {
-    int state;                          /* 1: being written, -1: it cannot be repeated */
-    int samples, packets, offsets;
-    uint32_t last;                      /* the last packet that is one of its passes */
+    int state;                          /* 1: being written, -1: it could not be repeated, and is drawn as if there were no smoothing */
+    int samples, packets;
+    int turns, places;                  /* an emulator: the whole world once a sample, not once a band (gs_samples.c); the samples a packet goes to at once */
+    int t, bands, rows, x0, x1, y0, y1; /* the target, the screen's bands, their rows, the rectangle that is averaged */
+    int view;                           /* which part of it is drawn in (world_view) */
+    int place;                          /* quadwords of a place */
+    int drawn;                          /* something is to be seen in it */
+    int direct;                         /* a band's last sample goes straight into the picture (gs_samples.c) */
+    uint64_t scissor;                   /* ... as a scissor */
     uint32_t clock, arenas, fog_sets;
     int buffer[WORLD_PKTS], qwords[WORLD_PKTS];
-    volatile uint64_t *at[WORLD_OFFSETS];
-    uint64_t offset[WORLD_OFFSETS];
 } s_world;
+#define DETAIL_MASK (0xFF000000ull << 32)       /* FRAME_1 of GROUND DETAIL (gs_detail.c): the second look at the ground leaves the mask bit */
+static inline int world_kept(void) { return __builtin_expect(s_world.state > 0, 0); }
 static uint16_t s_img_read[512];        /* the rows of the VRAM image it took palettes from: a bit for 64 pixels */
-extern uint32_t g_samples_spoiled[4];
-enum { SPOILT_SLOT, SPOILT_PALETTE, SPOILT_IMAGE, SPOILT_SIZE };
+extern uint32_t g_samples_spoiled[5];
+enum { SPOILT_SLOT, SPOILT_PALETTE, SPOILT_IMAGE, SPOILT_SIZE, SPOILT_VIEW };
+static void world_give_up(void);
+static void world_screen(void);
+static int world_view(uint64_t scissor);
+/* before whatever spoils it is written */
 static inline void world_spoilt(int why)
 {
-    if (s_world.state > 0) { s_world.state = -1; ++g_samples_spoiled[why]; }
+    if (s_world.state > 0) { ++g_samples_spoiled[why]; world_give_up(); }
 }
 /* what was last used at `used` (s_use_clock) is about to be overwritten in GS memory */
 static inline void world_reuses(uint32_t used, int why)
@@ -246,7 +287,6 @@ static inline void world_writes_image(int x, int y, int w, int h)
 /* the fog's sets of palettes in the palette area (gs_fogpal.c) */
 static inline void world_reads_fog(int set) { if (s_world.state > 0) s_world.fog_sets |= 1u << set; }
 static inline void world_loads_fog(int set) { if (s_world.fog_sets >> set & 1) world_spoilt(SPOILT_PALETTE); }
-static inline uint64_t world_place(int n, int pass);
 
 static inline void ref_submit(void)
 {
@@ -304,7 +344,7 @@ static void packet_window(void)
         }
     }
     FlushCache(0);                                  /* (no line of theirs may be written back later) */
-    if (g_packet_window && g_packet_cycles[1] < g_packet_cycles[0])
+    if (g_packet_cycles[1] < g_packet_cycles[0])
         s_pkt = (qword (*)[PKT_QW])(((uintptr_t)s_pkt_memory & 0x1FFFFFFFu) | 0x30000000u);
     rt_log("GS: packets %s: 64 KB took %u clocks through the cache, %u through the uncached accelerated window\n",
            s_pkt == s_pkt_memory ? "cached" : "uncached accelerated", (unsigned)g_packet_cycles[0], (unsigned)g_packet_cycles[1]);
@@ -319,31 +359,49 @@ static void packet_window(void)
  * A picture that is finished but not yet shown holds the queue: nothing may
  * draw into the buffer still on the screen. The vertical blank's handler
  * shows it and lets the queue go (gs_display.c, flip_now), where the EE used
- * to stand until the blank. g_packet_queue 0 (native_batch +65536): both
- * waits as they were. */
-int g_packet_queue = 1;
+ * to stand until the blank. */
 #define D1_CHCR (*(volatile uint32_t *)0x10009000)
 #define D1_QWC  (*(volatile uint32_t *)0x10009020)
 #define D1_TADR (*(volatile uint32_t *)0x10009030)
 static volatile int s_flip_pending;              /* a picture waits for the blank */
+/* A flip can stand in the queue itself: a place without a packet (display_fb_queued,
+ * gs_display.c). The chains behind it wait until the GS has finished the picture
+ * before it (its FINISH) and the blank has shown it; the EE does not. */
+static volatile int s_flips;
+static void flip_ready(uint64_t fb);
+static inline int flips_open(void) { return s_flip_pending | s_flips; }
 #define QUEUE 32                                 /* (a picture's passes: 16 and 4 at most) */
-static struct { const qword *volatile at; volatile int n, pass; } s_queue[QUEUE];
+static struct { const qword *volatile at; volatile int n, pass; volatile uint64_t fb; } s_queue[QUEUE];   /* (at NULL: a flip to fb) */
 static uint32_t s_pkt_seq[PKTS];
-/* the kept world's next pass is about to start, and nothing reads it now:
- * its offsets for that pass, past the cache */
-static inline void world_move(int pass)
-{
-    const uint64_t to = world_place(s_world.samples, pass);
-    for (int i = 0; i < s_world.offsets; ++i) *s_world.at[i] = s_world.offset[i] + to;
-}
+static void world_move(int pass);               /* (gs_samples.c) */
+/* How long the channel is at work, a picture: VU1 and the GS behind it hold it up, so
+ * that is their work too. Kept by whoever starts a chain and whoever sees it end. */
+static volatile struct { uint32_t began, open, sum, last; } s_load;
+static inline uint32_t clock_stamp(void);
+static inline void load_end(uint32_t now) { if (s_load.open) { s_load.sum += now - s_load.began; s_load.open = 0; } }
 static inline void vif1_kick(void)               /* (interrupts off, or in a handler) */
 {
     if (s_flip_pending || (D1_CHCR & 0x100) || s_started == s_sent) return;
     const uint32_t k = s_started % QUEUE;
+#ifdef AC3_NATIVE_PS2
+    const uint32_t now = clock_stamp();
+    load_end(now);
+    if (!s_queue[k].at) {                        /* (asked again in the blank, and by whoever waits) */
+        if (!(*GS_REG_CSR & 2)) return;
+        *GS_REG_CSR = 2;
+        s_started++; s_flips--;
+        s_load.last = s_load.sum; s_load.sum = 0;
+        flip_ready(s_queue[k].fb);
+        return;
+    }
+#endif
     if (s_queue[k].pass) world_move(s_queue[k].pass);
     D1_QWC = 0;
     D1_TADR = (uint32_t)(uintptr_t)s_queue[k].at & 0x1FFFFFFF;
     s_started++;
+#ifdef AC3_NATIVE_PS2
+    s_load.began = now; s_load.open = 1;
+#endif
 #ifdef HOST_GS
     dma_channel_send_chain(DMA_CHANNEL_VIF1, (void *)s_queue[k].at, s_queue[k].n, DMA_FLAG_TRANSFERTAG, 0);
 #else
@@ -352,9 +410,41 @@ static inline void vif1_kick(void)               /* (interrupts off, or in a han
     __asm__ volatile("sync.l");
 #endif
 }
-static int vif1_done(int channel) { (void)channel; vif1_kick(); ExitHandler(); return 0; }
+#include "gs_clock.h"
+static inline void mpl_idle(uint32_t start);
+static inline void mpl_idle_packet(uint32_t start, uint32_t seq);
+/* The EE's time to spare: what the last picture spent waiting for a blank. Work
+ * that can wait (the land's bake behind the flight, gs_display.c) takes its
+ * share from there, and next to nothing when a picture had none. */
+static struct { uint32_t now, last; } s_idle;
+static inline int flight_reserve(uint32_t start);
+uint32_t display_spare(uint32_t steady, uint32_t least, uint32_t most);
+static inline uint32_t clock_stamp(void)
+{
+    uint32_t c;
+    __asm__ volatile("mfc0 %0, $9" : "=r"(c) :: "memory");
+    return c;
+}
+static int vif1_done(int channel)
+{
+    (void)channel;
+    if (!(D1_CHCR & 0x100)) {
+        s_clock.done = clock_stamp();
+        load_end(s_clock.done);
+        s_clock.seq = s_started;
+        ++s_clock.serial;
+    }
+    vif1_kick();
+    ExitHandler();
+    return 0;
+}
 static uint32_t vif1_completed(void)
 {
+    /* A busy channel cannot take another chain. Sampling the sequence
+     * FIRST gives a conservative lower bound if the ISR starts the next
+     * chain in between. Only the idle/kick path needs the critical section. */
+    const uint32_t started = s_started;
+    if (D1_CHCR & 0x100) return started - 1;
     DIntr();
     vif1_kick();
     const uint32_t n = s_started - ((D1_CHCR & 0x100) != 0);
@@ -380,16 +470,37 @@ static inline void queue_packet(const qword *at, int n, int pass)
     vif1_kick();
     EIntr();
 }
+/* Keep the existing VIF metric comparable across builds. Queue saturation,
+ * REF retirement and replay have their own fences. */
+static inline void vif1_submit_wait(uint32_t seq, int ring)
+{
+#ifdef AC3_NATIVE_PS2
+    const uint32_t serial = s_clock.serial, flips = s_clock.flips;
+    const int pending = s_flip_pending;
+    const uint32_t start = prof_now();
+#ifndef AC3_TEST_SCRIPT
+    if (pending &&
+        flight_reserve(start)) mpl_idle(start);
+#endif
+#endif
+    vif1_wait(seq);
+#ifdef AC3_NATIVE_PS2
+    const uint32_t ticks = prof_now() - start;
+    clock_wait(seq, pending, serial, flips, start, ticks);
+    hw_stats.vif_ticks += ticks;
+    if (pending) { hw_stats.vif_gate_ticks += ticks; s_idle.now += ticks; }
+    if (ring) {
+        hw_stats.vif_ring_ticks += ticks;
+        ++hw_stats.packet_waits;
+    }
+#else
+    (void)ring;
+#endif
+}
 static void gs_dma_wait(void)
 {
     if (!s_dma_busy) return;
-#ifdef AC3_NATIVE_PS2
-    const uint32_t wait_start = prof_now();
-#endif
-    vif1_wait(s_sent);
-#ifdef AC3_NATIVE_PS2
-    hw_stats.vif_ticks += prof_now() - wait_start;
-#endif
+    vif1_submit_wait(s_sent, 0);
     s_dma_busy = 0;
     s_ref_reading = 0;
 }
@@ -405,25 +516,35 @@ static void close_tag(void)
 }
 
 /* GIF data follows: a DIRECT segment must be open */
+static void world_direct_open(int kind), world_direct_again(int body, int qwords);
 static inline void open_direct(void)
 {
     if (__builtin_expect(s_dir < 0, 0)) {
         gsb_vu_close();
-        s_dir = s_n++;
+        if (__builtin_expect(s_dir_draws, 0)) world_direct_open(2);
+        else s_dir = s_n++;
     }
 }
+/* A primitive is about to set up its state and go to the GS by the EE's own hand
+ * (not through VU1): see world_direct, gs_samples.c */
+static void world_direct(void);
+static inline void draw_begin(void) { if (world_kept() && s_dir_draws != 1) world_direct(); }
 static void close_direct(void)
 {
     close_tag();
-    if (s_dir < 0) return;
+    if (s_dir < 0) { s_dir_draws = 0; return; }
+    const int draws = s_dir_draws, body = s_dir + 1;
+    s_dir_draws = 0;
     s_pkt[s_cur][s_n].lo = GIF_TAG(0, 1, 0, 0, 0, 0);    /* EOP: the GIF may change path now */
     s_pkt[s_cur][s_n].hi = 0;
     s_n++;
     vif_qword(&s_pkt[s_cur][s_dir], VIF_NOP, VIF_NOP, s_after_vu ? VIF_FLUSH : VIF_NOP, VIF_DIRECT(s_n - s_dir - 1));
     s_after_vu = 0;
     s_dir = -1;
+    if (__builtin_expect(draws, 0)) world_direct_again(body, s_n - body);
 }
 
+static void world_single(void);
 #ifdef AC3_TEST_SCRIPT
 static void gs_packet_check(const qword *pkt, int n);   /* gs_check.c */
 #endif
@@ -448,7 +569,9 @@ void gsb_flush(void)
     ZONE(Z_G_FLUSH);
     image_check();
     gsb_vu_close();
+    const int draws = s_dir >= 0 && s_dir_draws;
     close_direct();
+    if (draws) s_dir_draws = 2;             /* (what comes next belongs to it: open_direct) */
     if (s_n <= 1 && s_cnt == 0) return;
     if (s_n == s_cnt + 1) --s_n;  /* trailing empty CNT becomes END */
     else cnt_close();
@@ -467,20 +590,13 @@ void gsb_flush(void)
     const uint32_t ref_elapsed = prof_now() - ref_start;
     hw_stats.ref_ticks += ref_elapsed;
 #endif
-    if (!g_packet_queue) {
-        gs_dma_wait();
-#ifdef AC3_NATIVE_PS2
-        /* No chain may start writing to the old front buffer before the flip. */
-        if (s_flip_pending) flight_flip_commit(1);
-#endif
-    }
 #ifdef AC3_NATIVE_PS2
     const uint32_t send_start = prof_now();
 #endif
     if (s_pkt == s_pkt_memory) SyncDCache(s_pkt[s_cur], s_pkt[s_cur] + s_n);
     s_pkt_seq[s_cur] = s_sent + 1;
     if (s_world.state > 0) {
-        if (s_world.packets == WORLD_PKTS) world_spoilt(SPOILT_SIZE);
+        if (s_world.packets == WORLD_PKTS) { ++g_samples_spoiled[SPOILT_SIZE]; world_single(); }
         else { s_world.buffer[s_world.packets] = s_cur; s_world.qwords[s_world.packets++] = s_n; }
     }
     queue_packet(s_pkt_memory[s_cur], s_n, 0);
@@ -495,16 +611,8 @@ void gsb_flush(void)
     s_dma_busy = 1;
     s_pair_tail = 0;
     s_cur = (s_cur + 1) % PKTS;
-    if ((int32_t)(vif1_completed() - s_pkt_seq[s_cur]) < 0) {   /* (both others still in use) */
-#ifdef AC3_NATIVE_PS2
-        const uint32_t wait_start = prof_now();
-#endif
-        vif1_wait(s_pkt_seq[s_cur]);
-#ifdef AC3_NATIVE_PS2
-        hw_stats.vif_ticks += prof_now() - wait_start;
-        ++hw_stats.packet_waits;
-#endif
-    }
+    if ((int32_t)(vif1_completed() - s_pkt_seq[s_cur]) < 0)
+        vif1_submit_wait(s_pkt_seq[s_cur], 1);
     s_n = 1; s_cnt = 0; s_ref_qw = 0;
 }
 
@@ -527,12 +635,13 @@ static inline __attribute__((always_inline)) void dma_ref(uint32_t arena_bit, co
     s_ref_qw += (uint32_t)qwc;
 }
 
+#define ROOM_AGAIN 20                           /* (what world_direct_again adds: a CNT and two tags a place) */
 static inline void room(int qw)
 {
 #ifdef AC3_NATIVE_PS2
     if (s_flip_pending && in_vblank()) flight_flip_commit(0);
 #endif
-    if (s_n + qw + 4 >= PKT_QW) gsb_flush();
+    if (s_n + qw + 4 + ROOM_AGAIN >= PKT_QW) gsb_flush();
 }
 
 /* The stream so far all the way to the GS, VU1 included: when it ends with
@@ -572,19 +681,25 @@ void gsb_acquire_picture(uint32_t bit)
 #endif
     if (s_ref_pending & bit) gsb_drain();
     else {                              /* (no packet after the last that reads it: one may wait for a blank) */
+#if defined(AC3_NATIVE_PS2) && !defined(AC3_TEST_SCRIPT)
+        for (int i = 0; i < 8; ++i) if (bit >> i & 1 && flight_reserve(start)) mpl_idle_packet(start, s_ref_seq[i]);
+#endif
         for (int i = 0; i < 8; ++i) if (bit >> i & 1) vif1_wait(s_ref_seq[i]);
         s_ref_reading &= ~bit;
     }
 #ifdef AC3_NATIVE_PS2
     const uint32_t dt = prof_now() - start;
     hw_stats.arena_ticks += dt;
+    s_idle.now += dt;
+    ep_stats.list_wait += dt;
+    if (dt > ep_stats.list_wait_peak) ep_stats.list_wait_peak = dt;
     hw_max(&hw_stats.arena_max, dt);
 #endif
 }
 
 static inline void ad(uint64_t reg, uint64_t val)
 {
-    if (__builtin_expect(s_n + 5 >= PKT_QW, 0)) gsb_flush();      /* closes the tag */
+    if (__builtin_expect(s_n + 5 + ROOM_AGAIN >= PKT_QW, 0)) gsb_flush();      /* closes the tag */
     open_direct();
     if (s_tag < 0) s_tag = s_n++;
     qword *q = &s_pkt[s_cur][s_n++];
@@ -595,7 +710,7 @@ static inline void ad(uint64_t reg, uint64_t val)
 /* room for k A+D register writes in the open tag; then ad_put() needs no checks */
 static inline qword *ad_reserve(int k)
 {
-    if (__builtin_expect(s_n + k + 5 >= PKT_QW, 0)) gsb_flush();
+    if (__builtin_expect(s_n + k + 5 + ROOM_AGAIN >= PKT_QW, 0)) gsb_flush();
     open_direct();
     if (s_tag < 0) s_tag = s_n++;
     else if (__builtin_expect(s_n - s_tag - 1 + k >= 0x7000, 0)) { close_tag(); s_tag = s_n++; }
@@ -705,7 +820,7 @@ static void z_apply(int mode)
     ad(GS_REG_TEST_2, s_test_want | ztest_bits(mode));
     ad(GS_REG_ZBUF_2, GS_SET_ZBUF(ZBUF_FBP, Z_PSM, mode != 1));
 }
-/* Primitives in the world without depths of their own (sprites, lines,
+/* Primitives in the world without depths of their own (sprites,
  * effect polygons: smoke, clouds, the engines' heat haze, flashes) are
  * tested against the Z buffer at the depth of the ordering-table entry they
  * are in (entry n holds depths 8n..8n+7, Z units are depth / 4), a little
@@ -715,18 +830,8 @@ static void z_apply(int mode)
  * see-through) and the heat haze over the plane's own body; the PS1 got
  * this from the order alone. */
 static int s_entry = -1;
-/* Screen copies in the world (the heat haze copies a row of the screen
- * into a palette, then draws through it): the copy must see only what the
- * PS1 had drawn by then, the entries beyond its own. The opaque batch drawn
- * at the start of the world would put nearer polygons
- * (the plane itself) into it, so it keeps to the entries beyond the
- * nearest copy of the frame before (with a margin: things move); the rest
- * draws in its own entries, in order. -1: no copy, everything batched. */
-static int s_copy_slot = -1, s_copy_thr = -1, s_copy_age;
-int gsb_copy_threshold(void) { return s_copy_thr; }
 void gsb_set_entry(int slot) { s_entry = slot; }
 #include "gs_depth.h"
-int g_layer_clip = !!(LAYER_DEFAULT & LAYER_CLIP);
 uint32_t g_stands_cut;
 
 /* Register writes through a shadow. Drawing state is context 2's (the

@@ -1,7 +1,7 @@
 # Where else speed could come from: a reference list
 
-(What to do next, measured and in order: [SPEED_AUDIT.md](SPEED_AUDIT.md),
-December 2026. This list stays as the reference for techniques.)
+(What to do next, measured and in order: [RENDER_STUDY.md](RENDER_STUDY.md),
+January 2027. This list stays as the reference for techniques.)
 
 Every possibility the literature, the hardware documentation and the PS2
 developer forums suggest for this port, beyond what is already done
@@ -70,7 +70,7 @@ How to read the columns:
 | # | Idea | Source | Kind | PCSX2? | Status here |
 |---|---|---|---|---|---|
 | 4.1 | **Run the microprograms through `openvcl`** (in the ps2dev toolchain): register allocation, upper/lower pairing and scheduling | VCL docs [18]; OpenVCL [19] | rework (VCL source) | yes (VU cycles) | hand-written .vsm |
-| 4.2 | Software pipelining of the vertex loops (load/transform/store of 3 vertices overlapped): the 85 Mvertices/s figure depends on it | Kunimatsu et al. 2000 [16] | small (per program) | yes | cliffs and far land done (2026-12, `tools/vu_loop.py`); see N7 |
+| 4.2 | Software pipelining of the vertex loops (load/transform/store of 3 vertices overlapped): the 85 Mvertices/s figure depends on it | Kunimatsu et al. 2000 [16] | small (per program) | yes | cliffs and far land done (2026-12, `tools/vu_loop.py`), the ground's tiles on 1 January 2027; see N7 |
 | 4.3 | XGKICK placement: kick a finished packet while transforming the next (double-buffered output in VU memory) | Bain [7] (XGKICK stalls VU1 when the GS FIFO is full); Fortuna, PS2 Linux tutorials [20] | small | yes | kick at the end |
 | 4.4 | Indexing and triangle strips built on VU1 from compact vertex data (AC5/AC04 style) | Beyond3D thread on PS2 multipass [21]; ENGINE.md | rework | yes | quads as triangles |
 
@@ -108,7 +108,7 @@ rule (40 cycles a miss); not measured on a console.
 | N4 | **The HUD as a packet that stays**, patched where a number or a needle moved | **Done** in another way (986084d): records, no templates and no packets |  up to 0.7 / 0.6 | their parsing and drawing now; also the last PS1 packets of a flight |
 | N5 | **Which voices still sound: asked of the SPU2** (its ENVX and ENDX, sent to the EE by a small IOP module) and not computed. **Done** (`runtime/iop`, `spu2.c`); the EE no longer waits for the sound chip at all in a flight | the chip has the answer | 0.4 | `dev_spu_pump` follows every envelope by the sample |
 | N6 | **60 pictures from 30: the world drawn once a tick, the picture between made of the last one**, turned to the new camera on a grid of textured triangles; aircraft, effects and HUD drawn fresh on top | LucasArts' 30 to 60 [31], headsets' reprojection | the world's share of every second picture, some 8 ms | **Tried, replaced.** The ground was half a tick late and moved in 30 steps a second under aircraft that moved in 60: jarring on a television (the owner's test, 23 Dec 2026). FRAME RATE 60 draws the picture between whole now, from poses half-way (`game/logic/smooth.c`); the native renderer has the time: 12 ms of a tick's 33 in the canyon, 19 in the dense city, both pictures together (PCSX2, no caches) |
-| N7 | The other VU1 loops overlapped by `tools/vu_loop.py`, or by a solver that proves the shortest schedule [32] | modulo scheduling | VU1 only | **Not needed.** Cliffs and far land are at the limit (36 of 36, 51 of 51 upper operations). Near and far tiles take 275 cycles for 164: with the city's 2,150 quads 2.0 ms a picture, 1.2 at best, while the EE works for 11 on the same picture and nothing waits for VU1. (The PS1 terrain's loop went with its program.) |
+| N7 | The other VU1 loops overlapped by `tools/vu_loop.py`, or by a solver that proves the shortest schedule [32] | modulo scheduling | VU1 only | **Done after all for the ground (1 January 2027): P4 in [RENDER_STUDY.md](RENDER_STUDY.md), 37 % of VU1's work in the city.** The figure here was for one pass of one picture. All passes of a tick take VU1 13 ms in the dense city, and there it is the longest link. What stood here: Cliffs and far land are at the limit (36 of 36, 51 of 51 upper operations). Near and far tiles take 275 cycles for 164: with the city's 2,150 quads 2.0 ms a picture, 1.2 at best, while the EE works for 11 on the same picture and nothing waits for VU1. (The PS1 terrain's loop went with its program.) |
 | N8 | Explosions into a target of half the size | GPU Gems 3 [33] | GS only | **Not needed.** All translucent polygons of a picture together cover 0.2 screens on average and 1.5 in the worst of 5,400 pictures (from 90 places in the missions, explosions among them): 0.4 ms for the GS, of which half size would save 0.3 and cost sharp edges and a depth buffer of its own |
 
 Order: N1, then N2 (new traces, a smaller program), N4 and N5 (each also

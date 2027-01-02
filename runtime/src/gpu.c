@@ -151,12 +151,11 @@ static void draw_outside(const RasterState *rs, const GsRect *q)
 
 static void draw_line(const GsLine *l)
 {
-    const int g = (l->op & 0x10) != 0, semi = (l->op & 0x02) != 0;
-    const uint32_t c0 = l->rgb[0] | (uint32_t)l->op << 24, c1 = g ? l->rgb[1] : c0;
-    WALK_TRACE("line %06X %08X %06X %08X g%d s%d", (unsigned)(c0 & 0xFFFFFF), (unsigned)l->xy[0], (unsigned)(c1 & 0xFFFFFF), (unsigned)l->xy[1], g, semi);
+    WALK_TRACE("line %06X %08X %06X %08X g%d s%d", (unsigned)l->rgb[0], (unsigned)l->xy[0],
+               (unsigned)l->rgb[1], (unsigned)l->xy[1], !!(l->op & 16), !!(l->op & 2));
     g_gs_dropped = 0;
     gsb_set_mirrored((s_disp_mode & 0x10) != 0);
-    gsb_line(&s_rs, c0, l->xy[0], c1, l->xy[1], g, semi);
+    gsb_line(&s_rs, l);
     gsb_set_mirrored(0);
     if (g_gs_dropped) draw_outside(&s_rs, NULL);
     s_prims++;
@@ -248,7 +247,6 @@ static void begin_image(int upload, uint32_t dest, uint32_t size)
     s_w = ((size - 1) & 0x3FF) + 1; s_h = (((size >> 16) - 1) & 0x1FF) + 1;
     s_uy = 0;
     if (upload) s_uploads++;
-    if (upload) gsb_note_image((int)s_x0, (int)s_y0, (int)s_w, (int)s_h);   /* (the image cache's registry) */
     else gsb_sync_ee((int)s_x0, (int)s_y0, (int)s_w, (int)s_h);
 }
 
@@ -372,10 +370,10 @@ void gpu_image(GsImageOp op, uint32_t xy, uint32_t wh, uint32_t argument)
  * page and texture window until something else is said, and whether the area
  * is cleared first. */
 static int world_waits(void);
-void gsb_world_begin(void);
+void gsb_world_begin(int x, int y, int w, int h);
 void gpu_draw_env(const GsDrawEnv *e)
 {
-    if (world_waits()) gsb_world_begin();       /* (EDGE SMOOTHING: runtime/src/gs/gs_samples.c) */
+    if (world_waits()) gsb_world_begin(e->x, e->y, e->w, e->h);       /* (EDGE SMOOTHING: runtime/src/gs/gs_samples.c) */
     apply_draw_state((GsDrawState){ GS_DRAW_MIN, (uint32_t)e->y << 10 | (uint32_t)e->x });
     apply_draw_state((GsDrawState){ GS_DRAW_MAX, (uint32_t)(e->y + e->h - 1) << 10 | (uint32_t)(e->x + e->w - 1) });
     apply_draw_state((GsDrawState){ GS_DRAW_OFFSET, ((uint32_t)e->off_y & 0x7FFu) << 11 | ((uint32_t)e->off_x & 0x7FFu) });
@@ -494,7 +492,24 @@ static void draw_record(const GsRec *r)
 }
 static void draw_records(uint32_t start, uint32_t count)
 {
-    for (const GsRec *r = &s_gr[start], *end = r + count; r < end; ++r) draw_record(r);
+    extern int g_gs_turns;
+    const GsRec *ahead = NULL;
+    for (const GsRec *r = &s_gr[start], *end = r + count; r < end; ++r) {
+        /* (an exhaust's puffs: a copy of 16 pixels and a rectangle, and again. In an
+         * emulator each copy costs a wait for the graphics card: gsb_looks_ahead) */
+        if (r->kind == GR_COPY && g_gs_turns && r >= ahead && r->transfer.size == 0x00010010u) {
+            void gsb_looks_ahead(const uint32_t *source, int n);
+            uint32_t source[16];
+            int n = 0;
+            for (ahead = r; ahead < end && n < 16; ++ahead) {
+                if (ahead->kind == GR_RECT) continue;
+                if (ahead->kind != GR_COPY || ahead->transfer.size != r->transfer.size || ahead->transfer.dest != r->transfer.dest) break;
+                source[n++] = ahead->transfer.source;
+            }
+            gsb_looks_ahead(source, n);
+        }
+        draw_record(r);
+    }
 }
 
 void gpu_vblank(void)

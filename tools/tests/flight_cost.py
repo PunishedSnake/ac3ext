@@ -28,6 +28,7 @@ data and stay out of the repository. Needs gcc and valgrind on x86-64 Linux
 and the PS2SDK's gs_*.h ($PS2SDK)."""
 import argparse
 import os
+import random
 import re
 import shutil
 import subprocess
@@ -55,6 +56,12 @@ def tree(revision, to):
     else:
         for part in ("game", "runtime"):
             shutil.copytree(ROOT / part, to / part)
+    # (the renderer's stages in the game's code were once the EE's alone)
+    for name in ("far_mesh.c", "far_terrain.c"):
+        path = to / "game/logic/ports/exe_a" / name
+        was = '#if defined(_EE) && defined(AC3_NATIVE_PS2)\n#include "ac3/emotion_pool.h"'
+        if path.is_file() and was in path.read_text():
+            path.write_text(path.read_text().replace(was, '#if 1\n#include "ac3/emotion_pool.h"', 1))
     # a revision that still had the PS1's coprocessor: what VU0 does for its
     # vertices as it was kept beside it (now game/platform/points.c has it)
     path = to / "game/platform/gte/gte_native.c"
@@ -85,6 +92,8 @@ def build(src, out):
              (Path("runtime/src/gpu.c"), gpu),
              (HOST / "flight.c", ps2), (HOST / "stubs.c", ["-I.", *ps2]),
              (HOST / "flight_renderer.c", ["-I.", *gpu])]
+    if (src / "game/platform/ps2/emotion_pool.c").is_file():      # (its memory where DMA tags reach: stubs.c)
+        jobs.append((Path("game/platform/ps2/emotion_pool.c"), ["-Dmemalign=host_low", "-Dfree=host_low_free", *ps2]))
     if (src / "runtime/src/gpu_raster.c").is_file():      # (until 24 December 2026: the PS1's GPU in C)
         jobs.append((Path("runtime/src/gpu_raster.c"), gpu))
 
@@ -96,9 +105,22 @@ def build(src, out):
 
     with ThreadPoolExecutor(os.cpu_count()) as pool:
         objects = list(pool.map(one, jobs))
-    exe = out / "flight"
+    return link(objects, out / "flight")
+
+
+def link(objects, exe):
     subprocess.run(["gcc", "-no-pie", "-Wl,--gc-sections", *[f for f in FLAGS if f.startswith("-fsanitize")], "-o", str(exe), *objects, "-lm"], check=True)
     return exe
+
+
+def other_orders(out, count):
+    """The same program linked in other orders. Where code and tables lie in the caches
+    moves a figure by up to a millisecond: an average over some says what the code is worth."""
+    objects, made = sorted(str(p) for p in out.glob("*.o")), []
+    for seed in range(1, count):
+        random.Random(seed).shuffle(objects)
+        made.append(link(objects, out / f"flight{seed}"))
+    return made
 
 
 def table(graph, pictures, miss, top):
@@ -122,12 +144,45 @@ def table(graph, pictures, miss, top):
         for i in range(4):
             row[i] += v[i]
     ms = lambda v: (v[0] + miss * sum(v[1:])) / CLOCK
+    if top < 0:
+        return ms(total)
     print(f"a tick: {ms(total):.2f} ms: {total[0] / 1e3:.0f}k instructions {total[0] / CLOCK:.2f} ms, "
           f"misses {miss * sum(total[1:]) / CLOCK:.2f} ms (code {total[1]:.0f}, reads {total[2]:.0f}, writes {total[3]:.0f})")
     if top:
         print("     ms   k instr     code   reads  writes  function")
     for name, v in sorted(rows.items(), key=lambda r: -ms(r[1]))[:top]:
         print(f"{ms(v):7.3f} {v[0] / 1e3:9.1f} {v[1]:8.0f} {v[2]:7.0f} {v[3]:7.0f}  {name}")
+
+
+def lines(graph, pictures, miss, files, top):
+    """The source lines that cost the most of the files named, calls left out."""
+    names, cost, file, skip = {}, {}, None, False
+    for row in open(graph):
+        if row[:3] in ("fl=", "fi=", "fe="):
+            m = re.match(r"\((\d+)\)(?: (.*))?", row[3:].strip())
+            if m[2]:
+                names[m[1]] = m[2]
+            file = names[m[1]]
+            at = 0 if row[1] == "l" else at
+        elif row[:4] in ("cfi=", "cfl="):
+            m = re.match(r"\((\d+)\)(?: (.*))?", row[4:].strip())
+            if m[2]:
+                names[m[1]] = m[2]
+        elif row.startswith("calls="):
+            skip = True
+        elif row[0].isdigit() or row[0] in "+-*":
+            w = row.split()
+            at = at if w[0] == "*" else at + int(w[0]) if w[0][0] in "+-" else int(w[0])
+            if not skip and any(f in file for f in files):
+                v = [int(x) for x in w[1:]] + [0] * 9
+                c = cost.setdefault((file.split("/")[-1], at), [0] * 4)
+                for i, x in enumerate((v[0], v[3], v[4], v[5])):      # Ir I1mr D1mr D1mw of Ir Dr Dw I1mr D1mr D1mw ..
+                    c[i] += x
+            skip = False
+    text = {p.name: p.read_text(errors="replace").split("\n") for f in files for p in ROOT.rglob(f"*{f}*") if p.suffix in (".c", ".h")}
+    for (f, n), v in sorted(cost.items(), key=lambda r: -(r[1][0] + miss * sum(r[1][1:])))[:top]:
+        row = text.get(f, [])
+        print(f"{(v[0] + miss * sum(v[1:])) / pictures / CLOCK:7.3f} {v[0] / pictures / 1e3:8.1f} {v[1] / pictures:6.0f} {v[2] / pictures:6.0f} {v[3] / pictures:6.0f}  {f}:{n}: {row[n - 1].strip()[:110] if n <= len(row) else ''}")
 
 
 if __name__ == "__main__":
@@ -138,6 +193,8 @@ if __name__ == "__main__":
     p.add_argument("--warm", type=int, default=200, help="pictures flown before the count (the caches and pages of a flight fill; default 200)")
     p.add_argument("--miss", type=float, default=40)
     p.add_argument("--top", type=int, default=45)
+    p.add_argument("--orders", type=int, default=1, help="link the program in this many orders and give the average, without the functions")
+    p.add_argument("--lines", action="append", default=[], metavar="FILE", help="also the source lines of this file that cost the most")
     p.add_argument("--flags", default="", help='extra compiler flags, to try them: --flags="-Os"')
     p.add_argument("--set", action="append", default=[], metavar="KEY=VALUE", help="a setting (AC3EXT.CFG)")
     p.add_argument("--strays", action="store_true", help="no costs: which lines read or write guest addresses that are neither RAM nor scratchpad")
@@ -153,6 +210,7 @@ if __name__ == "__main__":
         (tmp / "out").mkdir()
         tree(a.revision, tmp / "src")
         exe = build(tmp / "src", tmp / "out")
+        others = other_orders(tmp / "out", a.orders)
         settings = {**SETTINGS, **dict(s.split("=", 1) for s in a.set)}
         (tmp / "cfg").write_text("".join(f"{k}={v}\n" for k, v in settings.items()))
         for ram, vram in zip(a.dumps[::2], a.dumps[1::2]):
@@ -169,11 +227,22 @@ if __name__ == "__main__":
                 if run.returncode:
                     print(f"  the flight stopped: {run.returncode}")
                 continue
-            run = ["valgrind", "--tool=callgrind", "--cache-sim=yes", "--I1=16384,2,64", "--D1=8192,2,64", "--LL=262144,8,64",
-                   f"--callgrind-out-file={tmp}/graph", str(exe), str(ram.resolve()), str(vram.resolve()), str(a.warm), str(a.pictures)]
-            # (fixed addresses: the program maps the PS2's register areas itself)
-            done = subprocess.run(["setarch", "-R", *run], env=dict(os.environ, CFG=str(tmp / "cfg")), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
-            print(done.stdout, end="")
-            if done.returncode:
-                sys.exit(f"the flight stopped: {done.returncode}")
-            table(tmp / "graph", a.pictures, a.miss, a.top)
+            def fly(program):
+                graph = tmp / f"graph_{program.name}"
+                run = ["valgrind", "--tool=callgrind", "--cache-sim=yes", "--I1=16384,2,64", "--D1=8192,2,64", "--LL=262144,8,64",
+                       f"--callgrind-out-file={graph}", str(program), str(ram.resolve()), str(vram.resolve()), str(a.warm), str(a.pictures)]
+                # (fixed addresses: the program maps the PS2's register areas itself)
+                done = subprocess.run(["setarch", "-R", *run], env=dict(os.environ, CFG=str(tmp / "cfg")), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+                if done.returncode:
+                    sys.exit(f"the flight stopped: {done.returncode}")
+                return graph, done.stdout
+            if a.orders > 1:
+                with ThreadPoolExecutor(os.cpu_count()) as pool:
+                    each = [table(graph, a.pictures, a.miss, -1) for graph, _ in pool.map(fly, [exe, *others])]
+                print(f"a tick: {sum(each) / len(each):.2f} ms on average of {len(each)} orders, {min(each):.2f} to {max(each):.2f}", flush=True)
+                continue
+            graph, said = fly(exe)
+            print(said, end="")
+            table(graph, a.pictures, a.miss, a.top)
+            if a.lines:
+                lines(graph, a.pictures, a.miss, a.lines, a.top)

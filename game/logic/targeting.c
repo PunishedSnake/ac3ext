@@ -48,7 +48,7 @@ u32 target_search(u32 current, u32 prev, u32 need_new)
     const u32 scores = FRAME_AT(f, 0x10);
     mem_w32(FRAME_AT(f, 0x154), prev);
     mem_w32(FRAME_AT(f, 0x158), need_new);
-    u32 cur = current & 0xFFu;
+    u32 cur = current < 64 ? current : 255;
     s32 cur_score = 0;
     s32 best_low = 0x800000, best_above = 0x800000, top = 0, below = 0;
     u32 next = 0xFF, before = 0xFF, top_slot = 0xFF, low_slot = 0xFF;
@@ -118,9 +118,9 @@ u32 target_search(u32 current, u32 prev, u32 need_new)
 /* 800463B8 */
 u32 pair_add(u32 who, u32 whom)
 {
+    if (who >= 64 || whom >= 64) return 255;
     if (g_seat) return whom;
     GUEST_FRAME(f, 32);
-    if (whom == 255) return whom;
     if (!whom && mem_r8(K_PAIRS + 1) == who) return 255;
     const u32 e = K_PAIRS + 4 * whom;
     if (mem_r8(e + 2) == 255) {
@@ -161,7 +161,7 @@ void target_auto(void)
     
     GUEST_FRAME(f, 24);
     const u32 cur = mem_r8(K_TARGET);
-    if (cur != 255) {
+    if (cur < 64) {
         const u32 rel = mem_r32(G_RELATION + 4 * cur);
         if ((mem_r32(rel) & 2u) || (mem_r32(rel + 32) & 0x20000u)) {
             mem_w32(K_HELD_TICKS, 0);
@@ -186,7 +186,8 @@ void target_update(void)
     
     GUEST_FRAME(f, 24);
     const u32 cur = mem_r8(K_TARGET);
-    if (cur != 255) {
+    if (cur >= 64 && cur != 255) mem_w8(K_TARGET, pair_drop_target(0));
+    if (cur < 64) {
         const u32 sf = mem_r32(G_SLOT_FLAGS + 4 * cur);
         if (!(sf & 1u) || !(mem_r32(mem_r32(G_RELATION + 4 * cur)) & 1u) || (sf & 0x40000u))
             mem_w8(K_TARGET, pair_drop_target(0));
@@ -280,7 +281,7 @@ u32 sound_play_free(u32 id)
 void voice_reset_mix(u32 v)
 {
     
-    if (v == 255) return;
+    if (v >= 24) return;
     const u32 e = K_VOICES + 20 * v;
     mem_w8(e + 1, mem_r8(e + 1) | 0x10u);
     mem_w32(e + 4, mem_r32(e + 8));
@@ -310,7 +311,7 @@ u32 alert_sound(u32 ear, u32 st)
     }
     if (mem_r8(st) == 1) {
         const u32 v = mem_r8(st + 3);
-        if (v == 255) return 255;
+        if (v >= 24) return 255;
         if (!mem_r8(K_VOICES + 20 * v + 3)) {
             mem_w8(st + 3, 0xFF);
             mem_w8(st, 0);
@@ -333,7 +334,7 @@ void missile_alert(void)
     if (!(mem_r8(world + 4) & 4u)) return;
     if (!mem_r32(world + 12)) alert_init(K_ALERT_SOUND, 3, 3, 1024, 16);
     const u32 w = mem_r32(G_WEAPONS);
-    if (!(mem_r32(w) & 1u)) return;
+    if (!(mem_r32(w) & 1u) || mem_r8(w + 8) >= 32) return;
     const u32 missile = 164 * mem_r8(w + 8) + w + 228;
     const u32 player = slot(0);
     sound_listener(K_ALERT_EAR, mem_r32(mem_r32(G_WORLD) + 40) + 4, missile);
@@ -466,8 +467,8 @@ void record_move(u32 kind, u32 i, u32 pos)
 {
     
     GUEST_FRAME(f, 64);
+    if (kind || i >= 64) return;
     const u32 r = recorder_alloc(4);
-    if (kind) return;
     mem_w32(r, (mem_r32(r) & 0xFFFF8000u) | 0x14u | ((i & 0x3Fu) << 9));
     const u32 y = ((((u32)(mem_r16(pos + 18))) >> 2) & 0xFFFu) | (mem_r32(pos + 4) & ~0xFFFu);
     const s32 z = mem_r32s(pos + 8);

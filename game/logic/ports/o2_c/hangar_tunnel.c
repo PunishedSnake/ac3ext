@@ -258,7 +258,7 @@ u32 o2_hangar_stars_draw(u32 hangar, u32 view, u32 packet)
         for (u32 star = 0; star < 48; ++star) {
             const u32 index = mem_r32(hangar + 0xDC) + 2 * star;
             s32 segment = mem_r16s(index) + advanced;
-            if (segment >= 62) segment %= 62;
+            if (segment < 0 || segment >= 62) segment = (segment % 62 + 62) % 62;
             mem_w16(index, segment);
         }
     }
@@ -268,6 +268,7 @@ u32 o2_hangar_stars_draw(u32 hangar, u32 view, u32 packet)
     for (u32 star = 0; star < 48; ++star) {
         const u32 state = mem_r32(hangar + 0x18);
         const s32 segment = mem_r16s(mem_r32(hangar + 0xDC) + 2 * star), timer = mem_r32s(hangar + 0x24);
+        if (segment < 0 || segment >= 62) continue;
         if ((state == 1 && timer < segment) || (state == 3 && segment < timer)) continue;
         const u32 current = mem_r32(K_HANGAR);
         rot_matrix(current + 0x88, view + 0x44);

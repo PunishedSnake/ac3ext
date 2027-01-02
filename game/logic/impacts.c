@@ -149,6 +149,7 @@ void ground_hit(u32 pos, u32 surface, u32 kind)
     const s32 x = mem_r32s(pos), y = mem_r32s(pos + 4), z = mem_r32s(pos + 8);
     if (kind < 3) {
         const u32 p = pool_take(flashes(), 3, 7);
+        if (!p) return;
         mem_w32(p + 4, ((u32)(x)));
         mem_w32(p + 8, ((u32)(y)));
         mem_w32(p + 12, ((u32)(z)));

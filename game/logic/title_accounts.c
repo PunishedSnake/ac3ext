@@ -51,6 +51,7 @@ u32 t1_phase3(void)
     t1_screens_run();
     {
         const u32 st = mem_r32(K_STATE);
+        if (mem_r16(st + 0xC) >= 8 || mem_r16s(st + 0xE) < 0) return 0;
         const u32 tbl = mem_r32(0x800DCB10u + 4u * ((u32)(mem_r16s(st + 0xC))));
         if (tbl) t1_state(mem_r32(tbl + 4u * ((u32)(mem_r16s(st + 0xE)))));
     }
@@ -126,7 +127,7 @@ void t1_ranks(u32 out)
         if (b && b < v) v = b;
         const u32 c = mem_r8(a + 0xC94);
         if (c && c < v) v = c;
-        const u32 slot = FRAME_AT(f, 4 * v);
+        const u32 slot = FRAME_AT(f, 4 * AC3_MIN(v, 5u));
         mem_w32(slot, mem_r32(slot) + 1);
     }
     u32 n = 0;
@@ -432,6 +433,7 @@ void t1_new_run(void)
     }
     {
         const u32 st = mem_r32(K_STATE);
+        if (mem_r16s(st + 0x4C) < 0 || mem_r16s(st + 0x4E) < 0) return;
         const u32 tbl = mem_r32(0x800DD598u + 4u * ((u32)(mem_r16s(st + 0x4C))));
         t1_new_sub(mem_r32(tbl + 4u * ((u32)(mem_r16s(st + 0x4E)))));
     }
@@ -754,6 +756,7 @@ bool t1_op_on(u32 args, u32 at)
 {
     const s32 fl = mem_r16s(args + at);
     if (!fl) return true;
+    if ((u32)fl >= 64) return false;
     return mem_r16s(args + at + 2) == ((s32)(mem_r8(mem_r32(mem_r32(K_SCREENS) + 0x4C) + ((u32)(fl)))));
 }
 
@@ -764,6 +767,7 @@ u32 t1_op_slot(u32 ot)
 bool t1_clip(void)
 {
     const u32 c = mem_r32(mem_r32(K_SCREENS) + 0x2C);
+    if (mem_r16(c + 0xA) && mem_r16(c + 0xC) >= 16) return false;
     switch (mem_r16s(c + 0xA)) {
     case 0:  return true;
     case 1: return t1_clip_wipe();
@@ -945,6 +949,7 @@ void t1_text_list(void)
     
     GUEST_FRAME(f, 0x20);
     const u32 st = mem_r32(K_STATE);
+    if (mem_r8(st + 0x5C) >= 2) return;
     u32 s = mem_r32(st + 4 * mem_r8(st + 0x5C) + 0x64);
     t1_prim_mode(3);
     t1_text_semi(2);

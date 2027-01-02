@@ -24,7 +24,8 @@
 
 static u32 pageRecord(u32 brief)
 {
-    return K_PAGE_RECORDS + 8 * ((u32)(mem_r16s(mem_r32(brief + K_CURRENT_PAGE))));
+    const u32 page = mem_r16(mem_r32(brief + K_CURRENT_PAGE));
+    return K_PAGE_RECORDS + 8 * (page < (0x8010B9B4u - K_PAGE_RECORDS) / 8 ? page : 0);
 }
 
 /* 800F0898 */
@@ -45,7 +46,7 @@ u32 o2_brief_begin(void)
     mem_w32(brief + 8, pages);
     mem_w32(brief + 0x18, pages + 4);
     mem_w32(brief + 12, mem_r32(pages));
-    const u32 skipped = mem_r8(scene + 0x95E);
+    const u32 skipped = AC3_MIN(mem_r8(scene + 0x95E), mem_r32(pages));
     mem_w32(brief + K_CURRENT_PAGE, pages + 4 + 4 * skipped);
     mem_w32(brief + 12, mem_r32(brief + 12) - skipped);
     o2_page_request();
@@ -67,6 +68,7 @@ u32 o2_brief_begin(void)
     }
     brief = mem_r32(K_BRIEF);
     mem_w32(brief + 0xF30, 0x8000);
+    if (!mem_r32(brief + 12)) return sound_play(90);
     mem_w32(brief + 0x28, o2_page_has_picture(mem_r8(pageRecord(brief) + 6)));
     brief = mem_r32(K_BRIEF);
     mem_w32(brief + 0x1C, o2_page_layout(mem_r8(pageRecord(brief) + 6)));
@@ -88,7 +90,7 @@ u32 o2_brief_page_tick(void)
         const u32 skip = mem_r8(pageRecord(mem_r32(K_BRIEF)) + 6) == 9 ? 64u : 16u;
         o2_panel_movie_dispatch(skip);
         if (!mem_r32(mem_r32(K_MENU) + 0x128)) {
-            for (s32 quad = 0; quad < mem_r32s(mem_r32(K_BRIEF) + 0x1650); ++quad) {
+            for (s32 quad = 0; quad < 4 && quad < mem_r32s(mem_r32(K_BRIEF) + 0x1650); ++quad) {
                 const u32 brief = mem_r32(K_BRIEF), menu = mem_r32(K_MENU);
                 const u32 packet = o2_panel_movie_quad(mem_r32(menu + 0x274), mem_r32(menu + 8) + 8, brief + 0x1654 + 8 * ((u32)(quad)), brief + 0x1674 + 8 * ((u32)(quad)));
                 mem_w32(mem_r32(K_MENU) + 0x274, packet);
@@ -118,11 +120,13 @@ u32 o2_brief_page_tick(void)
     const s32 page = mem_r16s(mem_r32(brief + K_CURRENT_PAGE));
     mem_w16(menu + K_MINOR_STATE, 12);
     mem_w32(brief + 0x24, mem_r8(pageRecord(brief) + 6));
-    const u32 progress = mem_r32(G_SCENE) + 0xD98 + ((u32)(page));
-    const u32 oldProgress = mem_r8(progress);
-    if (oldProgress == 1) mem_w8(progress, 2);
-    else if (!oldProgress && page != 88 && page != 167 && page != 127 && page != 149)
-        mem_w8(progress, 1);
+    if ((u32)page < 0xE4C - 0xD98) {
+        const u32 progress = mem_r32(G_SCENE) + 0xD98 + (u32)page;
+        const u32 oldProgress = mem_r8(progress);
+        if (oldProgress == 1) mem_w8(progress, 2);
+        else if (!oldProgress && page != 88 && page != 167 && page != 127 && page != 149)
+            mem_w8(progress, 1);
+    }
     const u32 rectangle = FRAME_AT(frame, 16);
     for (u32 word = 0; word < 2; ++word) mem_w32(rectangle + 4 * word, mem_r32(0x800CCF68u + 4 * word));
     const u32 palette = mem_r32(mem_r32(K_BRIEF) + 0x1694);

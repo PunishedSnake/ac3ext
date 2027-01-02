@@ -71,6 +71,7 @@ u32 o2_selector_model_view(u32 mode)
     } else {
         set_geom_offset(((u32)(slideOffset(fade) + 80)), 132);
         const u32 slot = mode == 0 ? ((u32)(mem_r16s(selectedModel() + 2))) : 2u;
+        if (slot >= 32) return 0;
         const u32 slots = mem_r32(G_SLOTS);
         mem_w16(mem_r32(slots + 4 * slot) + 24, 0);
         mem_w16(mem_r32(slots + 4 * slot) + 26, 4096);

@@ -164,7 +164,7 @@ void controls_launch(u32 e, u32 st, u32 stick, u32 ctl, u32 surf);
 void controls_level(u32 e, u32 stick, u32 ctl, u32 surf, u32 hold);
 void controls_level_tail(u32 e, u32 stick, u32 ctl, u32 surf, s32 pitch, s32 roll, s32 thr);
 void controls_novice(u32 pad, u32 stick, u32 ctl, u32 surf, u32 e, u32 fp, u32 st);
-void controls_standard(u32 pad, u32 stick, u32 ctl, u32 surf);
+bool controls_standard(u32 pad, u32 stick, u32 ctl, u32 surf);
 void copy_halfwords_32(u32 dst, u32 src);
 void copy_view_from_shot(u32 v);
 u32 copy_words_6(u32 dst, u32 src);
@@ -212,6 +212,7 @@ u32 draw_central_annular_glow(u32 context);
 u32 draw_cloud_layers(void);
 void clouds_draw(void);                       /* clouds.c */
 bool clouds_hide_sun(void);
+float clouds_about(u32 pos);                  /* how much cloud there is about a place */
 u32 draw_effect_segment(u32 context, u32 work, u32 record);
 u32 draw_effect_segments_0(u32 orderTable, u32 packets);
 void draw_effect_segments_1(u32 records);
@@ -310,6 +311,8 @@ void flight_frame_head(u32 ret);
 void flight_frame_view(void);
 void flight_log_init(void);
 void flight_model(u32 e, u32 ctl, u32 fp, u32 st);
+void flight_model_input(u32 e, u32 ctl, u32 fp, u32 st, bool radial);
+void flight_mix(s32 *pitch, s32 *roll, s32 lift, bool radial);
 u32 flight_phase_frame(u32 fn);
 void flight_simple(u32 e, u32 ctl, u32 fp, u32 st);
 s32 flight_thrust(s32 s, s32 lo, s32 hi, s32 thr, s32 y, s32 accel, s32 decel);
@@ -1496,6 +1499,7 @@ u32  o2x_skin_measures(s32 id, u32 at, const u8 *m);    /* an ace's aircraft (sk
 s32  o2x_hangar_skin(void);             /* the one that is shown, 0: none */
 void o2x_story_hangar_text(s32 base);
 s32  o2x_hangar_id(u32 index);
+u32  o2x_hangar_base(u32 index);
 void o2x_hangar_only(u32 id);
 void o2x_hangar_weapon_text(void);
 bool o2x_hangar_plane(u32 to);
@@ -1511,6 +1515,7 @@ u32  o2x_model_step(u32 id, u32 pressed);     /* the MODEL DISPLAY's next model 
 void o2x_model_text(u32 id);
 void rumble_kick(u32 big, u32 small, u32 ticks), rumble_blast(u32 pos, s32 reach, u32 level), rumble_more(u32 out), rumble_reset(void);
 bool special_aboard(void), special_chosen(void);
+bool special_locks(void);                     /* it needs a lock */
 u32  special_weapon(bool ground);
 void special_fit(void), special_reset(void), special_button(bool down);
 u32 special_draw(void);                       /* the lines it took */
@@ -1687,7 +1692,7 @@ void place_on_deck(u32 e, u32 st, u32 where);
 u32 player_activate_parameter(void);
 void player_attitude_update(u32 e, u32 st);
 void player_blocks_alloc(void);
-void player_controls(u32 e, u32 fp);
+bool player_controls(u32 e, u32 fp);
 u32 player_def(s32 model);
 void player_exhaust(s32 mission, s32 variant);
 void player_explosion(u32 pos, u32 vel);

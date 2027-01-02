@@ -7,7 +7,7 @@
 
 #include "logic/aces.h"
 
-enum { SKIN_FIRST = 160 };              /* its number in the lists of aircraft: this and the ace's; one the player has got only */
+#include "logic/roster.h"
 
 const Ace *skin(s32 id);                /* NULL: another aircraft, or its ace has not been shot down */
 s32  skin_base(s32 id);                 /* the game's aircraft it is; any other number as it is */

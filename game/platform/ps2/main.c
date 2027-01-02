@@ -20,9 +20,11 @@
  * sound register batch and deferred memory card writes.
  */
 #ifdef AC3_NATIVE_PS2
+#include "ac3/emotion_pool.h"
 #include "platform/ps2/hardware_stats.h"
 #endif
 
+#include "heartbeat.h"
 #include "core/mem.h"
 #include "core/state.h"
 #include "flow/boot.h"
@@ -41,6 +43,8 @@ void iop_init(void);
 const char *storage_init(const char *override, const char *boot);
 int storage_read_only(void);   /* the game files are on a disc */
 FILE *storage_open_mode(const char *name, const char *mode);
+void gsb_report_cache(void);
+void gsb_trace_report(void);
 int gsb_init(void);           /* runtime/src/gs_backend.c */
 void rt_log(const char *fmt, ...);
 void rt_fatal(const char *fmt, ...);
@@ -53,6 +57,7 @@ void card_store_tick(void);
 void gpu_vblank(void);   /* runtime/src/gpu.c: present the field, wait for the real vblank */
 int spu2_init(void);
 void log_file_start(void);
+int rt_logging(void);
 void music_init(void);
 void spu2_flush(void);
 void spu2_service_stream(void);
@@ -94,6 +99,14 @@ static unsigned flight_bin(const FlightCost *cost, unsigned percent)
     return 32;
 }
 
+static void report_trace(const char *peak, const FlightTrace *t)
+{
+    if (!t->picture) return;
+    rt_log("peak %s picture %u us submit %u blank %u terrain %u VIF %u ring %u drain %u flip-pending %u send %u bytes %u reads %u mip pressure %u\n",
+           peak, t->picture, t->submit/295, t->idle/295, t->terrain/295, t->vif/295, t->ring/295,
+           (t->vif-t->ring)/295, t->gate/295, t->send/295, t->bytes, t->reads, t->pressure);
+}
+
 static void report_flight(const char *name, const FlightCost *cost)
 {
     if (cost->count)
@@ -113,6 +126,12 @@ static void on_field(void)
     hw_max(&hw_stats.card_max, prof_now() - started);
     if (g_psx.field % 600 == 0)
     {
+        /* Preserve the window reset without formatting a disabled report. */
+        if (!rt_logging()) {
+            memset(&hw_stats,0,sizeof hw_stats);
+            return;
+        }
+        heartbeat_begin();
         rt_log("field %u, phase %08X\n", (unsigned)g_psx.field, (unsigned)current_phase);
         rt_log("GS packets %u qwords %u readbacks %u bytes %u worst %u us; polygons in %u processed %u peak %u\n",
                hw_stats.packets, hw_stats.send_qwords, hw_stats.reads, hw_stats.read_bytes, hw_stats.read_max / 295,
@@ -138,6 +157,11 @@ static void on_field(void)
                g_rpc_twice,
                hw_stats.audio_polls, hw_stats.audio_errors, hw_stats.audio_gap / 295, hw_stats.audio_refill / 295,
                hw_stats.disc_misses, hw_stats.disc_errors, hw_stats.disc_max / 295, hw_stats.pcm_max / 295, hw_stats.card_max / 295);
+        rt_log("audio recovery: stale %u relock %u status %u dma %u XA sector/service/full %u/%u/%u\n",
+               hw_stats.audio_stale, hw_stats.audio_relock, hw_stats.audio_status, hw_stats.audio_dma,
+               hw_stats.xa_sector_dry, hw_stats.xa_service_dry, hw_stats.xa_full);
+        if (hw_stats.xa_deficit)
+            rt_log("XA starvation: worst blocks %u cushion fields %u\n", hw_stats.xa_deficit, hw_stats.xa_cushion);
         rt_log("CD debt fields %u, GP1 flips %u, display changes inside the blank %u, vblank waits %u, FINISH sent/reused %u/%u, fence time %u us\n",
                hw_stats.debt_fields, hw_stats.display_flips, hw_stats.flips_in_blank, hw_stats.vblank_waits, hw_stats.fences,
                hw_stats.reused_fences, hw_stats.fence_ticks / 295);
@@ -164,16 +188,15 @@ static void on_field(void)
         }
         rt_log("terrain arena conflicts/drains %u/%u total/peak us %u/%u\n",
                hw_stats.arena_conflicts, hw_stats.arena_drains, hw_stats.arena_ticks / 295, hw_stats.arena_max / 295);
-        rt_log("terrain mips asked %u, built new/page or palette changed/evicted %u/%u/%u, pages %u, page+palette pairs %u, kept levels given up %u, drawn without levels %u\n", hw_stats.mip_asks,
-               hw_stats.mip_builds[0], hw_stats.mip_builds[1], hw_stats.mip_builds[2], hw_stats.mip_pages, hw_stats.mip_pairs, hw_stats.mip_kept_lost, hw_stats.mip_missing);
-#ifdef AC3_TEST_SCRIPT
-        rt_log("VU remap checked %u bad %u\n", hw_stats.remap_checked, hw_stats.remap_bad);
-#endif
-        rt_log("VU tail remaps joined/split %u/%u\n", hw_stats.remap_joins, hw_stats.remap_splits);
+        rt_log("terrain mips asked %u, built new/page or palette changed/evicted %u/%u/%u, pages %u, page+palette pairs %u, drawn without levels %u\n", hw_stats.mip_asks,
+               hw_stats.mip_builds[0], hw_stats.mip_builds[1], hw_stats.mip_builds[2], hw_stats.mip_pages, hw_stats.mip_pairs, hw_stats.mip_missing);
         rt_log("mip priority postponements %u\n", hw_stats.mip_priority_wait);
-        rt_log("image resident hits/edge redirects/no room %u/%u/%u\n",
-               hw_stats.image_resident, hw_stats.image_edges, hw_stats.image_no_room);
-        rt_log("terrain chain pressure %u image page redirects %u\n", hw_stats.mip_pressure, hw_stats.image_pressure);
+        rt_log("terrain chain pressure %u\n", hw_stats.mip_pressure);
+        rt_log("terrain mip memo hits %u, pressure repeats %u, pending %u, early fog %u, pinned %u, wide conversions %u\n",
+               hw_stats.mip_memo_hits, hw_stats.mip_pressure_repeats, hw_stats.mip_pending, hw_stats.mip_early, hw_stats.mip_pinned, hw_stats.mip_conv_wide);
+#ifndef AC3_TEST_SCRIPT
+        gsb_report_cache();
+#endif
         rt_log("terrain mip levels freed cold lane/page LRU/image/other/stale %u/%u/%u/%u/%u, base pages made lanes %u; while building: target readbacks palette/page %u/%u, image tile reads palette/page %u/%u; image tile reads %u framebuffer tile reads %u\n",
                hw_stats.mip_free[0], hw_stats.mip_free[1], hw_stats.mip_free[2], hw_stats.mip_free[3], hw_stats.mip_free[4], hw_stats.mip_conv_pages,
                hw_stats.mip_rb_palette, hw_stats.mip_rb_page, hw_stats.mip_vt_palette, hw_stats.mip_vt_page, hw_stats.vt_reads, hw_stats.vt_fb_reads);
@@ -191,6 +214,8 @@ static void on_field(void)
         report_flight("tick", &hw_stats.sim);
         report_flight("view+draw", &hw_stats.build);
         if (hw_stats.build.count) {
+            rt_log("trail lines: tested %u fallback %u legacy %u\n",
+                   hw_stats.trail_lines[0], hw_stats.trail_lines[1], hw_stats.trail_lines[2]);
             extern u32 g_tv_scans, g_tv_bad;
             rt_log("terrain texture scans cumulative %u bad %u\n", g_tv_scans, g_tv_bad);
             extern u32 g_near_hit, g_near_miss, g_near_busy, g_near_local_tiles, g_near_retry, g_near_bad, g_tiles_lost;
@@ -221,12 +246,9 @@ static void on_field(void)
             rt_log("terrain cumulative tail ranges reused %u quads saved %u\n",g_tail_reused,g_tail_saved);
             extern u32 g_compact_saved;
             rt_log("terrain cumulative four-quad cells avoided %u\n", g_compact_saved);
-            extern u32 g_rescue_near, g_rescue_detail, g_rescue_busy, g_land_presplit;
-            rt_log("terrain rescue cumulative near/detail/busy/patch bypass %u/%u/%u/%u\n",
-                   g_rescue_near, g_rescue_detail, g_rescue_busy, g_land_presplit);
-            extern u32 g_near_extra, g_detail_alt, g_tail_single, g_tail_multi, g_tail_large, g_tail_quads;
-            rt_log("terrain cumulative secondary near hits %u alternate single slots %u tail single/multi/large %u/%u/%u quads copied %u\n",
-                   g_near_extra, g_detail_alt, g_tail_single, g_tail_multi, g_tail_large, g_tail_quads);
+            extern u32 g_near_extra, g_tail_single, g_tail_multi, g_tail_large, g_tail_quads;
+            rt_log("terrain cumulative secondary near hits %u tail single/multi/large %u/%u/%u quads copied %u\n",
+                   g_near_extra, g_tail_single, g_tail_multi, g_tail_large, g_tail_quads);
             extern u32 g_land_special, g_land_full, g_land_fallback;
             rt_log("land cumulative patches %u coarse fallbacks %u capacity exits %u\n",
                    g_land_special,g_land_fallback,g_land_full);
@@ -245,10 +267,10 @@ static void on_field(void)
                 extern u32 g_land_ring_patches[4], g_land_ring_quads[4];
                 extern uint64_t g_land_patch_cycles;
                 static u32 rp[4], rq[4]; static uint64_t pz;
-                extern u32 g_land_lower, g_land_hidden, g_land_fold_tests, g_land_fold_partial;
+                extern u32 g_land_lower, g_land_hidden;
                 extern u32 g_land_skirt, g_land_steep;
-                rt_log("land cumulative lower corners %u hidden cells %u folded tests/partial %u/%u underground vertices raised %u steep models %u\n",
-                       g_land_lower, g_land_hidden, g_land_fold_tests, g_land_fold_partial, g_land_skirt, g_land_steep);
+                rt_log("land cumulative lower corners %u hidden cells %u underground vertices raised %u steep models %u\n",
+                       g_land_lower, g_land_hidden, g_land_skirt, g_land_steep);
                 extern u32 g_land_bake_ticks, g_land_bake_peak, g_land_warmed;
                 rt_log("land cumulative bake ticks %u peak bake us %u, other models summed up after %u\n", g_land_bake_ticks, g_land_bake_peak / 295, g_land_warmed);
                 extern u32 g_land_window_ticks, g_land_limit_cuts, g_land_limited, g_land_outside, g_land_unseen, g_land_nodata;
@@ -259,10 +281,16 @@ static void on_field(void)
                   extern uint32_t g_between_late, g_between_paused;
                   if (g_smooth_pictures) rt_log("pictures between cumulative %u, cuts %u, none for want of time %u (late %u, paused %u)\n",
                                                 g_smooth_pictures, g_smooth_cuts, g_smooth_held, (unsigned)g_between_late, (unsigned)g_between_paused); }
-                { extern uint32_t g_samples_pictures, g_samples_spoiled[4], g_samples_late, g_samples_held;
-                  if (g_samples_pictures) rt_log("edge smoothing cumulative pictures %u, once only for a texture %u, a palette %u, the image %u, size %u, time %u (late %u)\n",
+                { extern uint32_t g_samples_pictures, g_samples_spoiled[5], g_samples_late, g_samples_held, g_samples_up, g_load_peak, g_load_sum, g_load_pictures;
+                  if (g_samples_pictures) rt_log("edge smoothing cumulative pictures %u, once only for a texture %u, a palette %u, the image %u, size %u, a look at the picture %u; fewer samples %u times, more %u, one alone in %u pictures\n",
                                                  (unsigned)g_samples_pictures, (unsigned)g_samples_spoiled[0], (unsigned)g_samples_spoiled[1],
-                                                 (unsigned)g_samples_spoiled[2], (unsigned)g_samples_spoiled[3], (unsigned)g_samples_held, (unsigned)g_samples_late); }
+                                                 (unsigned)g_samples_spoiled[2], (unsigned)g_samples_spoiled[3], (unsigned)g_samples_spoiled[4], (unsigned)g_samples_late, (unsigned)g_samples_up, (unsigned)g_samples_held);
+                  if (g_load_pictures) rt_log("emotion clock: the chain at work us a picture mean %u peak %u (%u pictures)\n",
+                                              (unsigned)(g_load_sum / g_load_pictures * 64u / 295u), (unsigned)(g_load_peak / 295u), (unsigned)g_load_pictures);
+                  g_load_sum = g_load_peak = g_load_pictures = 0; }
+#ifdef AC3_TEST_SCRIPT
+                { extern uint32_t g_band_tests, g_band_wrong; rt_log("bands on VU0: tiles asked %u, not as the FPU has it %u\n", (unsigned)g_band_tests, (unsigned)g_band_wrong); }
+#endif
                 rt_log("near objects cut up cumulative polygons %u\n", g_patch_polys);
                 extern u32 g_land_bake_full, g_land_faces_baked;
                 rt_log("land cliff faces baked %u of 4096, bake full or no memory %u\n", g_land_faces_baked, g_land_bake_full);
@@ -285,8 +313,8 @@ static void on_field(void)
             rt_log("build peak us view %u effects+setup %u models %u world %u HUD %u close %u\n",
                    p[0]/295, p[1]/295, p[2]/295, p[3]/295, p[4]/295, p[5]/295);
         }
-        rt_log("terrain input vertices/quads %u/%u packed qwords saved %u REF writeback ticks %u\n",
-               hw_stats.far_vertices, hw_stats.far_quads, hw_stats.packed_saved, hw_stats.ref_ticks);
+        rt_log("terrain input vertices/quads %u/%u REF writeback ticks %u\n",
+               hw_stats.far_vertices, hw_stats.far_quads, hw_stats.ref_ticks);
         rt_log("native VU1/EE polygons %u/%u strip quads %u payload words saved %u palette moves %u page memo hit/miss %u/%u\n",
                hw_stats.model_vu, hw_stats.model_ee, hw_stats.strip_quads, hw_stats.strip_quads*10,
                hw_stats.palette_moves, hw_stats.page_hits, hw_stats.page_misses);
@@ -295,6 +323,61 @@ static void on_field(void)
         extern uint32_t g_outside[2], g_image_calls[4], g_transfer_lost;
         rt_log("render cumulative outside filled/lost %u/%u image load/store/move/clear/lost %u/%u/%u/%u/%u\n",
                g_outside[0], g_outside[1], g_image_calls[0], g_image_calls[1], g_image_calls[2], g_image_calls[3], g_transfer_lost);
+        rt_log("emotion pool: heap %u/%u low %u pressure %u changes %u samples %u total/peak us %u/%u\n",
+               ep_stats.available, ep_stats.capacity, ep_stats.minimum, ep_stats.pressure,
+               ep_stats.changes, ep_stats.samples, ep_stats.service_total/295, ep_stats.service_peak/295);
+        rt_log("emotion pool: live work/mip/land/disc %u/%u/%u/%u peak %u regions %u/%u opens %u pending %u split %u failed %u full %u refused %u trims %u bytes %u bad %u\n",
+               ep_stats.live[EP_WORK], ep_stats.live[EP_MIP], ep_stats.live[EP_LAND], ep_stats.live[EP_SHELF],
+               ep_stats.peak, ep_stats.count, ep_stats.peak_count, ep_stats.allocations, ep_stats.pending,
+               ep_stats.split, ep_stats.failed, ep_stats.exhausted, ep_stats.refused,
+               ep_stats.trimmed, ep_stats.trim_bytes, ep_stats.bad);
+        rt_log("render stages: pictures %u bounds hits/scans %u/%u near %u post reuse/busy %u/%u\n",
+                   ep_stats.pictures, ep_stats.bound_hits, ep_stats.bound_scans, ep_stats.near_only,
+                   ep_stats.post_reuse, ep_stats.post_busy);
+        gsb_trace_report();
+        rt_log("emotion clock: waits %u gated %u release %u fit150 %u DMA stamps %u peak us gate/dma/resume %u/%u/%u\n",
+               ep_stats.waits, ep_stats.gated, ep_stats.released, ep_stats.gate_slices, ep_stats.dma_stamps,
+               ep_stats.gate_peak/295, ep_stats.dma_peak/295, ep_stats.resume_peak/295);
+        {
+            static uint32_t was[3];
+            rt_log("emotion clock: flips in the queue %u; the EE waited ms for a flip/lists/a kept world %u/%u/%u peak us %u/%u\n",
+                   ep_stats.flips_queued, (ep_stats.flip_wait - was[0]) / 294912, (ep_stats.list_wait - was[1]) / 294912, (ep_stats.world_wait - was[2]) / 294912,
+                   ep_stats.flip_wait_peak / 295, ep_stats.list_wait_peak / 295);
+            was[0] = ep_stats.flip_wait; was[1] = ep_stats.list_wait; was[2] = ep_stats.world_wait;
+        }
+        rt_log("flip queue: same %u next %u late %u pending %u jobs %u cells %u peak us %u overruns %u crossed %u\n",
+               ep_stats.queued_same, ep_stats.presented_next, ep_stats.queued_late, ep_stats.queued_pending,
+               ep_stats.jobs, ep_stats.job_cells, ep_stats.job_peak/295, ep_stats.job_over, ep_stats.job_crossed);
+        rt_log("mip work: ready %u paced %u palette stops %u no window %u voted %u cancelled %u\n",
+               ep_stats.job_ready, ep_stats.job_paced, ep_stats.job_palette, ep_stats.job_missed,
+               ep_stats.job_voted, ep_stats.job_cancelled);
+        rt_log("display cadence: gap 0/1/2/3+ %u/%u/%u/%u same-blank identical %u\n",
+               ep_stats.fb_delta[0], ep_stats.fb_delta[1], ep_stats.fb_delta[2], ep_stats.fb_delta[3], ep_stats.fb_repeat);
+        {
+            extern u32 g_hide_views, g_hide_walls, g_hide_asked, g_hide_tiles;
+            rt_log("land hides: views %u walls %u asked %u hidden %u\n", g_hide_views, g_hide_walls, g_hide_asked, g_hide_tiles);
+        }
+        rt_log("pool census: peaks work/mip/land/disc %u/%u/%u/%u sets %u largest open %u\n",
+                   ep_stats.owner_peak[0], ep_stats.owner_peak[1], ep_stats.owner_peak[2], ep_stats.owner_peak[3],
+                   ep_stats.owner_sets, ep_stats.largest_open);
+        rt_log("tile victims: loans %u frees %u saves %u hits %u bad %u denied %u\n",
+                   ep_stats.victim_loans, ep_stats.victim_frees, ep_stats.victim_saves, ep_stats.victim_hits,
+                   ep_stats.victim_bad, ep_stats.victim_fail);
+        rt_log("material slots: moves %u runs %u dirty %u live %u\n",
+                   ep_stats.material_moves, ep_stats.material_runs, ep_stats.material_dirty, ep_stats.material_slots);
+        rt_log("world replay: worlds %u skipped %u packets %u qw %u with REF %u\n",
+                   ep_stats.replay_worlds, ep_stats.replay_skips, ep_stats.replay_packets, ep_stats.replay_qw, ep_stats.replay_ref);
+        rt_log("stage work: trim qw %u clusters %u edges %u puffs %u loan %u idle %u\n",
+                   ep_stats.trimmed_qw, ep_stats.cluster_tiles, ep_stats.edge_shared,
+                   ep_stats.puff_runs, ep_stats.victim_limit, ep_stats.victim_idle);
+        rt_log("cloud samples: puffs %u empty %u saved qwords %u replayed puffs %u octagons %u\n",
+                   ep_stats.clouds, ep_stats.clouds_empty, ep_stats.clouds_qw, ep_stats.cloud_replayed, ep_stats.puff_cut);
+        rt_log("terrain edge: hits %u fills %u skips %u\n", ep_stats.edge_hits, ep_stats.edge_fills, ep_stats.edge_skips);
+        rt_log("emotion cache: asks %u changed %u readbacks %u pinned spans %u forced %u peak us %u\n",
+                   ep_stats.cost_asks, ep_stats.cost_changed, ep_stats.cost_reads,
+                   ep_stats.cost_pins, ep_stats.cost_forced, ep_stats.rank_peak/295);
+        report_trace("submit", &hw_stats.submit_trace);
+        report_trace("VIF", &hw_stats.vif_trace);
         report_flight("submit", &hw_stats.submit);
         report_flight("active submit", &hw_stats.active);
         report_flight("submit blank wait", &hw_stats.idle);
@@ -316,10 +399,13 @@ static void on_field(void)
         rt_log("pack reads/seeks %u/%u slowest record %u ticks %u\n",
                g_pack_reads, g_pack_seeks, g_pack_slowest_record, g_pack_slowest_ticks);
         memset(&hw_stats, 0, sizeof hw_stats);
+        heartbeat_end();
         pcprof_dump();
 #ifdef AC3_TEST_SCRIPT
         spu2_report();
 #endif
+    } else {
+        heartbeat_tick();
     }
 }
 
@@ -394,11 +480,19 @@ int main(int argc, char **argv)
         if (!phase_run(phase))
             rt_fatal("phase %08X is not implemented\n", phase);
         phase = main_loop_step(g_ac3.phase_result);
-#if defined(AC3_SCRIPTED) || defined(AC3_DEBUG)
+        if (ep_tick(g_psx.field)) {
+            const uint32_t t0 = prof_now();
+            uint32_t capacity;
+            const uint32_t available = ep_heap_available(&capacity);
+            ep_service(available, capacity);
+            { void ipu_rest(void); ipu_rest(); }
+            const uint32_t elapsed = prof_now() - t0;
+            ep_stats.service_total += elapsed;
+            if (elapsed > ep_stats.service_peak) ep_stats.service_peak = elapsed;
+        }
         void memory_watch(u32 phase, s32 mission);
         const u32 scene = mem_r32(0x800BCE60u);                         /* (G_SCENE; + 908 the mission) */
         memory_watch(phase, scene ? mem_r16s(scene + 908) : -1);
-#endif
     }
     return 0;
 }

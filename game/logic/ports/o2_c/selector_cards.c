@@ -12,6 +12,7 @@ static void card_put(u32 ot, u32 card, u32 palette, s32 x, s32 y, s32 texture_sl
 /* the bars damage, rate and range, the kind of its shells, and its name: a gun 0 to 5, a weapon 7 to 15 */
 void o2x_selector_ratings(u32 card, s32 slide)
 {
+    if (card >= 16) return;
     const u32 ot = mem_r32(mem_r32(0x80112DC4u) + 8), ratings = 0x8010EAC0u + 4 * card;
     for (u32 rating = 0; rating < 3; ++rating)
         put_box(ot + 4, 0x60D5E5E5u, dr_pt((u32)(slide + 266), 314 + 19 * rating), dr_pt(38 * mem_r8(ratings + rating) / 15, 8));

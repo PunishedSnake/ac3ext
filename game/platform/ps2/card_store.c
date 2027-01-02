@@ -22,8 +22,8 @@
  *
  * First run: if the directory does not exist yet, a PS1 card image from an
  * earlier AC3ext build (MEMCARD1.MCR / MEMCARD2.MCR in the game folder) is
- * imported once. The card must be a formatted PS2 card; the game never
- * formats it.
+ * imported once. A card without a format is formatted only when the player
+ * says so on the game's own screens (card_store_format).
  *
  * The icon is the MiG-33 (the game folder's RESUB.ICN) until a pilot on the
  * card has reached all five endings; from the save that records the last
@@ -105,6 +105,8 @@ static int card_state(int port)
     return format ? 1 : CARD_STORE_UNFORMATTED;
 }
 
+
+void card_store_probe(int slot) { if (mc_ready()) card_state(slot); }
 
 static void path_of(char *out, size_t n, const char *name) { snprintf(out, n, SAVE_DIR "/%s", name); }
 
@@ -564,25 +566,8 @@ static void flush(int slot)
             rt_log("memcard %d: card changed, reload before saving\n", slot + 1);
             return;
         }
-    } else {
-        const int state = card_state(slot);
-        if (s_slot[slot].changed) return; /* a new card needs a new format decision */
-        if (state == CARD_STORE_UNFORMATTED && !(image[0] == 'M' && image[1] == 'C')) {
-            return;   /* only the game's own format (its card header written) formats the PS2 card */
-        }
-        if (state == CARD_STORE_UNFORMATTED) {   /* the player chose to format: format the PS2 card */
-            rt_log("memcard %d: formatting the PS2 memory card\n", slot + 1);
-            if (mc_wait(mcFormat(slot, 0)) < 0) {
-                rt_log("memcard %d: format failed; not saved\n", slot + 1);
-                return;
-            }
-        } else if (state != 1) {
-            rt_log("memcard %d: no PS2 memory card; not saved\n", slot + 1);
-            return;
-        }
-        s_slot[slot].usable = 1;
-        s_slot[slot].changed = 0;
-    }
+    } else
+        return;       /* no format, and only card_store_format gives it one */
     const int made = mc_wait(mcMkDir(slot, 0, SAVE_DIR));
     if (made < 0 && made != RES_NO_ENTRY) {
         rt_log("memcard %d: directory error %d, retry after quiet interval\n", slot + 1, made);
@@ -597,6 +582,33 @@ static void flush(int slot)
         install_icon(slot, image, NULL);
     } else
         card_store_save(slot, image, CARD_IMAGE_SIZE);
+}
+
+/* The player chose to format, and the game has written its card's header.
+ * Done at once and not with the next save, so that the screen that asked can
+ * tell him if it failed. */
+int card_store_format(int slot, const u8 *image)
+{
+    s_slot[slot].pending = NULL;
+    if (!mc_ready() || s_slot[slot].usable || image[0] != 'M' || image[1] != 'C') return 0;
+    const int state = card_state(slot);
+    if (state != CARD_STORE_UNFORMATTED || s_slot[slot].changed) {
+        s_slot[slot].changed = 1;       /* (a new card needs a new decision) */
+        rt_log("memcard %d: not the card that was to be formatted\n", slot + 1);
+        return 0;
+    }
+    rt_log("memcard %d: formatting the PS2 memory card\n", slot + 1);
+    const int r = mc_wait(mcFormat(slot, 0));
+    s_slot[slot].usable = 1;
+    if (r < 0 || card_state(slot) != 1) {
+        s_slot[slot].usable = 0;
+        s_slot[slot].changed = 1;
+        rt_log("memcard %d: format failed (%d)\n", slot + 1, r);
+        return 0;
+    }
+    s_slot[slot].changed = 0;           /* (the format itself counts as a change) */
+    card_image_format(s_slot[slot].shadow);     /* an empty card, whichever was in the slot before */
+    return 1;
 }
 
 void card_store_save(int slot, const u8 *image, u32 size)

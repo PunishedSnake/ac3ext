@@ -8,7 +8,8 @@
  *
  * LEVEL 0 to 3 (EASY to VERY HARD). PILOT: circle flies a wide circle, fight
  * goes for the nearest enemy with missiles and gun and never evades, evade
- * breaks across a missile that is near as well and has flares. RECORD=file
+ * breaks across a missile that is near as well and has flares, sites is put over
+ * the enemy's guns and missile sites, where most are near, and circles there (its line: SITES). RECORD=file
  * writes his buttons, a line a tick, for a script of golden_frames.py;
  * TRACK=file where everybody is, whom he is after and what he does.
  */
@@ -30,11 +31,20 @@ static u32 craft_of(u32 i) { return rd(cur, rd(cur, 0x800BCE5Cu) + 4 * i); }
 static u32 mind_of(u32 i) { return rd(cur, 0x800BCEC0u) + 184 * i; }
 static bool in_play(u32 i) { return rd(cur, 0x800C6FD0u + 4 * i) & 1u; }
 static u32 weapon_of(u32 n) { return rd(cur, 0x800BD080u) + 200 + 164 * n; }
+static u32 clock_of(void) { return rd(cur, rd(cur, 0x800BCE54u) + 12); }
 static bool down(void) { return rd(cur, rd(cur, 0x800BD094u)) & 0x7000u; }
 u32 platform_button_pressure(u32 button) { return s_pad.buttons & button ? 255 : 0; }
 
 static float length(const float v[3]) { return sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]); }
-static enum { CIRCLE, FIGHT, EVADE } s_pilot;
+static enum { CIRCLE, FIGHT, EVADE, SITES } s_pilot;
+static float s_over[3];                 /* the middle of them */
+static u32 site_of(u32 i) { return rd(cur, rd(cur, 0x800BCE4Cu) + 4 * i); }
+/* one of the enemy's that stands there, and fires */
+static bool site(u32 i)
+{
+    const u32 e = site_of(i), arms = rd(cur, rd(cur, 0x800BCEFCu) + 40 * i + 16);
+    return (rd(cur, e) & 0x4080u) == 0x4080u && half_at(e + 78) > 0 && in_play(i + 32) && arms && byte_at(arms) && abs(half_at(arms + 8)) < 1024;
+}
 static u32 s_prey;
 
 static void steer(int t)
@@ -57,7 +67,10 @@ static void steer(int t)
         if (d < near) { near = d; best = i; }
     }
     s_prey = best;
-    if (s_pilot == CIRCLE || best == 255) {
+    if (s_pilot == SITES) {
+        const float a = (float)t / 260.0f;
+        goal[0] = s_over[0] + 3000.0f * sinf(a); goal[1] = s_over[1] - 2500.0f; goal[2] = s_over[2] + 3000.0f * cosf(a);
+    } else if (s_pilot == CIRCLE || best == 255) {
         const float a = (float)t / 900.0f;
         goal[0] = at[0] + 8000.0f * sinf(a); goal[1] = fminf(at[1], -8000.0f); goal[2] = at[2] + 8000.0f * cosf(a);
     } else {
@@ -81,14 +94,14 @@ static void steer(int t)
             if (closest < 1400.0f) s_pad.buttons |= PAD_L3 | PAD_R3;
         }
     }
-    if (at[1] > -3500.0f) goal[1] = fminf(goal[1], at[1] - 1500.0f);   /* (the ground) */
+    if (at[1] > -3500.0f && s_pilot != SITES) goal[1] = fminf(goal[1], at[1] - 1500.0f);   /* (the ground) */
     float mine[3] = { 0 };
     for (int k = 0; k < 9; ++k) mine[k % 3] += r[k / 3][k % 3] * (goal[k / 3] - at[k / 3]);
     const float off = acosf(fmaxf(fminf(mine[2] / (length(mine) + 1.0f), 1.0f), -1.0f)), roll = atan2f(mine[0], -mine[1]);
     if (off > 0.03f) s_pad.lx = (u8)(128 + 127 * fmaxf(fminf(roll * 1.6f, 1.0f), -1.0f));
     if (fabsf(roll) < 0.9f) s_pad.ly = (u8)(128 + 127 * fminf(off * 4.0f, 1.0f));
-    if (near > 3500.0f || s_pilot == CIRCLE) s_pad.buttons |= PAD_R2;
-    if (s_pilot == CIRCLE || best == 255) return;
+    if (near > 3500.0f || s_pilot == CIRCLE || s_pilot == SITES) s_pad.buttons |= PAD_R2;
+    if (s_pilot == CIRCLE || s_pilot == SITES || best == 255) return;
     if (byte_at(0x800C6D6Eu) != best && t % 20 < 3) s_pad.buttons |= PAD_TRIANGLE;
     if (off < 0.35f && near < 8000.0f && t % 40 < 3) s_pad.buttons |= PAD_CIRCLE;
     if (off < 0.06f && near < 1800.0f) s_pad.buttons |= PAD_CROSS;
@@ -119,11 +132,29 @@ static void fly(const char *name, u32 level, u32 seed, int ticks)
     if (fresh) fresh();
     if (dice) dice(seed);
     s_prey = 255;
+    long sites = 0, aimed = 0, sams = 0;
+    if (s_pilot == SITES) {
+        long most = 0;
+        for (u32 i = 0; i < 32; ++i) {
+            long by = 0;
+            if (!site(i)) continue;
+            ++sites;
+            for (u32 j = 0; j < 32; ++j) by += site(j) && hypotf(place(site_of(i) + 8) - place(site_of(j) + 8), place(site_of(i) + 16) - place(site_of(j) + 16)) < 4000.0f;
+            if (by > most) { most = by; for (int k = 0; k < 3; ++k) s_over[k] = place(site_of(i) + 8 + 4 * k); }
+        }
+        if (!sites) return;
+        for (int k = 0; k < 3; ++k) wr(cur, craft_of(0) + 8 + 4 * k, (u32)(s32)((s_over[k] - (k == 1 ? 2500.0f : 0)) * 4096.0f));
+    }
     u32 phase = cur->frame_begin();
     int t = 0;
+    const u32 from = clock_of();
+    u32 last = from;
+    long ticks_flown = 0;
     for (; t < ticks; ++t) {
         cur->n = 0; s_from = 0;
         steer(t);
+        if (t == 20 && clock_of() == from) s_pad.buttons |= PAD_START;      /* (the image is from a pause) */
+        ticks_flown += clock_of() != last; last = clock_of();
         if (t < (int)(seed % 7)) s_pad.lx = 0;                          /* (another flight for each seed) */
         if (record) fprintf(record, "%d %04X %02X %02X\n", t, s_pad.buttons, s_pad.ly, s_pad.lx);
         if (sigsetjmp(s_crash, 1)) { printf("%s: signal %d at tick %d, phase %08X\n", name, s_signal, t, phase); break; }
@@ -136,11 +167,12 @@ static void fly(const char *name, u32 level, u32 seed, int ticks)
         for (u32 n = 0; n < 32; ++n) {
             const u32 target = rd(cur, weapon_of(n) + 112), owner = rd(cur, weapon_of(n) + 108) & 63;
             if (!(mask >> n & 1)) continue;
-            if (!(armed >> n & 1)) { mine += !owner; shots += target != 0xFFFFFFFFu && !(target & 63) && owner && owner < 32; }
+            if (!(armed >> n & 1)) { mine += !owner; sams += owner >= 32 && target != 0xFFFFFFFFu && !(target & 63); shots += target != 0xFFFFFFFFu && !(target & 63) && owner && owner < 32; }
             else if (target == 0xFFFFFFFFu && after[n] != 0xFFFFFFFFu && !owner) ++fooled;
             after[n] = target;
         }
         armed = mask;
+        for (u32 i = 0; i < 32; ++i) aimed += s_pilot == SITES && site(i) && !byte_at(site_of(i) + 91);
         float at[3], way[3];
         for (int k = 0; k < 3; ++k) { at[k] = place(me + 8 + 4 * k); way[k] = place(me + 56 + 4 * k); }
         if (track && t % 5 == 0) fprintf(track, "%d 0 %.0f %.0f %.0f 0 0 0 0\n", t, at[0], at[1], at[2]);
@@ -188,6 +220,11 @@ static void fly(const char *name, u32 level, u32 seed, int ticks)
     if (record) fclose(record);
     if (track) fclose(track);
     thrown = salvos ? (long)(*salvos - before) : 0;
+    if (s_pilot == SITES) {          /* mission, level, sites, ticks; how many fire at him at a time, their missiles a minute, damage a minute of 100 (all there is) */
+        const double minutes = (ticks_flown ? ticks_flown : 1) / 1800.0;
+        printf("SITES %d %u %ld %ld %.2f %.1f %.1f\n", half_at(scene + 908), level, sites, ticks_flown, (double)aimed / (ticks_flown ? ticks_flown : 1), sams / minutes, harm * 100.0 / whole / minutes);
+        return;
+    }
     printf("RUN %d %u %d %ld %ld %ld %ld %ld %ld %ld %ld %ld %ld %ld %ld %ld %ld %ld %ld %ld %ld %ld\n", half_at(scene + 908), level, t, hunters, near, nose, behind, shots, harm * 100 / whole, hits,
            mine, fooled, kills, (long)down(), doing[1], doing[2], doing[3], moves, (long)roll, thrown, circling, close);
     fflush(stdout);
@@ -195,8 +232,8 @@ static void fly(const char *name, u32 level, u32 seed, int ticks)
 
 int main(int argc, char **argv)
 {
-    if (argc < 8) die("usage: fight GAME.so LEVEL circle|fight|evade SEED TICKS \"key=value ...\" image...");
-    s_pilot = argv[3][0] == 'c' ? CIRCLE : argv[3][0] == 'f' ? FIGHT : EVADE;
+    if (argc < 8) die("usage: fight GAME.so LEVEL circle|fight|evade|sites SEED TICKS \"key=value ...\" image...");
+    s_pilot = argv[3][0] == 'c' ? CIRCLE : argv[3][0] == 'f' ? FIGHT : argv[3][0] == 's' ? SITES : EVADE;
     Game *g = &game[0];
     g->name = "the game";
     g->lib = dlopen(argv[1], RTLD_NOW | RTLD_LOCAL);

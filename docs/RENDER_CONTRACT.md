@@ -1,5 +1,6 @@
 # The renderer contract
 
+The stages S to AJ, what each became and what it gained: [RENDERER_ROADMAP.md](RENDERER_ROADMAP.md).
 How the renderer works is in [ENGINE.md](ENGINE.md); these are the rules for changing it.
 
 One renderer, many parts. The native PS2 renderer grew as separate projects
@@ -11,6 +12,94 @@ near geometry, a cache keyed by an address another part reused, fog
 palettes changed by an extended draw distance. This document is the shared
 ground. Read it before changing any part of the frame, and update it in the
 same commit when a rule changes.
+
+[Emotion Pool](EMOTION_POOL.md) owns the managed EE regions. A pending DMA
+or replay reader must pin its storage through the existing completion
+point. Only the owner can declare a cache entry disposable. Pressure
+alone never invalidates a live pointer.
+
+**Eviction (S).** The price of a slot may change the choice of a victim. It must
+check all slots of every overlapping owner for pins and leave invalidation,
+image teardown and world replay checks in the existing eviction path. The
+historical counters never confer ownership.
+
+**First builds (U, AJ).** What the map's ground needs near the start, and then what
+draws had to do without, orders the first publications of the shared levels
+within the warm-up budget. It never suppresses a draw. Finish an active job
+before choosing another and keep ordinary refreshes in order.
+
+**Terrain bounds (T, V).** The VU tile count fits in 16 bits. The other half
+of that word is a model radius rounded outward, zero when unknown. Keep
+the VIF payload unchanged. The radius covers the whole model including
+split runs. A shared chain of levels may be left out only when the entire near
+batch lies at positive depth and below 75% of the first LOD boundary.
+Exclude clipping, missing bounds, excessive basis length, saturated K and
+replacement slots. Preserve the base page and CLUT. Never memoize the
+shortened binding. A later distant draw can need the complete chain.
+
+**Clusters (V).** Tiles that share a table and a payload format go to VU1 in one call:
+the extra tiles' origins, then a word for each (its quads, the address of its
+first vertex), then a zero. Vertices and quads stay where they are and go by
+REF. The first word is the first tile's quads, not the cluster's.
+
+**Cells (W).** Tile coverage is reused for aligned cells only. Always evaluate
+corners, patch limits, view order and morphs in place. Drop the table on any
+grid edit. Occupancy is valid only for the same grid, map, revision and mesh
+epoch, including reflection changes and undo. Skip only an empty group
+up to its eight-column boundary. Preserve per-view projection and order.
+
+**Hidden ground (X, AF).** `land_hide.h` leaves far tiles out before they are picked,
+for each picture from its own camera. Only ground that opaque faces fill hides anything
+(a tile, or its middle), counted at its lowest point, its far edge and the circle inside
+it. A tile is asked for at its highest point, its near edge and the circle around it. What
+hides lies nearer than `HIDE_DEPTH`, what is asked for begins behind it. So every rounding
+keeps ground that could be seen. `render_dense.c` (`land_hides`) checks that with rays over
+random land: run it after any change here, since a picture of one flight proves little.
+Nothing else may use these columns to leave out a draw: they know nothing of models, water
+or effects.
+
+**Clouds (Z).** The first drawn puff establishes RGBAQ and Q=1.
+Within one call the next puff can reuse the previous final color if
+the open A+D tag and packet match and the full reservation fits without
+splitting. CLAMP and PRIM leave RGBAQ intact. Re-establish it after a
+split and never advance the reference for a skipped puff. Zero vertex alpha at
+all four corners can skip the primitive only with modulated texture alpha
+and the existing alpha test rejecting zero with KEEP. A large puff is an octagon
+around what its texture shows: the corners cut off must be fully transparent.
+
+**Materials and replay (AD, AG).** Trim equal outer qwords from dirty runs only for
+valid resident physical slots. Start with full writes on invalidation. Keep
+the constants prefix, VIF command count, live slot contents and packet bound.
+Reset the shadow at world capture and when a different VU program clobbers it.
+
+**Time (AA).** Scheduling and release stay on the main thread. A queued
+flip, DMA completion and final GS use are distinct events. Work that fills the
+wait for the blank gets half of what the last picture waited, between two
+bounds, and never changes a game tick. Test builds take the steady amount.
+
+**Who waits for the GS (AA).** In flight a flip is an entry of the VIF1 queue (`display_fb_queued`).
+It needs the FINISH at the end of the picture before it (`gsb_flight_send`) and a blank
+in which nothing was shown yet. What stands behind it in the queue starts after that, so nothing is
+ever drawn on the picture that is seen. The EE is at most one picture further on: `gsb_flight_window(1)`
+waits until the flip before has been shown. While a flip is queued, its FINISH is not anyone else's:
+whoever clears `CSR`'s FINISH bit (`finish_frame`, a read-back) first lets the queue run dry or leaves the bit, and
+resets `s_fenced`. Movies, menus, SCANLINES and debug builds wait as before. The
+`flip_queue` test in `ps2_runtime_regression.py` runs all of it against a DMA, a GS and blanks that take their time.
+
+**Who gives way when a picture is late (Emotion Clock).** Every start and end of the VIF1 channel is noted
+(`s_load`), so each picture has the time its chain was at work. `gs_quality.h` decides from it, in `samples_shown`:
+
+- the chain had work for three quarters of the picture's time: one step of EDGE SMOOTHING down, at once (4, 2, 1);
+- it had not: the EE was late, fewer samples would not help, and they stay. FRAME RATE 60's picture between gives way
+  (`display_room_between`), which is the EE's largest single piece of work;
+- half a second of pictures with room for twice the work: one step up. A step that does not hold makes the next try wait longer.
+
+Work of the EE's that can wait (the land's bake, map levels) takes its budget from `display_spare`: half of what the last
+picture had to spare. New work of that kind asks there too. Test builds have none of this: what they draw must not depend
+on time.
+
+**Copies (AB, AC, AJ).** Keep authoritative page, palette and layout versions. A tile
+kept aside must be clean. Traces record their losses, and hints stay hints.
 
 ## Rules for every change
 
@@ -25,16 +114,45 @@ same commit when a rule changes.
 3. **Limits are loud.** Every cap, fallback and skipped item counts itself in
    a named counter that test builds log (the heartbeat in `main.c`). Nothing
    gives up silently.
-4. **Old paths stay selectable** (a variable or a setting), and a new fast
-   path that must match an old one gets a check against it in
-   test builds: run both, compare, log the count.
+4. **A trial has a switch, a proven path has none.** While a new path is on
+   trial it is checked against the old one in test builds: run both, compare,
+   log the count. Once it is proven the switch and the old half go together.
+   The reference from then on is the older build.
 5. **Pictures are compared exact.** `render_ab.py` against the reference
    must match in RAM, VRAM and every target. A difference is a finding,
    never "probably rounding": find its cause before accepting it.
-6. **Combinations, not only switches one at a time.** Before a stage is
-   called done, the hard scenes (turn, dive, fire; city, coast, night,
-   weather when the harness has them) run with the stage's switch off and
-   on in combination with the other stages' switches.
+6. **The hard scenes, all of them.** Before a stage is called done, every scene
+   of the harness runs (turn, dive, fire, city, gorge, river, mesa), since a
+   part that is fine over a city can lose a canyon's wall.
+
+## Flight report delivery
+
+At `6a82df9` the default console build never opens a log. The optional
+`CONSOLE=1 RETAIL_LOG=1` build keeps the retail device search and enables
+logging. On logged builds, buffer early lines until storage is ready.
+Read-only media, failed initial or append opens, a failed size check,
+short writes and close errors disable routine logging for this boot.
+Do not retry failed sinks from heartbeats or skip game, sound or card
+service. Fatal diagnostics can still reach serial. Reaching the normal
+512 KiB file cap switches to serial only. Write permission is independent
+of the read access required for the game data.
+
+The manual logging build formats one snapshot at the original 600-field
+boundary. After sound and card service on subsequent fields it sends at
+most one queued group to serial and the file. The 12 KiB EE queue targets
+192 bytes per group, allowing one longer line up to 511 bytes. The cap
+bounds output volume, not device latency. Ordinary messages join a
+pending report in order. Overflow rejects a whole message and counts it.
+Fatal output bypasses the queue. An abrupt stop may lose the unsent tail.
+The file size limit and early boot log still apply.
+
+`heartbeat previous` reports queued bytes, groups, snapshot time and
+maximum group send time for the previous interval plus cumulative queue
+drops. Check for drops and the final report line before using a sample.
+The script harness retains immediate output so a capture can end on the
+reporting field. Console builds still suppress routine diagnostics.
+Use `EXTRA=-DAC3_SYNC_LOG` for a synchronous manual control. No logging
+work belongs in a VBlank or DMA interrupt, or in a renderer wait.
 
 ## Time: the game sees only its own clock
 
@@ -72,9 +190,9 @@ boundaries. Native producers hand their polygons over per ordering-table
 entry (`display_native_poly`, indexed world buckets); the palette pass may
 move a polygon across at most three disjoint neighbours inside one entry,
 both ends fixed (`g_native_palette_pairs`). The tiles VU1 takes are drawn by
-material table within their entry (native_batch 4096, below), and within a
+material table within their entry ([below](#material-tables-of-the-map)), and within a
 table the fading ones first, the farthest level of the fade first
-(`far_vu_order`; 4194304: a level of all tables at a time). With layer bit 2, the sparse walker visits each near slot.
+(`far_vu_order`). The sparse walker visits each near slot.
 The tile cursor can advance only across a contiguous run of opaque slots.
 Fading, local and blended tiles keep their slots. A fading run ends before
 a solid run even in the same slot. A linked table is an ordered unit.
@@ -84,9 +202,7 @@ built after late edits for each world. No previous-camera threshold.
 Self-copies and registered, reconstructible fog copies are exceptions.
 A missing fog set leaves the cursor for the ordinary walk. Direct-colour
 pages and masked draws cannot take part in palette moves.
-Without bit 2, near_all uses the previous copy threshold. Native batch
-bit 1048576 disables lookahead in both cases. See render_walk for the
-same sparse list with both paths and the unbatched reference.
+`tools/tests/render_walk.c` draws one sparse list against the unbatched order.
 
 Aircraft draw their additive engine flames in local entry zero, after the
 hull polygons in that same entry (`engine_flames.c`, `dl_draw_table`).
@@ -104,34 +220,32 @@ even at the fading boundary. Full and quarter addition keep their position
 relative to smoke, exhaust and screen copies. Sky, HUD and transitions
 without world depth stay ordered. Never classify by scanning image pixels.
 
-**Clipped layers.** Project the four strip corners once. Bit 1 allows a
-blended triangle to reuse the last fan at the same strip position on a
+**Clipped layers.** Project the four strip corners once. A
+blended triangle can reuse the last fan at the same strip position on a
 byte match of all clip inputs. Only a constant tint is factored out and
 restored after the cut. Bind, GS state, texture scale, entry depth and
 submission still run for every draw. There are two fixed entries, no
 references to asset memory or GS targets. Zero hits provide no evidence
 of savings on a particular route.
 
-**Layer comparisons.** Hidden `layer_rules` (0..15, default 7) controls
-independent rules. Bit 1 clips the final GS depth plane, including the
-standing-object correction, while texture Q stays separate. Bit 4 averages
-unsigned projected SZ for model quads, before applying model scale. Zero
-restores the original depth calculations. Bit 8 opts the four spray sprite
-families into a single projected depth (adjusted for doubled close coordinates)
-instead of the entry estimate. They keep the same affine UVs, draw order,
-colour, blend mode and no-write Z test. This excludes the HUD and screen
-textures. A missing centre falls back to the slot. Keep bit 8 off until
-smoke, explosions, spray and pulses have been reviewed in motion. No
+**Layer rules.** All of them are built in. The final GS depth plane is
+clipped, including the standing-object correction, while texture Q stays
+separate. Model quads average unsigned projected SZ before the model scale is
+applied. The four spray sprite families take a single projected depth (adjusted
+for doubled close coordinates) instead of the entry estimate. They keep the same
+affine UVs, draw order, colour, blend mode and no-write Z test. This excludes
+the HUD and screen textures. A missing centre falls back to the slot. No
 simulation depth or image format changes.
 
-Use `tools/tests/harness/render_ab.py --layers BASE CANDIDATE` with
-two scripted builds that report the mask. Both runs must reach a flight
-heartbeat. The harness rejects missing or conflicting masks, incomplete
-layer counters, a dropped link, record, native polygon or tile, a full
-model list or a local fallback. Review held intermediate pictures and
-particle fallbacks separately. Exact mode compares every RAM and VRAM
-byte plus the complete set of target files, including mask planes.
-The list lifetime safeguards and failure counts apply even at mask 0.
+Distant aircraft wingtip lines carry two SZ values and two model scales.
+In the world pass, project both into GS depth like the nearby ribbons.
+Clip depth with position and colour. Test without writing depth. Leave
+ordinary lines (including the HUD and grid) ordered. A missing endpoint
+or disabled world depth uses the original ordered draw.
+
+`tools/tests/harness/render_ab.py` rejects a run whose counters show a dropped
+link, record, native polygon or tile, a full model list or a local fallback,
+before it compares RAM, VRAM and the set of target files.
 
 **Depth.** One rule from the game's Z to GS Z for everything in the world,
 `min(Z_A + Z_B / SZ, Z_C / SZ)` (`gs_depth.h`, `zval_sz`): the EE's polygons
@@ -201,6 +315,38 @@ few places a key; a second lookup of the same batch may take the first one's.
 A wall had its neighbour's texture for a picture that way
 (`tools/tests/host_gs/materials.py`).
 
+**Sets of materials that are kept (`VufHead`, gs_vu1_far.c).** The finished quadwords of
+a batch's materials stand over any number of pictures, as long as `s_page_epoch` does. So
+whoever moves, replaces or gives away something in the texture area counts that epoch up
+(all of today's do); whoever adds something a material depends on puts it in the key
+(`vuf_head_is`). Palettes are asked for at every use. A picture's first use of a set says
+what a look-up would have said: its slots, pages and levels are of this picture
+(`vuf_head_touch`). EDGE SMOOTHING's replay and the choice of a victim go by that. Only
+sets with all their levels are kept, or one that was made too early would stay blurred
+or sharp. `materials.py` draws every kept set a second time without them and compares.
+
+**One ground for both pictures of a tick (`g_ground`, far_terrain.c).** With FRAME RATE 60
+the picture between is made first, and the tick's own camera is known by then
+(`g_tick_view`). The picture between picks the tiles that either camera sees and works out
+both sets of places; the tick's own takes the lists as they are. So:
+
+- what is decided once holds for both cameras: whole or cut, faded or not, where a tile
+  changes from the near program's depth to the far one's. The one thing that is the
+  picture between's alone is the palette band of a near tile's quads (half a tick's flight);
+- the lists are only taken if everything they came from is the same (`GroundKey`: camera,
+  map, models, settings, haze, bands). Whoever adds something that chooses or changes
+  tiles adds it there;
+- the lists live in arenas of their own (`GROUND_ARENA`, two, in turn by list and not by
+  picture buffer). `display_begin_ground` waits until nothing reads the older one;
+- a tile's place for the other camera is exact, to the word, with what that camera would
+  have worked out alone (`render_dense.c`, `two_cameras`).
+- the far land and its cliffs go the same way (`far_mesh`, `far_mesh_again`): the rows take
+  what either camera sees, a cliff's face stays if either sees it from in front, and for the
+  second picture only the places move by the way between the cameras. They move where they
+  lie, since a picture's table has been drawn before the next one's is made: whoever defers
+  the walk over the table copies them first;
+- a picture that cannot take the lists and makes its own begins a new arena first.
+
 **What the GS can be given.** A vertex register holds 4096 texels with the
 window's offset (2048) in the middle, and what goes past its end comes in at
 the other side: a line to a point 600 texels left of the screen ended on the
@@ -258,22 +404,53 @@ the same picture twice. It only sees what its RAM images lead to. A test build
 looks at every picture between of a real run: `between check:` in the log names
 each word of the game's RAM that was not put back.
 
-**A world that is drawn more than once.** With EDGE SMOOTHING the packets
-between `gsb_world_begin` (gpu.c) and the HUD's entry are queued two or four
-times (`gs_samples.c`). So, in the world:
+**A world that is drawn in bands.** With EDGE SMOOTHING the screen is drawn in two
+(2X) or four (4X) bands of whole GS pages, one after the other. The packets between `gsb_world_begin`
+(gpu.c) and the HUD's entry are queued once a band (`gs_samples.c`), and every primitive in them is given to
+the GS once a sample, each time at another place: a *place* is a packet with XYOFFSET, SCISSOR and FRAME
+(`s_world.place` quadwords; of context 1 too if GROUND DETAIL draws with it). The samples of a band lie under one another in W and in the one depth
+buffer; then they are averaged into the picture. The last sample is drawn into the picture itself, if
+`s_world.direct`: its rows there are the band's own, and nobody else may have those in the depth buffer (`sample_slot`).
+So, in the world:
 
 - a packet may lean only on what the same world set before it: a new register
   shadow, or a new note of what VU1's memory holds, is forgotten in
   `gsb_world_begin` with the others;
+- a VU1 program kicks what it made once a place: the loop begins at `VU_PLACES` + 1, finds each next place by the
+  address in the tag of the one before (bits 32 to 45, which the GIF does not read), and ends at the address in `VU_PLACES`.x. Outside a kept world there is one, empty place (`places_none`). Five programs, one rule:
+  a new one has the same loop;
+- a call to VU1 names the bands it can reach (`gs_bands.h`), and is over after seven instructions in the others.
+  The word may name a band too many, never one too few: `BANDS_ALL` where nothing is known. `screen_bands` in
+  ps2_runtime_regression.py tries the boxes at random;
+- what the EE gives the GS itself (sprites, lines, clouds, polygons) is read once a sample, by reference.
+  Such a piece has to bring all the state its primitives need, so whoever draws that way calls
+  `draw_begin()` **before** it looks at any state shadow;
+- XYOFFSET, SCISSOR and FRAME are the places' and the world's: only `hires_bind` writes them, and `world_frame`
+  where a mask is wanted (it notes where, since a world that cannot be repeated goes to the picture itself). With `s_world.direct` every
+  place brings FRAME, so nothing in the world may mask colours by it: what writes depth alone fails the alpha test (`gsb_z_frame`).
+  Another draw area inside the world (a scene between bars) has places of its own (`world_view`), three a world;
+- the picture so far is in no one place. Who wants to read it as a texture asks for each sample's own
+  (`world_screen`: the engines' heat haze) in context 1, or gives the bands up (`world_spoilt(SPOILT_VIEW)`);
+- in an emulator (`s_world.turns`) there are no bands: each sample is the whole picture, drawn in W (the last of two in the picture), by
+  the same packets with one place instead of two or four. So nothing may count on W holding all samples, on the picture being
+  untouched before the last turn (with four it holds the average so far), or on a band's rows; ask `s_world.places` how often a packet goes to the GS;
+- a world in which nothing was drawn is no world: it is dropped, and the picture stays as it was (`s_world.drawn`, set by `hires_bind`);
+- a texture that is a picture (W, a target) is named in TEX0 by the page where that picture begins, never by one further
+  down: move the sprite or its coordinates instead. PCSX2's hardware renderers find nothing at the other page (test `average`);
 - whoever overwrites a texture, a palette or a row of the VRAM image in GS
   memory calls `world_reuses` or `world_spoilt` (gs_core.c), or the second
-  pass reads the new one from the start;
-- what a packet reads in place stays as it is until the last pass has gone
+  band reads the new one from the start. What there is of the world is then drawn once, without smoothing;
+- what a packet reads in place stays as it is until the last band has gone
   (`s_ref_seq`, by arena);
-- XYOFFSET_2 of a target is written by `hires_bind` alone.
+- once `world_end` has run, `PLACES` is the next world's: nothing may open a piece of packet before the world is over
+  (`gsb_world_again`). A piece with the other world's count of quadwords stops the GIF for good; split screen has two
+  kinds of places, and hung there;
+- each band's places are worked out when the world begins (`s_moves`, twice: one world may still be
+  drawn while the EE writes the next) and copied to where packets and VU1 read them by the interrupt that
+  starts the band's first packet (`world_move`), past the cache.
 
-`flight_passes.py` tests it: the passes in one place, everything drawn compared
-with all it depends on.
+`flight_passes.py` tests it: every band and sample the whole picture in one place, everything drawn compared
+with all it depends on, and every piece read again with its first time.
 
 **Projection and rounding.** Everything the EE projects goes through one
 place, `geom_project` and `geom_project3` (`game/logic/geom.h`,
@@ -350,15 +527,22 @@ haze is in the colours of its corners. A page's `version` moves when what is on 
 The last two of the eight pages, and palettes 64 to 79 of the 128, are the players' own, when they fly
 an ace's aircraft (`logic/skins.c`); `wing_planes.c` hands out the others.
 
+**VU0 and the scratchpad.** VU0 is used in macro mode only, and nobody's registers outlive his own piece of assembler:
+load what you need. A test build works out the bands on the FPU as well and counts differences (log: `bands on VU0`).
+The terrain walk's part of the scratchpad (0400-24FF) is free outside the walk, and `block_copy` goes through it.
+
 **VU memory and microprograms.** `vu1_tris` row 2 is (su, sv, 16, 16384):
 S and T per texel are per batch (`gsb_vu_open`), a PS1 page 1/256, a cached
 image its own size. Micro memory: tris 0, far 512,
-mesh 1024, land 1152, clip 1288 to 1889 of 2048 (`gs_vu1.c`). Data
-memory is 1024 qwords; each `.vsm` header lists its layout. The loops of
-`vu1_mesh.vsm` and `vu1_land.vsm` are generated: change the operations in the
-comments and run `tools/vu_loop.py` over the file (selftest.py compares).
-Their overlapped loops store two records of rubbish in front of the first
-real one. `vu1_mesh.vsm` takes whole-number positions: a map's baked cliffs
+mesh 1024, land 1152, clip 1288 to 1923 of 2048 (`gs_vu1.c`). Data
+memory is 1024 qwords; each `.vsm` header lists its layout. All keep off 949 to 969 (the samples' places)
+and 1022, 1023 (the picture's bounds, or the band's). The loops of
+`vu1_mesh.vsm`, `vu1_land.vsm` and `vu1_far.vsm` are generated: change the operations in the
+comments and run `tools/vu_loop.py` over the file (selftest.py compares), then
+`tools/tests/vu_compare.py` against the version before. Overlapped loops store
+records of rubbish in front of the first real one: two in the first two programs, three in
+`vu1_far`, where they fall on the last material (138 to 140) and it puts that back.
+Of two writes to one register in one cycle the hardware keeps the upper instruction's. `vu1_mesh.vsm` takes whole-number positions: a map's baked cliffs
 (`FlQuad`) are 16-bit corners about their tile, and the VIF adds the tile's
 place while it unpacks them (`far_patch_runs`: STROW, STMOD 1). STMOD goes
 back to 0 after the last run: every other UNPACK relies on it.
@@ -442,58 +626,55 @@ A lighting cache epoch covers one native Lit list under one set of lights
 on the EE: pointers to it and to `u32` do not mix). Host tests build the
 same files; type sizes are asserted where host and EE could differ.
 
+### Adaptive Pages
+
+Whole pages, with selected 128×128 regions of them where pages keep being
+evicted. Terrain always uses whole pages. Only selected materials defer the
+ordinary page lookup.
+
+* `gs_adaptive.h` tracks 64 indexed page identities. Once evictions start,
+  check every vertex against the first quadrant's one-texel inset
+  (1..126 or 129..254 per axis), including later draws. Admit a single
+  quadrant after three stable observations, evictions in two observed
+  pictures and a pressure score of at least three. Each picture with an
+  eligible eviction adds one to the score up to eight, quiet pictures
+  subtract one down to zero. A resident full page finishes its lifetime.
+* `gs_adaptive_bind.h` permits two allocation attempts per picture. Prefer
+  free subranges, vacant slots, cold same-size compact entries and finally
+  idle single pages. Skip material pins. Never displace live mip blocks.
+  A 4-bit quarter costs 32 GS blocks, an 8-bit quarter 64. Terrain, fast
+  world quads and unmeasured native streams retain whole pages. Framebuffer
+  and replacement bindings keep precedence.
+* Check both source tile generations and GS ownership, the record
+  generation, origin, size and depth. Keep ordinary CLUT changes and the
+  existing image coordinate transform. A bad fit, change or allocation
+  failure uses Pages immediately and holds off retries for 12 pictures.
+  A valid hit can survive falling pressure. Current-picture compact draws
+  stamp the image record so retiring it invalidates a captured world.
+* The ordinary flight heartbeat counts compact uploads, bytes, reuses,
+  and holds due to low pressure, quota, a full hit or lack of room.
+  Cache resets preserve these interval totals.
+  Scripted builds check compact source coordinates and ownership.
+  Any mismatch logs a GS check and selects the full page. Zero
+  loads and hits exercise only the full-page path.
+
 ## Testing
 
-Three independent masks live in `AC3EXT.CFG`. The numbers below are decimal.
-The [settings table](../game/logic/settings.c#L93) defines the limits and
-[platform settings](../game/platform/ps2/settings_store.c#L97) applies the masks.
-
-| Key | Default | Accepted values | Active controls |
-| --- | ---: | --- | --- |
-| `render_batch` | 127 | 0–127 | 1 detail context, 2 wide and local VU grouping, 4 wider near search, 8 wider detail search, 16 neutral detail, 32 material deltas |
-| `native_batch` | 31 | 0–16777215 | 1 mip lanes, 2 topology and bounds, 4 compact spans, 16 load preparation. See the table below for comparison bits. |
-| `render_recovery` | 0 | 0–127 | 1 and 2 terrain, 4 texture policy, 8 remap, 16 extra probes, 32 sky weighting with `smooth_sky=1` |
-
-`render_batch=63` and `127` activate the same six controls. For a reference
-comparison use `--batch 0 127` and `smooth_sky=0`. Bit 64 is unused in both
-`render_batch` and `render_recovery`. It remains meaningful in `native_batch`.
-A settings echo confirms parsing only. Check path activity separately.
-
-The [comparison harness](../tools/tests/harness/RENDER_AB.md) accepts
-`--native` through 16777215. Select one scene and `--fields` to check a sequence.
-Check real path counters even when the file comparison passes.
+There are no renderer switches. What was proven on trial is built in since
+1 January 2027, and the trial's other half is gone: `texcache`, `native_batch`,
+`render_batch`, `render_recovery`, `layer_rules`, `emotion_pool`,
+`renderer_stages` and `renderer_policy` in an old `AC3EXT.CFG` are ignored. The
+reference for a comparison is an older build, not a setting. `render_ab.py`
+gives builds from before that day the values that are built in now (`RETIRED`).
 
 - `tools/tests/harness/render_ab.py BASE CAND OUT` (both TEST_SCRIPT builds)
-  with VIEW DISTANCE extended and `--distance normal`; exact match expected.
-- A switch matrix: build the candidate with chosen switches changed (a
-  throwaway worktree, `sed` on the initialisers) and run one scene against
-  the A/B baseline. Off/on per stage and pairs of stages.
-- Frame time: normal builds and the console only (test builds carry checks
-  and run at about two thirds of the speed).
-
-## Native batch
-
-The following comparison bits restore older behaviour or select a diagnostic
-path. Entries marked free have no current effect. The default 31 includes the
-retired bit 8. In particular, 28 omits both mip lanes and topology.
-
-| Value | Brings back | Now | Files |
-|---|---|---|---|
-| 32 | the coarse far land's cell rule | bit 2 below | far_mesh.c |
-| 64 | mip lanes taken from pages still in use | below | gs_imgcache.c |
-| 256 | the far land of 214310b | banks from the tiles' faces, rings owned tile by tile, the view's window baked first | far_mesh.c |
-| 2048 | a set of mip levels for each page and palette | one for each layer of a page | gs_mip_cells.c |
-| 4096 | each terrain model's materials numbered on its own | the map's tables of eight | far_terrain.c, gs_vu1_far.c |
-| 8, 8192, 16384 | (free: the PS1 GPU's command parser and its walk of ordering tables, gone) | | |
-| 128, 32768, 524288 | (free: what the EE projected and cut up as the PS1 did, gone) | | |
-| 512 | EDGE SMOOTHING's passes all in one place: the picture must be the one of a single pass | a part of a pixel apart | gs_samples.c |
-| 1024 | EDGE SMOOTHING's memory map, but one pass | two or four | gs_samples.c |
-| 65536 | a packet waits for the one before it and for the blank | packets queue | gs_core.c, gs_display.c |
-| 131072 | (free: sound uploads waited for, gone with the sound module of our own) | | |
-| 262144 | the fog's palettes copied for every band | noted | gs_fogpal.c |
-| 1048576 | the near ground band by band | by safe interval (legacy all at once with layer bit 2 clear) | gpu_hooks.c |
-| 4194304 | VU1's tiles a fade level at a time, then by table | by table | far_vu.h |
-| 8388608 | packets through the data cache | whichever of the two is faster | gs_core.c |
+  with VIEW DISTANCE extended and `--distance normal`. An exact match is
+  expected, or an explanation of every pixel: a piece of canyon wall that went
+  missing on 1 January 2027 was first taken for a harmless change of order.
+  Look where the differences lie, not only how many there are.
+- Check real path counters even when the file comparison passes.
+- Frame time: `tools/tests/flight_cost.py` for the EE, `harness/gs_cost.py` for
+  the GS, and the console. PCSX2 times neither.
 
 ### The picture's tables
 
@@ -530,46 +711,81 @@ A change to a producer is checked with `tools/tests/flight_compare.py`,
 which runs it on the host against any older revision, and a change to the
 list with `tools/tests/render_list.c`.
 
-Bit 1 enables
-terrain mip lanes in both cache modes when mipmaps is on. The base page
+### Mip lanes
+
+With mipmaps on, the base page
 is pinned first. Each 128-block slot fits three chains at offsets
-(32j, 96+8j, 120+2j) for j=0..2. Never claim a pinned slot, a base page
+(32j, 96+8j, 120+2j) for j=0..2. Each of the nine starts has
+one record. Track ownership per pair of blocks. An empty, disjoint lane
+can be filled beside a pending chain, even in a pinned slot. Never evict
+a pinned owner, a base page
 drawn in the last eight frames or a chain drawn in the last eight frames
 (`MIP_IDLE_FRAMES`, gs_imgcache.c; the frame starts are kept in
 `s_frame_clock`, gs_texcache.c). Mips are optional, base pages are not:
 with no such room the pair is drawn without levels, the same way each
-frame, until a lane goes idle. The older rule (a page not drawn yet this
-frame, a chain idle two frames) converted pages the frame still needed:
-the page came back through the page cache (GS-resident tiles, so target
-readbacks), whose LRU dropped a mip slot, and the next frame built a
-chain again (the city: ~290 rebuilds and up to 2,277 readbacks per 600
-fields). Value 64 restores that rule. Base textures can reclaim the slot. The memo checks the four source tile versions and
-the palette tile even within a field. In Images mode only the first
-12 cold rectangle requests per field search for new storage. Later
-requests use the full page. Zero restores the previous admission policy.
+frame, until a lane goes idle. (An older rule took a page not drawn yet this
+frame or a chain idle two frames: the page came back through target readbacks,
+whose LRU dropped a mip slot, and the next frame built a chain again. In the
+city that was ~290 rebuilds and up to 2,277 readbacks per 600 fields.)
+Base textures can reclaim the slot. The memo checks the four source tile versions and
+the palette tile even within a field.
 
-Bit 4 uses the exact number of four-quad cells. Each size partitions
+On the smoothed 480-line map with mip lanes enabled and both bloom and
+light shafts off, keep W at GS pages 240..319. Stage CT16 in 256×64 tiles
+at 320..323, palettes at 324..327 and 24 texture slots at 328..423.
+Reservations come out of those slots as before. Keep the smoothed
+replacement quota unchanged. Split uploads with room for transfer padding
+and derive pitch and TEX0 from the installed map. Map changes retire
+targets and invalidate cache and register state.
+
+The smoothed 480-line mip map retains 24 slots with those
+effects too. The HUD boundary calls `gsb_world_again` before `gsb_post_world`.
+W is scratch only after all resolve reads have been queued on the same
+ordered stream, or if no replay is needed. A TEXFLUSH precedes the write.
+Post uses pages 240..255 at a fixed 512×128 CT16 pitch. Transfer staging
+remains 256×64. The next accumulation overwrites W before reading it.
+Reject a recording or spoiled outstanding state and count it as busy.
+Other display maps keep full staging (512×128, 21 slots).
+
+A wide page can supply space only after empty slots,
+free or cold lanes and idle single pages fail. Check the head's age,
+alignment, every tail's owner and every pin. Retire the entire span and
+invalidate its base memos together. The three mip records must belong to
+one lane in one slot. Stamp and pin that slot once. Keep source versions
+and epoch checks on positive and negative entries. A shared layer has
+its own memo index and its version covers cell assignment and colours.
+Cancel any outstanding scratch job on map entry, even on a failed allocation.
+Publish refreshes only when all three levels are ready.
+
+For enabled `page_mips` calls, add `mip_memo_hits` to `mip_asks` to obtain
+total requests. This excludes material reuse that bypasses the function.
+`mip_missing` counts base-only returns. Its components are pressure plus
+pressure repeats, pending, early fog, pinned and deferred. Deferred covers
+the raw build quota and priority postponements, including their retries.
+A repeated pressure refusal performs no new lane search.
+
+### Terrain on VU1
+
+Spans use the exact number of four-quad cells. Each size partitions
 a pin word into fixed disjoint lanes. A match still checks all tags.
-Bit 16 moves the map grid scan into mission setup. Bit 2 expands the
+The map's grid is scanned in mission setup. The bounds expand the
 near clipping guard and far side planes for models exceeding the old
 sphere. The bounds depend on geometry only. Defer all texture reads
 to the world pass. Both lists retire before a grid reset as before.
 
-Bit 2 also preserves mixed far cells on the baked VU1 path. Classify
+Mixed far cells stay on the baked VU1 path. Classify
 empty tiles and multi-height footprints in both grid orientations. Omit
-morph across mixed cells. A zero-column strip uses the same arena's idle
-mesh buffer and carries a vertex count in skip. Emit it in row order
-between LAND strips using the shared projection and haze constants. Join
-adjacent strips only with degenerate vertices. A failed patch commits no
-vertices. On strip exhaustion retry the whole unsubmitted grid without
-patches. The topology counters distinguish patch, fallback and full.
+morph across mixed cells. A zero-column strip carries runs of baked faces
+(`FarPatchRun`): VU1 reads their corners and sides by reference. Emit it in
+row order between LAND strips using the shared projection and haze constants.
+A failed patch commits nothing. On strip exhaustion retry the whole unsubmitted
+grid without patches. The topology counters distinguish patch, fallback and full.
 Keep the traversal axis through a 0.045 direction deadband independently
 for single, upper and lower views. Reinitialize on a new map generation.
 Keep the diagonal independent of camera sign. Cold and fade paths still
 use the height field.
 
-For baked topology with `g_land_rules` and `g_land_banks`, `fl_cells`
-emits rows from the ends toward the camera column. Rings 0 and 1 can
+`fl_cells` emits rows from the ends toward the camera column. Rings 0 and 1 can
 use real tiles. The patch cap is 9600 vertices. On exhaustion retry with
 a nearer depth limit up to four times before the whole-grid fallback.
 Each view retains its own limit and can expand it by half a tile once
@@ -581,9 +797,6 @@ Ghosts of the Past has wall skirts reaching +4096 with water at +16
 (y down). `fl_cut` intersects bank faces with +32 (`FM_UNDER`) where
 possible. Fully submerged faces are omitted. Check bends as well as
 straight flight, including runs where `land banks` reports limit cuts.
-Adding 256 to a mask without that bit restores the older bank path.
-That path clamps skirt vertices and uses smaller patch budgets.
-Bit 32 independently restores the older land rules.
 
 While the initial bank window is unfinished, the first 30 bake ticks
 budget 14 ms each and subsequent ticks budget 3 ms. Once that window
@@ -592,18 +805,21 @@ total frame includes other work. These are scheduling budgets, not
 measurements. Inspect `far land pending`, `far slow frame`, the bake
 peak and the heartbeat counters on a scripted build.
 
-Bit 4 also retains exact overflow ranges in the tail of each arena.
+**One store of varied tiles.** TERRAIN VARIETY's copies of a tile (other corners
+of the texture, other shades) are made once and read by both pictures of a
+tick: 1,024 tiles over 2,048 blocks of four quads. A tile is found by place, model,
+level and generation. Blocks that the last two pictures used are never taken.
+What has no place goes to the tail of its picture's own arena, and the
+exact ranges there are kept:
 Compare full model, level, generation, coordinates, count and start
 against the immediately preceding far pass on the same buffer. Keep
 the maximum extent of near writes across intervening pictures. A hit
 saves the variation loop, copy and any otherwise clean writeback.
 Script builds compare every retained quad with freshly varied words.
 
-With smooth_sky=1, split the two dark gradients in proportion to their
+With SMOOTH SKY, split the two dark gradients in proportion to their
 RGB changes in sky space. Preserve both endpoints, the minimum width,
-flash attenuation and the original draw sequence. Keep smooth_sky=0 as
-the reference. The scripted --native comparison must confirm both masks
-from the game log before comparing RAM, VRAM and targets.
+flash attenuation and the original draw sequence.
 
 ### What a polygon says of its corners
 
@@ -623,7 +839,7 @@ A producer that projects its corners keeps them as `Corner`
 lies beside them (`corner_beside`). Corners at steps from one projected
 point share its fraction (`dr_fine`).
 
-### Mip levels of terrain pages (value 2048)
+### Mip levels of terrain pages
 
 A level holds palette indices chosen from the colours of the palette it is
 shown with. `terrain_prepare_levels` tells the renderer every quad of the
@@ -636,87 +852,36 @@ every frame does not count, new ones do after `MPL_SETTLE` frames. The work
 is one slice a frame (`MPL_SLICE`), one layer at a time, and nothing else
 may use `s_mp_page` and `s_mp_lv` meanwhile (`s_mpj.layer`).
 
-### Material tables of the map (value 4096)
+### Material tables of the map
 
 `plan_tables` packs each model's own materials into one of up to 62 tables
-of eight when the map loads. A quad's id is its place in the model's table;
+of sixteen when the map loads (`FAR_VU_MATS`, what VU1's memory holds). A quad's id is its place in the model's table;
 `FarVuTile.table` names it, the renderer reads `FarVuFrame.tables`. A model
-with more than eight materials or a translucent one has no table and keeps
-its place in the order. A map of eight materials or fewer has none: all its
+with more than sixteen materials or a translucent one has no table and keeps
+its place in the order. A map of sixteen materials or fewer has none: all its
 tiles share the frame's.
 
 This is the second thing that reorders (see Order above): with the Z buffer
 on, the tiles waiting at one entry are drawn in `far_vu_order`: those that
 fade out first, a tile's size of depth at a time from the far end, table by
 table in each; then the opaque ones by table; then the tiles without one.
+A call that has both kinds blends whole: an opaque tile in it is drawn at 127/128
+of its weight, at most one step of 31 from the exact colour. Calls of their own
+would cost 0.5 to 0.8 ms a tick over the city.
 The second view's tiles follow the first's. Nothing crosses an entry, so
 the palette copies keep their place.
 
-## Recovery comparisons
+## Smaller rules
 
-The original comparisons used 504c686. Use the current mask table above for new runs.
-
-`render_recovery` defaults to 0 and is independent of `native_batch`.
-For topology with the current land rules, bit 1 preserves supported low
-flat land at a steep shared corner. Bit 2 treats a completely back-facing
-baked patch as consumed without drawing a substitute quad. Invalid faces
-and budget failures still take the counted fallback. Each is a visual
-experiment for Ghosts of the Past in Mission Simulator. Compare 0, 1, 2
-and 3 with native_batch=30, mipmaps=0 first. All modes allow negative
-border strip starts, even -1. No distance or near-pass change.
-
-Recovery bit 4 ranks repeated deferred Pages requests for the next frame's
-one chain attempt. Only the current stable lane policy uses the hint.
-All resident lookups still run. The hint expires after one frame, may
-miss after a hash collision and never permits eviction. The same bit
-also bounds cold Images searches to 12 when mip lanes are disabled.
-All miss records now match four page generations and the palette tile,
-including a palette returning to a resident chain within a frame.
-Scripted mip verification reuses page scratch only after the upload copy.
-
-Recovery bit 8 permits resolving a last local tile's conflicting material
-IDs against the combined table. It needs render_batch bit 2 and a single
-group at the conservative chunk bound, including 12 for near detail.
-Fade, format, origin space and eight material slots stay hard boundaries.
-The CPU edits only the inline VIF copy, preserving cue indices and order.
-No REF can point to the temporary map. Monitor VU tail remaps joined/split.
-
-Recovery bit 16 doubles wide probes only when all normal candidates are
-occupied by live picture lists. Additional lanes use the same pin words,
-alignment and span validation. No cache grows. Far land counts patches
-known to exceed the current ring budget before closing an open strip,
-including its pending descriptor. Empty cells still terminate the strip.
-The counters distinguish recovered near and detail addresses, exhausted
-searches and bypassed patch attempts.
+A tile that is split by fog band says in `material_mask` exactly the materials
+each piece names, with as many bits as `FAR_VU_MATS`. VU1 is sent only those: a
+bit that is missing is a quad that is not drawn.
 
 Drawing state in GR_STATE is a register selector and its 24 payload bits.
-
-Recovery bit 32 requires smooth_sky=1. Weight absolute R/G/B changes
-3/6/1 and attenuate on combined contrast so a flat band can give space
-to its neighbour. No palette, fog or primitive changes. For geometry
-comparisons use the mission id, last far camera, Q12 direction and tick.
-The camera is a view sample, not the player spawn.
 
 A scripted mission override must log the requested internal mission ID.
 A missing or mismatched load invalidates the run before image comparison.
 
-Under recovery bit 2 the baked cliff table tags a non-planar face in
-the high bit of its first index. Clear the tag before addressing vertex
-memory. Test strip triangles 012 and 213 separately. A hidden half
-duplicates the adjacent endpoint before stitching. Keep the four-vertex
-stride, shared diagonal and original model intact. Fold tests and partial
-results count decisions, including attempts later lost to the budget.
-
-Images uses page identity as well as absolute texel bounds for a polygon
-memo. A minimum U or V of 256 requires wrapping and therefore the page.
-An exclusive end of 256 is valid. Under recovery bit 4, a 64-entry index
-table may bypass a cold search only for an exact, live rectangle and
-depth. Validate the tile versions as usual. This table owns no GS memory.
-A failed allocation uses the page and may retry next frame. The new
-per-window counts are resident hits, edge redirects and no room.
-
-In scripted builds every joined group with a remapped tail checks the
-finished inline packet. Recompute indices byte by byte, compare UV and
-colour words unchanged, then resolve each emitted ID against the source
-page, palette and operation. Check the depth cue and final length too.
-Compare the check count with remap joins and reject any nonzero bad count.
+A new mip layer can be generated directly in its reserved, unpublished
+buffer. Keep the staging comparison when refreshing an existing layer.
+Reuse the current palette snapshot for the same build.

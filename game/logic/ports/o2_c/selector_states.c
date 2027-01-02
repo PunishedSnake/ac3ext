@@ -13,7 +13,9 @@ u32 o2_selector_description(void)
 {
     const u32 menu = mem_r32(K_MENU);
     put_box(mem_r32(menu + 8), 0x60000000u, dr_pt(0, 29), dr_pt(132, 318));
-    s32 aircraft = mem_r16s(menu + 0x1E0 + 2 * mem_r32(menu + 0xC0));
+    const u32 index = mem_r32(menu + 0xC0);
+    s32 aircraft = o2x_free_hangar() ? (s32)o2x_hangar_base(index)
+                                   : index < 64 ? mem_r16s(menu + 0x1E0 + 2 * index) : 1;
     if (aircraft <= 0) aircraft = 1;
     if (aircraft >= 37) aircraft = 36;
     o2_text_font(7);

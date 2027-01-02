@@ -29,6 +29,7 @@ __attribute__((weak)) void display_retire_geometry(void) {}
 __attribute__((weak)) void photo_storage_ready(void) {}
 __attribute__((weak)) FILE *storage_open(const char *name) { (void)name; return NULL; }
 __attribute__((weak)) void display_begin_world(u32 ot, u32 buf) { (void)ot; (void)buf; }
+__attribute__((weak)) void display_begin_ground(u32 arena) { (void)arena; }
 __attribute__((weak)) void display_far_written(void) {}
 __attribute__((weak)) void display_far_range(const void *p, u32 bytes) { (void)p; (void)bytes; display_far_written(); }
 __attribute__((weak)) void display_view_h(s32 h) { (void)h; }

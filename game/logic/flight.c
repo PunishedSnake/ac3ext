@@ -63,9 +63,11 @@ void surfaces_chase(u32 surf, s32 a, s32 b, s32 c, s32 thr)
 void stick_integrate(u32 stick, u32 ctl, u32 surf, s32 pitch, s32 yaw, s32 roll, s32 thr, s32 lp, s32 ly, s32 lr, u32 sh_p, u32 sh_y, u32 sh_r)
 {
     mem_w16(surf + 6, ((u32)((mem_r16s(stick + 6) + 4096) >> 1)));
-    mem_w16(stick, mem_r16(stick) + ((u32)(pitch >> sh_p)));
+    /* Zero shift selects a position input. The flight model itself
+     * accelerates and damps the aircraft's angular rates. */
+    mem_w16(stick, sh_p ? mem_r16(stick) + (u32)(pitch >> sh_p) : (u32)pitch);
     mem_w16(stick + 2, mem_r16(stick + 2) + ((u32)(yaw >> sh_y)));
-    mem_w16(stick + 4, mem_r16(stick + 4) + ((u32)(roll >> sh_r)));
+    mem_w16(stick + 4, sh_r ? mem_r16(stick + 4) + (u32)(roll >> sh_r) : (u32)roll);
     mem_w16(stick + 6, mem_r16(stick + 6) + ((u32)(thr >> 5)));
     void lim(u32 at, s32 l) {
         if (mem_r16s(at) < wrap_neg(l)) mem_w16(at, ((u32)(wrap_neg(l))));
@@ -299,7 +301,7 @@ static void highg_update(s32 pull)
 }
 
 /* 80072938 */
-void player_controls(u32 e, u32 fp)
+bool player_controls(u32 e, u32 fp)
 {
     
     GUEST_FRAME(f, 40);
@@ -308,15 +310,16 @@ void player_controls(u32 e, u32 fp)
     if (mem_r32s(pad + 8) < 0 || (g_missile_cam && !g_seat)) {
         highg_update(0);
         controls_level(e, mem_r32(K_CTL_STICK), mem_r32(K_CTL), mem_r32(K_CTL_SURF), 0);
-        return;
+        return false;
     }
     if (easy_controls()) {
         controls_novice(pad, mem_r32(K_CTL_STICK), mem_r32(K_CTL), mem_r32(K_CTL_SURF), e, fp, mem_r32(G_PLAYER));
         highg_update(mem_r16s(mem_r32(K_CTL) + 4));       /* (a turn there pulls by itself) */
-        return;
+        return false;
     }
-    controls_standard(pad, mem_r32(K_CTL_STICK), mem_r32(K_CTL), mem_r32(K_CTL_SURF));
+    const bool radial = controls_standard(pad, mem_r32(K_CTL_STICK), mem_r32(K_CTL), mem_r32(K_CTL_SURF));
     highg_update(mem_r16s(mem_r32(K_CTL) + 4));
+    return radial;
 }
 
 void scale_by_speed(s32 speed, u32 at, u32 fn)

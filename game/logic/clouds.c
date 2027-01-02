@@ -329,6 +329,31 @@ static u32 field(const Light *l, u32 layer, Cloud *list, u32 n)
     return n;
 }
 
+/* How much cloud there is about a place in the world (three words, 1/4096 units):
+ * 0 outside, above 1 well inside, by the same rule that whitens the picture with
+ * the eye in one. Of the clouds the last picture had, out to k_reach from it. */
+float clouds_about(u32 pos)
+{
+    float deep = 0;
+    if (!s_made) return 0;
+    const float at[3] = { (float)(mem_r32s(pos) >> 12), (float)(mem_r32s(pos + 4) >> 12), (float)(mem_r32s(pos + 8) >> 12) };
+    for (u32 layer = 0; layer < 2; ++layer) {
+        const Sky *const s = &s_sky[layer];
+        if (!clouds_take(layer) || s->map != g_map_generation) continue;
+        const float tall = k_tall[layer], much = layer ? 0.62f : 0.96f;
+        for (const Place *p = s->at; p < s->at + s->n; ++p) {
+            const float x = p->x - at[0], y = p->y - at[1], z = p->z - at[2], ball = 1.5f * p->size;
+            if (AC3_ABS(x) > ball || AC3_ABS(z) > ball || AC3_ABS(y) > ball) continue;
+            const float sx = p->g >> 24 & 1u ? p->size : -p->size, sz = p->g >> 25 & 1u ? p->size : -p->size;
+            for (const Lump *m = s_shape[(p->g >> 16) % SHAPES], *const end = m + LUMPS; m < end; ++m) {
+                const float dx = x + sx * m->x, level = y / tall - m->y * p->size, dz = z + sz * m->z;
+                deep += much * smooth(1.35f - sqrtf(dx * dx + level * level + dz * dz) / (m->r * p->size));
+            }
+        }
+    }
+    return deep;
+}
+
 bool clouds_hide_sun(void) { return g_setting[SET_CLOUDS] && s_over_sun > 0.55f; }
 
 /* In effects_draw's work: the eye at scratch + 8, the view set. */
@@ -357,9 +382,10 @@ void clouds_draw(void)
 #if defined(AC3_SCRIPTED) || defined(AC3_DEBUG)
     {
         extern void rt_log(const char *fmt, ...);
+        extern u32 g_clouds_lost;
         static u32 s_told;
         __asm__ volatile("mfc0 %0, $9" : "=r"(t1));
-        if (s_told++ % 60 == 0) rt_log("clouds: %u, %.0f us, %.2f pictures of pixels, share %.2f, inside %.2f\n", (unsigned)n, (double)((t1 - t0) / 294.912f), (double)(pixels / 76800.0f), (double)s_share, (double)inside);
+        if (s_told++ % 60 == 0) rt_log("clouds: %u, %.0f us, %.2f pictures of pixels, share %.2f, inside %.2f, about the eye %.2f, by its place %.2f, missiles lost in them %u\n", (unsigned)n, (double)((t1 - t0) / 294.912f), (double)(pixels / 76800.0f), (double)s_share, (double)inside, (double)deep, (double)clouds_about(G_SCRATCH + 8), (unsigned)g_clouds_lost);
     }
 #endif
     if (inside > 0.01f) {               /* in one: white, or whatever they are */

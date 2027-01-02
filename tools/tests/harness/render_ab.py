@@ -14,76 +14,42 @@ HERE = Path(__file__).resolve().parent
 GOLD = HERE.parent / "golden_frames.py"
 SCENES = {"turn": 7300, "dive": 7100, "fire": 7900, "legacy": 6860}
 DEFAULT_SCENES = tuple(SCENES)
-SCENES.update(start=6800, river=6700, mesa=6500)
-LEGACY = "texcache terrain_variety mipmaps far_detail".split()
+SCENES.update(start=6800, river=6700, mesa=6500, city=6300, gorge=6500)
+LEGACY = "terrain_variety mipmaps far_detail".split()
+# Settings that were switches of the renderer until 1 January 2027. A build
+# from before then needs them at what is now built in.
+RETIRED = dict(texcache=1, emotion_pool=15, renderer_stages=8191, renderer_policy=255, layer_rules=15, native_batch=31, render_batch=127, render_recovery=0)
 
 
-def settings(scene, distance, batch=None, native=None, *, mips=None, sky=0, recovery=None, mission=None, cache=None, layers=None):
+def settings(scene, distance, *extra, mission=None):
     cfg = dict(line.split("=", 1) for line in (HERE/"user.cfg").read_text().splitlines()
                if "=" in line and not line.startswith("#"))
-    cfg.update(language="0", language_menu="0", view_distance=str(int(distance == "extended")))
-    if batch is not None:
-        cfg.update(render_batch=str(batch), smooth_sky="0", texcache="0", mipmaps="1",
-                   terrain_variety="2", far_detail="1",
-                   ground_detail="0" if scene == "legacy" else "1")
-    if layers is not None:
-        cfg["layer_rules"] = str(layers)
-    if cache is not None:
-        cfg["texcache"] = str(cache)
+    cfg.update({k: str(v) for k, v in RETIRED.items()}, language="0", language_menu="0", view_distance=str(int(distance == "extended")))
     if mission is not None:
         cfg["research_mission"] = str(mission + 1)
-    if native is not None:
-        cfg["native_batch"] = str(native)
-    if recovery is not None:
-        cfg["render_recovery"] = str(recovery)
-    if mips is not None:
-        cfg["mipmaps"] = str(mips)
-    if batch is not None:
-        cfg["smooth_sky"] = str(sky)
     if scene == "legacy":
         cfg.update({k: "0" for k in LEGACY}, view_distance="0")
+    for pairs in extra:
+        cfg.update(pair.split("=", 1) for pair in pairs)
     return [arg for k, v in cfg.items() for arg in ("--set", k+"="+v)]
 
 
-def validate(out, field, batch=None, native=None, *, mips=None, sky=0, recovery=None, mission=None, cache=None, layers=None):
+def validate(out, field, *, mission=None):
     log = (out/"pcsx2.log").read_text(errors="replace")
     if (out/"AC3LOG.TXT").exists():
         log += "\n" + (out/"AC3LOG.TXT").read_text(errors="replace")
-    if layers is not None:
-        applied = re.findall(r"settings: layer_rules[ \t]+(\S+)", log)
-        if not applied or any(mask != str(layers) for mask in applied):
-            raise ValueError(f"unconfirmed layer_rules {layers} in {out}")
-        # A mask alone doesn't prove we reached flight. Require its heartbeat.
-        counts = re.findall(r"layers: heads peak \d+ resizes \d+ tick runs peak \d+ held \d+ "
-                            r"lost (\d+) native lost (\d+) local fallback (\d+) model peak \d+ full lists (\d+)\b", log)
-        if not counts or len(counts) != log.count("layers: heads peak"):
-            raise ValueError(f"missing or partial flight layer counters in {out}")
-        if any(int(n) for row in counts for n in row) or re.search(
-                r"(?:draw list cumulative pictures |layer order: |near cumulative )[^\n]*?(?:lost|excess tiles) [1-9]", log):
-            raise ValueError(f"draw loss or layer fallback in {out}")
-    if batch is not None:
-        applied = re.findall(r"settings: render_batch (\d+) smooth_sky (\d+)", log)
-        if not applied or any(pair != (str(batch), str(sky)) for pair in applied):
-            raise ValueError(f"unconfirmed batch {batch} in {out}")
     if mission is not None:
         loaded = re.findall(r"renderer mission id (-?\d+)", log)
         if not loaded or any(int(msn) != mission for msn in loaded):
             raise ValueError(f"unconfirmed mission {mission} in {out}")
-    if native is not None:
-        applied = re.findall(r"settings: native_batch (\d+)", log)
-        if not applied or any(mask != str(native) for mask in applied):
-            raise ValueError(f"unconfirmed native_batch {native} in {out}")
-    if mips is not None or cache is not None:
-        applied = re.findall(r"settings: texcache (\d+) mipmaps (\d+)", log)
-        expected = (str(0 if cache is None else cache), str(1 if mips is None else mips))
-        if not applied or any(pair != expected for pair in applied):
-            raise ValueError(f"unconfirmed texcache/mipmaps {expected} in {out}")
-    if recovery is not None:
-        applied = re.findall(r"settings: render_recovery (\d+)", log)
-        if not applied or any(value != str(recovery) for value in applied):
-            raise ValueError(f"unconfirmed recovery mask {recovery} in {out}")
-    if re.search(r"(?:(?:near|terrain detail) cumulative .*?|VU remap checked [0-9]+) bad [1-9]", log):
-        raise ValueError(f"terrain cache or remap mismatch in {out}")
+    for name, row in (("tile victims", r"tile victims: .* bad [1-9]"), ("emotion pool", r"emotion pool: live [^\n]*?bad [1-9]"),
+                      ("post reuse", r"post reuse/busy \d+/[1-9]"), ("draw lists", r"layers: heads peak [^\n]*?(?:lost|fallback|full lists) [1-9]"),
+                      ("draw loss", r"(?:draw list cumulative pictures |layer order: |near cumulative )[^\n]*?(?:lost|excess tiles) [1-9]"),
+                      ("mip memo", r"terrain mip memo checked \d+ bad [1-9]"), ("compact pages", r"adaptive: [^\n]* bad [1-9]"),
+                      ("terrain caches", r"(?:near|terrain detail) cumulative .*? bad [1-9]"),
+                      ("mip levels", r"mip (?:reuse )?check: [^\n]*(?:\blevel(?: \d+)? differs\b|\b[1-9]\d* stale\b)")):
+        if re.search(row, log):
+            raise ValueError(f"{name}: a check failed in {out}")
     if re.search(r"FATAL|gs check:|\b[1-9]\d* differ\b", log):
         raise ValueError(f"runtime check failed in {out}")
     for name, size in (("RAM", 2097152), ("VRAM", 1048576)):
@@ -120,19 +86,8 @@ def run_pair(args):
         fields = args.fields or [SCENES[scene]]
         script = HERE/"scripts"/("TESTPAD_" + ("thr2" if scene=="legacy" else scene) + ".txt")
         targets = []
-        overridden = args.layers or args.native or args.mips or args.sky or args.cache or args.recovery or args.mission_id is not None
-        masks = args.batch or ((127, 127) if overridden else (None, None))
-        for label, elf, mask in (("base",args.base,masks[0]), ("candidate",args.candidate,masks[1])):
-            side = int(label == "candidate")
-            native = (args.native or (None, None))[side]
-            extra = dict(layers=(args.layers or (None, None))[side],
-                         mission=args.mission_id, mips=(args.mips or (None, None))[side],
-                         cache=(args.cache or (None, None))[side],
-                         sky=(args.sky or (0, 0))[side],
-                         recovery=(args.recovery or (None, None))[side])
-            if scene == "legacy" and (args.mips or args.cache):
-                extra.update(mips=0, cache=0)
-            overrides = settings(scene, args.distance, mask, native, **extra)
+        for label, elf, own in (("base", args.base, args.set_base), ("candidate", args.candidate, args.set_candidate)):
+            overrides = settings(scene, args.distance, args.set, own, mission=args.mission_id)
             out = root/scene/label
             out.mkdir(parents=True)
             with tempfile.TemporaryDirectory(dir=root) as tmp:
@@ -143,7 +98,7 @@ def run_pair(args):
                                 "--out",out,"--timeout",str(args.timeout),*overrides], check=True)
             (out/"elf.sha256").write_text(hashlib.sha256(elf.read_bytes()).hexdigest()+"\n")
             (out/"overrides.txt").write_text("\n".join(overrides[1::2])+"\n")
-            targets.append([name for field in fields for name in validate(out, field, mask, native, **extra)])
+            targets.append([name for field in fields for name in validate(out, field, mission=args.mission_id)])
         result = subprocess.run([sys.executable,GOLD,"compare",root/scene/"base",root/scene/"candidate",
                                  "--tolerance","0","--threshold","0"])
         # Pictures-only still requires identical target sets and full mask planes.
@@ -170,35 +125,16 @@ if __name__ == "__main__":
                    help="enhanced scenes only: VIEW DISTANCE")
     p.add_argument("--pictures", action="store_true",
                    help="targets and VRAM only: RAM differs where one side writes packets and the other records")
-    p.add_argument("--layers", type=int, nargs=2, choices=range(16), metavar=("BASE", "CANDIDATE"),
-                   help="compare layer_rules masks (0..15), requiring flight counters and no dropped draws")
-    p.add_argument("--native", type=int, nargs=2, metavar=("BASE", "CANDIDATE"),
-                   help="compare native_batch masks (0..16777215, docs/RENDER_CONTRACT.md), default render_batch 127")
-    p.add_argument("--batch", type=int, nargs=2, metavar=("BASE", "CANDIDATE"),
-                   help="compare two render_batch masks (0..127) with Pages and smooth sky off")
-    for name in ("mips", "sky", "cache"):
-        p.add_argument("--" + name, type=int, nargs=2, choices=(0, 1),
-                       metavar=("BASE", "CANDIDATE"), help="override each side. Cache 0 selects Pages, 1 selects Images. Legacy always uses Pages without levels")
-    p.add_argument("--recovery", type=int, nargs=2, metavar=("BASE", "CANDIDATE"))
+    for name, what in (("--set", "both sides"), ("--set-base", "the first"), ("--set-candidate", "the second")):
+        p.add_argument(name, action="append", default=[], metavar="KEY=VALUE", help="a setting (AC3EXT.CFG) for " + what)
     p.add_argument("--timeout", type=int, default=600)
     try:
         args = p.parse_args()
         if args.mission_id is not None and not 0 <= args.mission_id < 60:
             p.error("mission id must be in 0..59")
-        if args.native and any(mask < 0 or mask > 16777215 for mask in args.native):
-            p.error("each native mask must be in 0..16777215")
-        if args.batch and any(mask < 0 or mask > 127 for mask in args.batch):
-            p.error("each batch mask must be in 0..127")
-        if args.recovery and any(mask < 0 or mask > 127 for mask in args.recovery):
-            p.error("each recovery mask must be in 0..127")
         if args.fields and (len(args.scene or []) != 1 or len(args.fields)>64 or
                             args.fields != sorted(set(args.fields)) or args.fields[0]<0):
             p.error("--fields requires one scene and 1..64 increasing nonnegative fields")
-        for key in ("batch", "recovery", "native"):
-            pair = getattr(args, key)
-            retired = (8|128|8192|16384|32768|131072|524288|2097152) if key == "native" else 64
-            if pair and pair[0]!=pair[1] and not ((pair[0]^pair[1]) & ~retired):
-                p.error(f"--{key} changes only unused bits")
         run_pair(args)
     except (OSError, KeyError, ValueError, subprocess.CalledProcessError) as e:
         sys.exit(str(e))

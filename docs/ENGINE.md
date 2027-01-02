@@ -127,13 +127,13 @@ VU1 does the rest.
 
 | Program | Work | Instructions |
 |---|---|---|
-| `vu1_far.vsm` | whole ground tiles, near and far | 420 |
-| `vu1_clip.vsm` | tiles that reach behind the camera: cut on VU1 | 602 |
-| `vu1_land.vsm` | far land from grids baked when the map loads | 82 |
-| `vu1_mesh.vsm` | the far land's cliffs and odd pieces | 62 |
-| `vu1_tris.vsm` | batches of triangles (models) | 66 |
+| `vu1_far.vsm` | whole ground tiles, near and far | 466 |
+| `vu1_clip.vsm` | tiles that reach behind the camera: cut on VU1 | 636 |
+| `vu1_land.vsm` | far land from grids baked when the map loads | 96 |
+| `vu1_mesh.vsm` | the far land's cliffs and odd pieces | 76 |
+| `vu1_tris.vsm` | batches of triangles (models) | 80 |
 
-All five stay in VU1's memory together (1,232 of 2,048 instructions). The two
+All five stay in VU1's memory together (1,354 of 2,048 instructions). The two
 loops for the far land are overlapped by a tool of our own (`tools/vu_loop.py`):
 36 cycles a vertex instead of 127, and 51 instead of 170, by count.
 
@@ -159,11 +159,15 @@ cache of what the game reads back. In front of it lies a texture cache of up to
 41 slots of 32 KB, which holds the parts of pages that are in use, in the GS's
 native 4- and 8-bit formats.
 
+Under pressure the cache can keep [stable 128×128 quadrants](RENDER_CONTRACT.md#adaptive-pages)
+of pages instead of whole ones. The ground always uses whole pages.
+
 - **Fog.** The original made haze by copying another set of palettes for each
   of 16 depth bands, 40 copies a picture. The port only notes which set is meant
   (`gs_fogpal.c`).
-- **Mip levels** of paletted ground textures are made at load, one set for all
-  the palettes that share a page (`gs_mip_cells.c`).
+- **Mip levels** of paletted ground textures use shared layers. Pairs on
+  a page can share a layer when their cell footprints do not overlap and
+  the palette limits allow it (`gs_mip_cells.c`).
 - **Replacement textures** and maps with pages of their own go through the same
   slots.
 
@@ -179,8 +183,9 @@ native 4- and 8-bit formats.
 | 320 to 423 | texture slots | staging area, palettes, texture slots |
 | 424 to 511 | the texture memory's image, 704 x 512 | the same |
 
-That makes 41 slots of 32 KB, or 21 with EDGE SMOOTHING. 1080i has buffers 576
-lines high and 33 slots.
+At 480 lines, single sampling leaves 41 slots of 32 KiB. EDGE SMOOTHING
+leaves 21 or 24 depending on staging. 1080i has 576-line buffers and
+33 slots. See [layout and reservations](VRAM_FREE.md#gs-memory).
 
 ### 7. What the GS alone does
 
@@ -203,6 +208,10 @@ the picture between is left out, and after four such steps the game stays at 30
 for two seconds or more (`display_room_between`, gs_display.c).
 
 ## Under the game: memory
+
+[Emotion Pool](EMOTION_POOL.md) hands out the EE memory that is needed for a while
+(mip levels, cliffs, disc records, a movie's buffers) and takes it back when the last
+reader is done.
 
 The game's 2 MB of data keep their PS1 addresses, because its data files,
 saves and tables are full of pointers. Three entries of the EE's TLB map them

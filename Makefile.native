@@ -9,6 +9,7 @@ ifndef PS2SDK
 $(error PS2SDK is not set; install the ps2dev toolchain and export PS2DEV/PS2SDK)
 endif
 
+.DEFAULT_GOAL := all
 BUILD   ?= build/native
 ELF      = $(BUILD)/ac3native.elf
 EE_BIN   = $(BUILD)/ac3link.elf
@@ -46,11 +47,15 @@ EE_LIBS    = -lgskit -ldmakit -ldma -lpad -lmc -lpatches -lfileXio -lcdvd -leede
 CODEGEN    = -mno-abicalls -G8 -mno-check-zero-division -ffunction-sections -fdata-sections
 # CONSOLE=1: for real hardware: no log (rt_log sends each line to the
 # serial port and appends it to AC3LOG.TXT as it goes, which can hold the
-# EE up for milliseconds; only rt_fatal still reports, both ways) and no
-# PCSX2 host: device.
+# EE up for milliseconds). Fatal errors still reach serial. RETAIL_LOG=1
+# enables paced measurement on writable media without enabling host:.
 CONSOLE ?= 0
+RETAIL_LOG ?= 0
 ifeq ($(CONSOLE),1)
-HOST_FLAGS = -DAC3_SIO_LOG -DAC3_NO_LOG
+HOST_FLAGS = -DAC3_SIO_LOG
+ifneq ($(RETAIL_LOG),1)
+HOST_FLAGS += -DAC3_NO_LOG
+endif
 else
 HOST_FLAGS = -DAC3_HOST_BOOT -DAC3_SIO_LOG
 endif
@@ -77,6 +82,10 @@ endif
 # SCRIPTED=1: the scripted input and the dumps alone, without a test build's
 # checks: for timing.
 SCRIPTED ?= 0
+# TURNS=1 / TURNS=0: smoothing as in an emulator, or as on a PS2, whatever it runs on (gs_display.c, gs_emulated).
+ifdef TURNS
+EE_CFLAGS += -DAC3_GS_TURNS=$(TURNS)
+endif
 ifeq ($(SCRIPTED),1)
 EE_CFLAGS += -DAC3_SCRIPTED
 endif
@@ -91,7 +100,9 @@ EE_CFLAGS += -DAC3_SCRIPTED -DAC3_PROFILE_GEN -fprofile-generate -fprofile-info-
 EE_LIBS   += -lgcov
 endif
 ifeq ($(PROFILE)$(wildcard $(PROFILE_DIR)/made),use$(PROFILE_DIR)/made)
-EE_CFLAGS += -fbranch-probabilities -fprofile-partial-training -fpeel-loops
+# Training data predates some functions. Let GCC ignore stale counters
+# while keeping compiler diagnostics on for both game and runtime code.
+EE_CFLAGS += -fbranch-probabilities -fprofile-partial-training -fpeel-loops -Wno-error=coverage-mismatch -Wno-missing-profile
 PROFILE_MADE := $(shell cat $(PROFILE_DIR)/made)
 # (GCC looks for a source's counts beside its object)
 COUNTS = @cp $(PROFILE_DIR)/$(<:.c=.gcda) $(@:.o=.gcda) 2>/dev/null || rm -f $(@:.o=.gcda)
@@ -128,8 +139,14 @@ endif
 COLD = game/logic/start_screen game/logic/wing_hangar game/logic/wing_planes game/logic/ports/o2_a/movie_page runtime/src/jpeg
 $(COLD:%=$(BUILD)/%.o): EE_CFLAGS += -G0
 
+# Keep the disc reader's private state in EE RAM. Emotion Pool and the
+# scripted build together would otherwise exceed the scratchpad limit.
+$(BUILD)/game/platform/ps2/disc.o: EE_CFLAGS += -G0
+
 all: $(ELF)
 	$(EE_TOOL_PREFIX)size $(ELF)
+
+$(BUILD)/game/platform/ps2/disc.o: Makefile.native
 
 # The small data lives in the scratchpad (game/platform/ps2/ac3.ld). A loader
 # writes a segment to its (virtual) address by DMA, which cannot go there: the
@@ -155,12 +172,12 @@ $(COLD): EE_CFLAGS += -G0
 $(BUILD)/game/%.o: game/%.c $(FLAGS_STAMP)
 	@mkdir -p $(dir $@)
 	$(COUNTS)
-	$(EE_CC) $(EE_CFLAGS) $(EE_INCS) -MMD -MP -w -c $< -o $@
+	$(EE_CC) $(EE_CFLAGS) $(EE_INCS) -MMD -MP -c $< -o $@
 
 $(BUILD)/runtime/src/%.o: runtime/src/%.c $(FLAGS_STAMP)
 	@mkdir -p $(dir $@)
 	$(COUNTS)
-	$(EE_CC) $(EE_CFLAGS) $(EE_INCS) -MMD -MP -w -c $< -o $@
+	$(EE_CC) $(EE_CFLAGS) $(EE_INCS) -MMD -MP -c $< -o $@
 
 -include $(EE_OBJS:.o=.d)
 

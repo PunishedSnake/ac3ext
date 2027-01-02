@@ -19,18 +19,18 @@
 static int target_fbw(void) { return 10; }      /* 640 wide: 320 at 2x, up to 640 at 1x */
 static uint64_t s_tex1_2 = ~0ull;                    /* TEX1_2 shadow (filtering) */
 
-/* An XYOFFSET of the kept world: its first pass's place, and a note of where
- * the packet has it (gs_samples.c). */
-static void world_offset(uint64_t offset)
+static void world_frame(int c, uint64_t mask);       /* (gs_samples.c) */
+/* a rectangle of the PS1's screen, as target t's SCISSOR */
+static uint64_t hires_scissor(int t, int cx0, int cy0, int cx1, int cy1)
 {
-    ad(GS_REG_XYOFFSET_2, offset + world_place(s_world.samples, 0));
-    if (s_world.offsets == WORLD_OFFSETS) { world_spoilt(SPOILT_SIZE); return; }
-#ifdef HOST_GS
-    s_world.at[s_world.offsets] = &s_pkt_memory[s_cur][s_n - 1].lo;
-#else
-    s_world.at[s_world.offsets] = (volatile uint64_t *)(((uintptr_t)&s_pkt_memory[s_cur][s_n - 1].lo & 0x1FFFFFFFu) | 0x20000000u);
-#endif
-    s_world.offset[s_world.offsets++] = offset;
+    const HiresTarget *h = &s_hr[t];
+    int x0 = sxp(cx0 - h->x), x1 = sxp(cx1 + 1 - h->x) - 1;
+    int y0 = syp(cy0 - h->y), y1 = syp(cy1 + 1 - h->y) - 1;
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 > sxp(h->w) - 1) x1 = sxp(h->w) - 1;
+    if (y1 > syp(h->h) - 1) y1 = syp(h->h) - 1;
+    return GS_SET_SCISSOR(x0, x1, y0, y1);
 }
 
 /* Context 2 now draws into target t (frame, offset, scissor). */
@@ -38,21 +38,23 @@ static void hires_bind(int t, int cx0, int cy0, int cx1, int cy1)
 {
     const HiresTarget *h = &s_hr[t];
     s_hr_drawn[t] = 1;
+    const uint64_t sc = hires_scissor(t, cx0, cy0, cx1, cy1);
+    if (world_kept()) {                         /* (its offset and scissor are its samples': gs_samples.c) */
+        if (t == s_world.t && sc == s_world.scissor) {
+            s_world.drawn = 1;
+            if (s_hr_cur != t) world_frame(0, 0);
+            s_hr_cur = t; s_scissor2 = sc;
+            return;
+        }
+        if (t == s_world.t && world_view(sc)) { hires_bind(t, cx0, cy0, cx1, cy1); return; }
+        world_spoilt(SPOILT_VIEW);
+    }
     if (s_hr_cur != t) {
         s_hr_cur = t;
         ad(GS_REG_FRAME_2, GS_SET_FRAME(h->fbp, target_fbw(), T_PSM, 0));
-        const uint64_t offset = GS_SET_XYOFFSET(txx((1024 + h->x) << 4), txy((1024 + h->y) << 4));
-        if (s_world.state > 0) world_offset(offset);
-        else ad(GS_REG_XYOFFSET_2, offset);
+        ad(GS_REG_XYOFFSET_2, GS_SET_XYOFFSET(txx((1024 + h->x) << 4), txy((1024 + h->y) << 4)));
         s_scissor2 = ~0ull;
     }
-    int x0 = sxp(cx0 - h->x), x1 = sxp(cx1 + 1 - h->x) - 1;
-    int y0 = syp(cy0 - h->y), y1 = syp(cy1 + 1 - h->y) - 1;
-    if (x0 < 0) x0 = 0;
-    if (y0 < 0) y0 = 0;
-    if (x1 > sxp(h->w) - 1) x1 = sxp(h->w) - 1;
-    if (y1 > syp(h->h) - 1) y1 = syp(h->h) - 1;
-    uint64_t sc = GS_SET_SCISSOR(x0, x1, y0, y1);
     if (sc != s_scissor2) { s_scissor2 = sc; ad(GS_REG_SCISSOR_2, sc); }
 }
 
@@ -89,6 +91,9 @@ static void stage_into(int t, int x, int y, int w, int h, const uint16_t *src, i
     /* stage whole qwords: columns from x rounded down to 8, width up to 8
      * (the extra columns are not drawn: anything will do there) */
     const int sx = x & ~7, sw = ((x + w + 7) & ~7) - sx;
+#ifdef AC3_TEST_SCRIPT
+    if (sw > STAGE_W || h > STAGE_H) rt_fatal("gs: stage upload %dx%d exceeds %dx%d", sw, h, STAGE_W, STAGE_H);
+#endif
     const int qw = sw * h / 8;
     if (!src) vram_prefetch(sx, y, sw, h);
     image_begin(GS_SET_BITBLTBUF(0, 0, 0, STAGE_BLK, STAGE_W / 64, GS_PSM_16), 0, 0, sw, h, qw);
@@ -102,7 +107,7 @@ static void stage_into(int t, int x, int y, int w, int h, const uint16_t *src, i
     ad(GS_REG_TEXFLUSH, 0);
     z_apply(0);
     hires_bind(t, x, y, x + w - 1, y + h - 1);
-    ad(GS_REG_TEX0_2, GS_SET_TEX0(STAGE_BLK, STAGE_W / 64, GS_PSM_16, 9, 7, 1, 1, 0, 0, 0, 0, 0));
+    ad(GS_REG_TEX0_2, GS_SET_TEX0(STAGE_BLK, STAGE_W / 64, GS_PSM_16, (9 - s_map.stage_shift), (7 - s_map.stage_shift), 1, 1, 0, 0, 0, 0, 0));
     ad(GS_REG_CLAMP_2, GS_SET_CLAMP(1, 1, 0, 0, 0, 0));
     ad(GS_REG_TEST_2, GS_SET_TEST(0, 0, 0, 0, 0, 0, 1, 1));
     ad(GS_REG_FBA_2, 0);
@@ -133,6 +138,7 @@ static void state_forget(void)
  * the VRAM) scaled into every target it touches. */
 static void targets_load_piece(int x, int y, int w, int h, const uint16_t *src, int stride)
 {
+    const int step_x = STAGE_W, step_y = STAGE_H;
     int any = 0;
     for (int t = 0; t < 2 && !s_hr_off; t++) {
         const HiresTarget *r = &s_hr[t];
@@ -140,10 +146,13 @@ static void targets_load_piece(int x, int y, int w, int h, const uint16_t *src, 
         const int x0 = x > r->x ? x : r->x, y0 = y > r->y ? y : r->y;
         const int x1 = x + w < r->x + r->w ? x + w : r->x + r->w, y1 = y + h < r->y + r->h ? y + h : r->y + r->h;
         if (x1 <= x0 || y1 <= y0) continue;
-        for (int cy = y0; cy < y1; cy += STAGE_H)
-            for (int cx = x0; cx < x1; cx += STAGE_W - 8) {
-                const int cw = x1 - cx < STAGE_W - 8 ? x1 - cx : STAGE_W - 8, ch = y1 - cy < STAGE_H ? y1 - cy : STAGE_H;
+        for (int cy = y0; cy < y1; cy += step_y)
+            for (int cx = x0; cx < x1; ) {
+                /* Only the first piece needs leading alignment padding. */
+                const int room = step_x - (cx & 7);
+                const int cw = x1 - cx < room ? x1 - cx : room, ch = y1 - cy < step_y ? y1 - cy : step_y;
                 stage_into(t, cx, cy, cw, ch, src ? src + (size_t)(cy - y) * stride + (cx - x) : NULL, stride);
+                cx += cw;
             }
         any = 1;
     }
@@ -201,6 +210,7 @@ static void targets_fill(int x, int y, int w, int h, uint32_t rgb)
         const int x1 = x + w < r->x + r->w ? x + w : r->x + r->w, y1 = y + h < r->y + r->h ? y + h : r->y + r->h;
         if (x1 <= x0 || y1 <= y0) continue;
         if (!any) {
+            draw_begin();
             z_apply(0);
             ad(GS_REG_TEST_2, GS_SET_TEST(0, 0, 0, 0, 0, 0, 1, 1));
             ad(GS_REG_FBA_2, 0);
@@ -232,18 +242,18 @@ static int target_holding(int x, int y, int w, int h)
  * sprite over a target with the colour masked off). */
 void gsb_z_frame(void)
 {
-    /* (kept a while: a frame can take more than one list, and the haze
-     * comes and goes with the puffs) */
-    if (s_copy_slot >= 0) { s_copy_thr = s_copy_slot + 16; s_copy_age = 0; }
-    else if (s_copy_thr >= 0 && ++s_copy_age > 30) s_copy_thr = -1;
-    s_copy_slot = -1;
     DBG_TRACE("z clear");
-    int t = s_hr[0].valid ? 0 : s_hr[1].valid ? 1 : -1;
+    int t = world_kept() ? s_world.t : s_hr[0].valid ? 0 : s_hr[1].valid ? 1 : -1;
     if (t < 0 || s_hr_off) return;
     const HiresTarget *r = &s_hr[t];
-    hires_bind(t, r->x, r->y, r->x + r->w - 1, r->y + r->h - 1);
-    ad(GS_REG_FRAME_2, GS_SET_FRAME(r->fbp, target_fbw(), T_PSM, 0xFFFFFFFFu));
-    ad(GS_REG_TEST_2, GS_SET_TEST(0, 0, 0, 0, 0, 0, 1, 1));
+    draw_begin();
+    if (world_kept()) world_frame(0, 0xFFFFFFFFull << 32);       /* (of a part of the screen: that part) */
+    else {
+        hires_bind(t, r->x, r->y, r->x + r->w - 1, r->y + r->h - 1);
+        ad(GS_REG_FRAME_2, GS_SET_FRAME(r->fbp, target_fbw(), T_PSM, 0xFFFFFFFFu));
+    }
+    /* (a sample's FRAME may come with its place and have no mask: then an alpha test that nothing passes, and what fails writes depth alone) */
+    ad(GS_REG_TEST_2, world_kept() && s_world.direct ? GS_SET_TEST(1, 0, 0, 2, 0, 0, 1, 1) : GS_SET_TEST(0, 0, 0, 0, 0, 0, 1, 1));
     ad(GS_REG_ZBUF_2, GS_SET_ZBUF(ZBUF_FBP, Z_PSM, 0));
     ad(GS_REG_PRIM, GS_SET_PRIM(6, 0, 0, 0, 0, 0, 1, 1, 0));
     ad(GS_REG_RGBAQ, GS_SET_RGBAQ(0, 0, 0, 0, 0));

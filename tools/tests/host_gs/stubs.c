@@ -8,8 +8,24 @@
 #include "game/platform/ps2/hardware_stats.h"
 #ifndef HOST_FLIGHT                                /* (flight.c has the game and its GPU front end) */
 struct hardware_stats hw_stats;
-int gpu_hud_squeeze(const RasterState *rs, int *a, int *b) { return 0; }
+int gpu_hud_squeeze(const RasterState *rs, int *a, int *b, int *c, int *d) { return 0; }
 void psx_cd_catch_up(void) {}
+/* (no pool: blocks from the heap, never given back, no memory of evicted tiles) */
+#include "game/include/ac3/emotion_pool.h"
+EpStats ep_stats;
+int ep_group(EpHandle *h, void **parts, const uint32_t *sizes, unsigned count, unsigned tag)
+{
+    for (unsigned i = 0; i < count; ++i) { parts[i] = calloc(1, sizes[i]); h[i] = 1; }
+    return 1;
+}
+void ep_group_release(EpHandle *h, unsigned count) { memset(h, 0, count * sizeof *h); }
+void ep_victim_reset(void) {}
+void ep_victim_read(void) {}
+void ep_victim_flight(void) {}
+void ep_victim_drop(unsigned tile) {}
+void ep_victim_save(unsigned tile, uint32_t version, const void *pixels, unsigned incoming) {}
+int ep_victim_take(unsigned tile, uint32_t version, void *pixels) { return 0; }
+void gsb_note_image() {}
 #endif
 uint16_t g_dump[512][1024];                    /* PS1 VRAM as it should be */
 int AddIntcHandler(int a, void *b, int c) { return 0; }
@@ -69,6 +85,17 @@ void psx_write_word(uint32_t a, uint32_t v) { memcpy(g_ram + (a & 0x1FFFFC), &v,
 void ram_read_block(uint32_t a, void *d, uint32_t n) { memcpy(d, g_ram + (a & 0x1FFFFC), 4 * n); }
 uint32_t mem_slow_read(uint32_t a, uint32_t n) { return 0; }
 void mem_slow_write(uint32_t a, uint32_t v, uint32_t n) {}
+/* Emotion Pool's memory, below 4 GB for the DMA tags' addresses */
+void *host_low(size_t align, size_t n)
+{
+    uint8_t *p = mmap(NULL, n + 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_32BIT, -1, 0);
+    if (p == MAP_FAILED) return NULL;
+    memcpy(p, &n, sizeof n);
+    return p + 4096;
+}
+void host_low_free(void *p) { size_t n; if (!p) return; memcpy(&n, (uint8_t *)p - 4096, sizeof n); munmap((uint8_t *)p - 4096, n + 4096); }
+uint32_t disc_trim_record(void) { return 0; }
+uint32_t texpack_trim_one(void) { return 0; }
 #define NOTHING(n) long n(void) { return 0; }
 NOTHING(texpack_note) NOTHING(texpack_trim_cold) NOTHING(dev_audio_submit) NOTHING(disc_both) NOTHING(disc_find) NOTHING(disc_follow)
 NOTHING(disc_note_read) NOTHING(disc_present) NOTHING(disc_read) NOTHING(disc_sector_count)

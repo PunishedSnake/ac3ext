@@ -31,8 +31,6 @@ void gsb_set_view_h(int h) { if (h > 0) s_view_h = (float)h; }
 static uint32_t s_detail_px[64 * 64 + 32 * 32 + 16 * 16 + 8 * 8 + 4 * 4 + 2 * 2 + 1];
 static int s_detail_made;
 static int s_neutral_level = DETAIL_LEVELS;
-int g_detail_context_cache = 1;
-int g_detail_neutral = 1;
 static int s_detail_map;                /* (the map it was loaded under: slot positions move) */
 
 static inline uint32_t detail_hash(int x, int y, int seed)
@@ -147,7 +145,7 @@ typedef struct {
 static int detail_changed(DetailState now)
 {
     static DetailState prev;
-    if (g_detail_context_cache && s_detail_valid &&
+    if (s_detail_valid &&
         prev.block == now.block && prev.k == now.k && prev.frame == now.frame &&
         prev.offset == now.offset && prev.scissor == now.scissor && prev.zbuf == now.zbuf)
         return 0;
@@ -176,10 +174,13 @@ static void detail_context(int blk, int k)
 #ifdef AC3_NATIVE_PS2
     ++hw_stats.detail_setups;
 #endif
-    qword *q = ad_reserve(12);
-    AD_PUT(q, GS_REG_FRAME_1, now.frame);
-    AD_PUT(q, GS_REG_XYOFFSET_1, now.offset);
-    AD_PUT(q, GS_REG_SCISSOR_1, now.scissor);
+    if (world_kept()) world_frame(1, DETAIL_MASK);      /* (its offset and scissor are its samples') */
+    else {
+        ad(GS_REG_FRAME_1, now.frame);
+        ad(GS_REG_XYOFFSET_1, now.offset);
+        ad(GS_REG_SCISSOR_1, now.scissor);
+    }
+    qword *q = ad_reserve(9);
     AD_PUT(q, GS_REG_ZBUF_1, now.zbuf);
     AD_PUT(q, GS_REG_TEST_1, GS_SET_TEST(0, 0, 0, 0, 0, 0, 1, 2));             /* Z: greater or equal */
     AD_PUT(q, GS_REG_FBA_1, 0);

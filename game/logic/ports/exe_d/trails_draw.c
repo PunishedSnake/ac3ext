@@ -313,7 +313,7 @@ u32 trails_draw_aircraft(u32 ot, u32 packets)
             dr_additive();
             if ((near & pair) != pair) {
                 for (s32 k = 1; k >= 0; --k)
-                    dr_line(previousColor | 0x52000000u, tip[i - 1][k].at.xy, nextColor, tip[i][k].at.xy);
+                    dr_trail_line(previousColor, tip[i - 1][k].at, nextColor, tip[i][k].at);
                 packets = dr_link(bucket, run, packets);
                 continue;
             }

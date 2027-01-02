@@ -49,7 +49,8 @@ static struct { int16_t x0, y0, x1, y1, cx, cy; int8_t depth, ok; uint32_t ver; 
  * 11 (480 lines and 1080i: 20) */
 static int rep_slots_fit(void)
 {
-    const int n = s_map.slots - 11;
+    /* Keep the same replacement quota on both smoothed layouts. */
+    const int n = (s_map.samples ? k_map480s.slots : s_map.slots) - 11;
     return n >= REP_SLOTS ? REP_SLOTS : n < 6 ? 6 : n;
 }
 

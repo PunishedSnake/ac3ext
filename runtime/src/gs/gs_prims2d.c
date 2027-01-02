@@ -33,6 +33,7 @@ void gsb_rect_rec(RasterState *rs, const GsRect *t)
     squeeze_begin(rs);
     if (s_sq && s_sq_part != 1 && w >= rs->clip_x1 - rs->clip_x0 + 1) s_sq = s_sq_part ? 0x10000 : 0;   /* (full-width bars stay) */
     if (s_sq && fbtex_of(&p) >= 0) s_sq = 0;          /* (the screen as a texture: an effect over all of it) */
+    draw_begin();
     if (!state_again(rs, &p, 1)) {
         apply_state(rs, &p, 1);
         if (s_hr_draw < 0) return;                   /* outside every target */
@@ -84,6 +85,7 @@ int gsb_dots(RasterState *rs, const uint32_t *w, uint32_t n)
     for (uint32_t i = 1; i < n; ++i) if (w[2 * i] >> 24 != op) return 0;
     PrimState p = { 0, 0, (op & 0x02) != 0, 0, 0, rs->tp_x, rs->tp_y, rs->tp_depth, rs->clut_x, rs->clut_y };
     squeeze_begin(rs);
+    draw_begin();
     if (!state_again(rs, &p, 1)) {
         apply_state(rs, &p, 1);
         if (s_hr_draw < 0) return !g_gs_dropped;     /* outside every target */
@@ -119,8 +121,10 @@ int gsb_dots(RasterState *rs, const uint32_t *w, uint32_t n)
     return 1;
 }
 
-void gsb_line(RasterState *rs, uint32_t c0, uint32_t xy0, uint32_t c1, uint32_t xy1, int gouraud, int semi)
+void gsb_line(RasterState *rs, const GsLine *line)
 {
+    const int gouraud = !!(line->op & 16), semi = !!(line->op & 2);
+    const uint32_t c0 = line->rgb[0], c1 = line->rgb[1], xy0 = line->xy[0], xy1 = line->xy[1];
     PrimState p = { 0, 0, semi, gouraud, 0, 0, 0, 0, 0, 0 };
     p.dither_ok = dither_now() && gouraud;
     int x0 = sx11(xy0) + rs->off_x, y0 = sx11(xy0 >> 16) + rs->off_y;
@@ -128,34 +132,41 @@ void gsb_line(RasterState *rs, uint32_t c0, uint32_t xy0, uint32_t c1, uint32_t 
     int dx = x1 - x0, dy = y1 - y0;
     if (dx > 1023 || dx < -1023 || dy > 511 || dy < -511) return;
     squeeze_begin(rs);
+    draw_begin();
     if (!state_again(rs, &p, 2)) {
         apply_state(rs, &p, 0);
         if (s_hr_draw < 0) return;                   /* outside every target */
         mark_drawn(rs);
         state_note(rs, &p, 2);
     }
-    /* (lines keep no test: one depth for a line that can run from the
-     * horizon to the camera, the Electrosphere's grid, hid it behind nearer
-     * things along its whole length) */
-    const int zm = 0;
-    const uint32_t zv = zm ? entry_zval() : 0;
-    z_apply(zm);
+    /* Never use a single OT bucket for lines. HUD and Electrosphere grid
+     * stay ordered. Only a tagged world trail with two depths tests Z. */
+    const int test = line->trail && semi && s_world_z && line->z[0] && line->z[1];
+    uint32_t z[2] = {0, 0};
+    if (test) {
+        z[0] = zval_model(line->z[0], line->zs[0]);
+        z[1] = zval_model(line->z[1], line->zs[1]);
+    }
+#ifdef AC3_NATIVE_PS2
+    if (line->trail) ++hw_stats.trail_lines[test ? 0 : 1];
+#endif
+    z_apply(test ? 2 : 0);
     if (past_reach(x0 < x1 ? x0 : x1, y0 < y1 ? y0 : y1, x0 > x1 ? x0 : x1, y0 > y1 ? y0 : y1)) {
         const uint32_t last = gouraud ? c1 : c0;
         float at[2][2] = { { (float)txx_far(sqx((x0 + 1024) << 4)), (float)txy_far(sqy((y0 + 1024) << 4)) }, { (float)txx_far(sqx((x1 + 1024) << 4)), (float)txy_far(sqy((y1 + 1024) << 4)) } };
         float rgb[2][3];
         for (int k = 0; k < 3; ++k) { rgb[0][k] = (float)(c0 >> 8 * k & 0xFF); rgb[1][k] = (float)(last >> 8 * k & 0xFF); }
-        if (!line_cut(at, rgb)) return;
+        if (!line_cut(at, rgb, z)) return;
         ad(GS_REG_PRIM, prim_bits(1, &p));
         for (int end = 0; end < 2; ++end) {
             ad(GS_REG_RGBAQ, GS_SET_RGBAQ((int)rgb[end][0], (int)rgb[end][1], (int)rgb[end][2], 0, 0));
-            ad(GS_REG_XYZ2, GS_SET_XYZ((int)at[end][0], (int)at[end][1], zv));
+            ad(GS_REG_XYZ2, GS_SET_XYZ((int)at[end][0], (int)at[end][1], z[end]));
         }
         return;
     }
     ad(GS_REG_PRIM, prim_bits(1, &p));
     ad(GS_REG_RGBAQ, GS_SET_RGBAQ(c0 & 0xFF, (c0 >> 8) & 0xFF, (c0 >> 16) & 0xFF, 0, 0));
-    ad(GS_REG_XYZ2, GS_SET_XYZ(txx(sqx((x0 + 1024) << 4)), txy(sqy((y0 + 1024) << 4)), zv));
+    ad(GS_REG_XYZ2, GS_SET_XYZ(txx(sqx((x0 + 1024) << 4)), txy(sqy((y0 + 1024) << 4)), z[0]));
     uint32_t c = gouraud ? c1 : c0;
     ad(GS_REG_RGBAQ, GS_SET_RGBAQ(c & 0xFF, (c >> 8) & 0xFF, (c >> 16) & 0xFF, 0, 0));
     /* PS1 lines include the end point; GS lines stop one short: one target
@@ -163,7 +174,7 @@ void gsb_line(RasterState *rs, uint32_t c0, uint32_t xy0, uint32_t c1, uint32_t 
      * corner of every HUD box) */
     int ex = txx(sqx((x1 + 1024) << 4)) + 16 * ((dx > 0) - (dx < 0)), ey = txy(sqy((y1 + 1024) << 4)) + 16 * ((dy > 0) - (dy < 0));
     if (!dx && !dy) ex += 16;
-    ad(GS_REG_XYZ2, GS_SET_XYZ(ex & 0xFFFF, ey & 0xFFFF, zv));
+    ad(GS_REG_XYZ2, GS_SET_XYZ(ex & 0xFFFF, ey & 0xFFFF, z[1]));
 }
 
 /* GP0 02h: unaffected by draw area, offset and mask; clears the mask bit.
@@ -205,6 +216,7 @@ int gsb_copy(int sx, int sy, int dx, int dy, int w, int h, int mask_set)
     if (w <= 0 || h <= 0) return 0;
     const int ts = target_holding(sx, sy, w, h), td = target_holding(dx, dy, w, h);
     DBG_TRACE("copy %d,%d -> %d,%d %dx%d t%d -> t%d", sx, sy, dx, dy, w, h, ts, td);
+    if (td >= 0 || (ts >= 0 && (h != 1 || ts != s_world.t))) world_spoilt(SPOILT_VIEW);      /* (the picture is in no place for that yet) */
     if (ts >= 0 && td >= 0 && scale_whole() && (sxp(w) & 3) == 0) {
         const HiresTarget *a = &s_hr[ts], *b = &s_hr[td];
         const int ax = sxp(sx - a->x), ay = syp(sy - a->y);

@@ -238,7 +238,11 @@ void spu2_flush(void)                   /* once a field (main.c) */
 
 static void queue(u16 func, u16 entry, u32 value)
 {
-    if (packets[filling].head.batch == BATCH_MAX) packet_send(1);
+    if (!ready) return;
+    if (packets[filling].head.batch == BATCH_MAX) {
+        packet_send(1);
+        if (!ready) return;
+    }
     Packet *const p = &packets[filling];
     p->batch[p->head.batch++] = (sceSdBatch){ .func = func, .entry = entry, .value = value };
 }
@@ -247,7 +251,11 @@ static void queue(u16 func, u16 entry, u32 value)
  * its way into sound RAM */
 static u8 *packet_piece(u32 bytes)
 {
-    if (packet_data + bytes > sizeof packets[0].data || packets[filling].head.uploads + 2 > SND_UPLOADS) packet_send(1);
+    if (!ready || bytes > sizeof packets[0].data) return NULL;
+    if (packet_data > sizeof packets[0].data - bytes || packets[filling].head.uploads + 2 > SND_UPLOADS) {
+        packet_send(1);
+        if (!ready) return NULL;          /* failure leaves the old packet in place */
+    }
     u8 *const at = packets[filling].data + packet_data;
     packet_data += bytes;
     return at;
@@ -532,18 +540,34 @@ static void stream_fill(int half)
     /* A partial half has already run dry even if samples arrive before
      * the next service call. Rebuild the cushion once, after this fill. */
     if (stream_primed && queued < STREAM_HALF / 4u) { stream_primed = 0; stream_dry++; }
-    if (to_iop(half_buffer, (u8 *)iop_stream + (u32)half * STREAM_HALF, STREAM_HALF, 0) < 0)   /* (nobody touches it for 85 ms) */
-        hw_stats.audio_errors++;
+    if (to_iop(half_buffer, (u8 *)iop_stream + (u32)half * STREAM_HALF, STREAM_HALF, 0) < 0) {
+        ++hw_stats.audio_dma;
+        ++hw_stats.audio_errors;
+    }
 }
 
-/* A 4096-frame half lasts 25,165,824 EE ticks at 48 kHz. A repeated
- * half after that interval can hide an even number of changes. After two
- * periods even a different half no longer establishes a recent boundary.
- * Reacquire on a fresh transition instead of writing a possibly live half. */
-static int stream_lost_phase(u32 elapsed, int same)
+/* A 4096-frame half lasts 25,165,824 EE ticks. state_at is the
+ * request time, not the time we consumed the answer. Two consecutive
+ * answers can be close together but BOTH predate a long loading stall.
+ * The previous observation bounds the earliest possible transition.
+ * Reserve the 20 ms SIF queue timeout
+ * plus 2 ms for packing and DMA. The first fresh sample after a gap
+ * establishes phase only. Both halves are initialized before startup. */
+enum { STREAM_STALE=-2, STREAM_RELOCK=-1, STREAM_WAIT=0, STREAM_REFILL=1 };
+static int stream_observe(u32 now, u32 observed, int playing, int *half, u32 *last)
 {
-    const u32 ticks = (STREAM_HALF / 4u) * 6144u;
-    return elapsed >= (same ? ticks : 2u * ticks);
+    const u32 limit=(STREAM_HALF / 4u) * 6144u - 22u * 294912u;
+    if (now-observed >= limit) {
+        *half=-1;
+        return STREAM_STALE;
+    }
+    const int old=*half;
+    const u32 span=now-*last;
+    *last=observed;
+    *half=playing;
+    if (old<0) return STREAM_WAIT;
+    if (span>=limit) return STREAM_RELOCK;
+    return old==playing ? STREAM_WAIT : STREAM_REFILL;
 }
 
 /* Once per field: when the hardware moves to the other half, refill the one
@@ -566,20 +590,24 @@ void spu2_service_stream(void)
     if (state.serial == seen) return;   /* (nothing new) */
     seen = state.serial;
     const int status = state.stream;
-    if (status < 0) { hw_stats.audio_errors++; return; }
-    int playing = ((u32)status >> 24) & 1;
-    static u32 last_status;
-    const u32 observed = state_at;
-    const u32 elapsed = observed - last_status;
-    last_status = observed;
-    if (stream_half >= 0 && stream_lost_phase(elapsed, playing == stream_half)) {
-        stream_half = playing;
-        stream_primed = 0;
-        hw_stats.audio_errors++;
+    if (status < 0) {
+        ++hw_stats.audio_status;
+        ++hw_stats.audio_errors;
+        stream_half=-1;
+        stream_primed=0;
         return;
     }
-    if (playing != stream_half) {
-        stream_half = playing;
+    const int playing = ((u32)status >> 24) & 1;
+    static u32 last_status;
+    const int action=stream_observe(ticks(),state_at,playing,&stream_half,&last_status);
+    if (action<0) {
+        if (action==STREAM_STALE) ++hw_stats.audio_stale;
+        else ++hw_stats.audio_relock;
+        stream_primed=0;
+        ++hw_stats.audio_errors;
+        return;
+    }
+    if (action==STREAM_REFILL) {
         stream_flips++;
         stream_fill(1 - playing);
         hw_max(&hw_stats.audio_refill, prof_now() - now);
@@ -806,6 +834,7 @@ static void xa_put(int ch, const u8 *blocks, u32 w)
 {
     const u32 bytes = XA_SECTOR_BLKS * 16u;
     u8 *const piece = packet_piece(bytes);
+    if (!piece) return;
     if (blocks) memcpy(piece, blocks, bytes);
     else memset(piece, 0, bytes);
     xa_flags(piece, XA_SECTOR_BLKS, w);
@@ -850,6 +879,7 @@ static int xa_append_guarded(const u8 *blocks, int stereo, int silent)
     for (int ch = 0; ch < 2; ch++) {
         if (ch == 0 || stereo) {                      /* (mono: both from the one piece) */
             u8 *const at = packet_piece(all * 16u);
+            if (!at) return 0;
             if (silent) memset(at, 0, n * 16u);
             else memcpy(at, blocks + (stereo ? (u32)ch * XA_SECTOR_BLKS * 16u : 0), n * 16u);
             memset(at + n * 16u, 0, XA_LEAD_MIN * 16u);
@@ -863,16 +893,30 @@ static int xa_append_guarded(const u8 *blocks, int stereo, int silent)
     return 1;
 }
 
+/* Either the sector callback or the poll can notice the same starvation
+ * first. Adapt once, before stopping the stream, in both cases. */
+static void xa_starved(int sector)
+{
+    if (sector) ++hw_stats.xa_sector_dry;
+    else ++hw_stats.xa_service_dry;
+    const u32 deficit=xv.played-xv.written;
+    if (deficit>hw_stats.xa_deficit) {
+        hw_stats.xa_deficit=deficit;
+        hw_stats.xa_cushion=xv.cushion;
+    }
+    ++xv.resyncs;
+    xv.cushion = xv.cushion < 12u ? xv.cushion + 3u : 15u;
+    xv.calm = 0;
+    xa_voice_stop();
+}
+
 int xa_voice_sector(const u8 *blocks, int stereo, u32 rate, int silent)
 {
     if (!ready)
         return 0;
     if (xv.on && rate != xv.rate)
         xa_voice_stop();
-    if (xv.on && xv.keyed && xa_lead() < 0) {
-        xv.resyncs++;                                 /* (ran out: this sector starts it again) */
-        xa_voice_stop();
-    }
+    if (xv.on && xv.keyed && xa_lead() < 0) xa_starved(1);
     if (!xv.on) {
         /* a fresh ring from its start: this sector, the guard; keyed on
          * XA_START_FIELDS later (xa_voice_service) */
@@ -898,6 +942,7 @@ int xa_voice_sector(const u8 *blocks, int stereo, u32 rate, int silent)
             set_addr(voice | SD_VADDR_SSA, XA_BASE + (u32)v * XA_RING_BYTES);
         }
         xa_voice_volumes();
+        if (!ready) return 0;
         xv.on = 1;
         xv.keyed = 0;
         if (xv.cushion < XA_START_FIELDS) xv.cushion = XA_START_FIELDS;
@@ -910,14 +955,17 @@ int xa_voice_sector(const u8 *blocks, int stereo, u32 rate, int silent)
     }
     const u32 n = stereo ? XA_SECTOR_BLKS : 2u * XA_SECTOR_BLKS;
     if (xa_lead() + (s32)n >= (s32)XA_FULL) {
+        ++hw_stats.xa_full;
         hw_stats.audio_errors++;   /* the ring is full: drop this one */
         xv.drops++;
         return 1;
     }
     if (!xa_append_guarded(blocks, stereo, silent)) {
+        if (!ready) return 0;
         xa_append(blocks, stereo, silent);
         xa_guard();
     }
+    if (!ready) return 0;
     if (!silent)
         xv.idle = 0;
     xv.sectors++;
@@ -963,10 +1011,7 @@ void xa_voice_service(void)
         /* Ran dry: the sectors came less evenly than the cushion allowed
          * for (a disc's seeks, a stream of one sector in eight). The next
          * streams start with a longer one, up to a quarter of a second. */
-        xv.resyncs++;
-        if (xv.cushion < 15) xv.cushion += 3;
-        xv.calm = 0;
-        xa_voice_stop();
+        xa_starved(0);
         return;
     }
     if (++xv.calm >= 1800 && xv.cushion > XA_START_FIELDS) { xv.cushion--; xv.calm = 0; }   /* (30 s without: shorter again) */

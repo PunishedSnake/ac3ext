@@ -44,10 +44,14 @@
 #include "ac3/scratchpad.h"
 #include "ac3/zone.h"
 #include "gs_backend.h"
+#include "ac3/emotion_pool.h"
 
 
 /* The backend in parts (runtime/src/gs/), in dependency order. */
 #include "gs/gs_core.c"
+#include "ac3/far_vu.h"
+#include "gs/gs_terrain_demand.h"
+#include "gs/gs_trace.h"
 #include "gs/gs_check.c"
 #include "gs/gs_vu1.c"
 #include "gs/gs_texcache.c"
@@ -55,6 +59,7 @@
 #include "gs/gs_tile_pages.c"
 #include "gs/gs_state.c"
 #include "gs/gs_targets.c"
+#include "gs/gs_bands.h"
 #include "gs/gs_debug.c"
 #include "gs/gs_texrep.c"
 #include "gs/gs_imgcache.c"

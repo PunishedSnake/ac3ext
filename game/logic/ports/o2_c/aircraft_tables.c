@@ -47,16 +47,22 @@ s32 o2_aircraft_id(u32 mission, u32 index)
     if (free_selection()) {
         return o2x_hangar_id(index);
     }
+    if (mission >= 60) mission = 0;
     if (index >= 7) index = 0;
-    return mem_r8(K_MISSION_AIRCRAFT + 12 * mission + 5 + index);
+    const u32 id = mem_r8(K_MISSION_AIRCRAFT + 12 * mission + 5 + index);
+    return id < PLANE_FIRST ? (s32)id : 0;
 }
 
 /* what the story lets him choose from on a mission; how many */
 u32 o2_story_aircraft(u32 mission, u8 id[7])
 {
     const u32 record = K_MISSION_AIRCRAFT + 12 * (mission < 60 ? mission : 0), n = AC3_MIN(mem_r8(record + 4), 7u);
-    for (u32 k = 0; k < n; ++k) id[k] = (u8)mem_r8(record + 5 + k);
-    return n;
+    u32 count = 0;
+    for (u32 k = 0; k < n; ++k) {
+        const u32 aircraft = mem_r8(record + 5 + k);
+        if (aircraft && aircraft < PLANE_FIRST) id[count++] = (u8)aircraft;
+    }
+    return count;
 }
 
 /* 800FE950 */
@@ -65,9 +71,10 @@ u32 o2_aircraft_unlock_mission(u32 mission)
     
     if (mission >= 60) mission = 0;
     const u32 record = K_MISSION_AIRCRAFT + 12 * mission;
-    const u32 count = mem_r8(record + 4);
+    const u32 count = AC3_MIN(mem_r8(record + 4), 7u);
     for (u32 index = 0; index < count; ++index) {
         const u32 aircraft = mem_r8(record + 5 + index);
+        if (!aircraft || aircraft >= PLANE_FIRST) continue;
         mem_w8(mem_r32(G_SCENE) + K_AIRCRAFT_UNLOCKED + aircraft, 1);
     }
     return count ? 0 : record;
@@ -125,7 +132,8 @@ u32 o2_aircraft_group_index(u32 mission, u32 aircraft)
 u32 o2_aircraft_count(u32 mission, u32 group)
 {
     
-    if (!free_selection()) return mem_r8(K_MISSION_AIRCRAFT + 12 * mission + 4);
+    if (mission >= 60) mission = 0;
+    if (!free_selection()) return AC3_MIN(mem_r8(K_MISSION_AIRCRAFT + 12 * mission + 4), 7u);
     if (group >= 5) return 0;
     const u32 scene = mem_r32(G_SCENE);
     u32 count = 0;
@@ -153,17 +161,19 @@ u32 o2_aircraft_unlock_variants(u32 mission)
     if (mission == 13) mem_w8(mem_r32(G_SCENE) + 0x9C2, 1);
     else if (alternate_variant(mission)) mem_w8(mem_r32(G_SCENE) + 0x9C1, 1);
     const u32 record = K_MISSION_AIRCRAFT + 12 * mission;
-    const u32 count = mem_r8(record + 4);
+    const u32 count = AC3_MIN(mem_r8(record + 4), 7u);
     for (u32 index = 0; index < count; ++index) {
         const u32 aircraft = mem_r8(record + 5 + index);
         if (aircraft < 1 || aircraft >= 37) continue;
         const u32 variants = K_AIRCRAFT_VARIANTS + 12 * aircraft;
-        const u32 firstCount = mem_r8(variants);
-        for (u32 variant = 0; variant < firstCount; ++variant)
-            mem_w8(mem_r32(G_SCENE) + 0x9B4 + mem_r8(variants + 4 + variant), 1);
-        const u32 secondCount = mem_r8(variants + 1);
-        for (u32 variant = 0; variant < secondCount; ++variant)
-            mem_w8(mem_r32(G_SCENE) + 0x9BA + mem_r8(variants + 8 + variant), 1);
+        for (u32 bank = 0; bank < 2; ++bank) {
+            const u32 n = AC3_MIN(mem_r8(variants + bank), 4u);
+            for (u32 i = 0; i < n; ++i) {
+                const u32 value = mem_r8(variants + 4 + bank * 4 + i);
+                if (value < (bank ? 9u : 6u))
+                    mem_w8(mem_r32(G_SCENE) + (bank ? 0x9BA : 0x9B4) + value, 1);
+            }
+        }
     }
     return count ? count + 12 * mission : record;
 }

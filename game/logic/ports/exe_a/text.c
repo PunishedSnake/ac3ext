@@ -4,6 +4,10 @@
  */
 #include "logic/port.h"
 
+/* Both menu callers have a 0x218 frame with the text at +0x10.
+ * Allow 512 bytes including NUL and leave the caller's saved words alone. */
+enum { TEXT_LIMIT = 511 };
+
 #define K_DIGITS_END (0x800C1350u)
 
 #define K_UPPER_DIGITS (0x80010134u)
@@ -31,6 +35,7 @@ u32 text_put(u32 c, u32 out)
 {
     
     const u32 p = mem_r32(out);
+    if (p - mem_r32(out + 4) >= TEXT_LIMIT) return c;
     mem_w8(p, c);
     mem_w32(out, p + 1);
     return c;
@@ -127,10 +132,11 @@ u32 text_format(u32 fmt, u32 args, u32 out)
         return mem_r32(args - 4);
     }
     for (;;) {
+        if (count >= TEXT_LIMIT) return TEXT_LIMIT;
         u32 c = mem_r8(fmt++);
         while (c && c != '%') {
             text_put(c, out);
-            ++count;
+            if (++count == TEXT_LIMIT) return count;
             c = mem_r8(fmt++);
         }
         if (!c) return count;
@@ -177,12 +183,13 @@ u32 text_format(u32 fmt, u32 args, u32 out)
                 ++fmt;
                 u32 d = mem_r8(fmt);
                 if (d == '*') {
-                    precision = ((s32)(next_word()));
+                    precision = (s32)next_word();
+                    if (precision > TEXT_LIMIT) precision = TEXT_LIMIT;
                     break;
                 }
                 s32 n = 0;
                 while (digit(d)) {
-                    n = n * 10 - 48 + ((s32)(d));
+                    n = AC3_MIN(TEXT_LIMIT, n * 10 - 48 + (s32)d);
                     ++fmt;
                     d = mem_r8(fmt);
                 }
@@ -195,13 +202,13 @@ u32 text_format(u32 fmt, u32 args, u32 out)
                 if (t == '*') {
                     width = ((s32)(next_word()));
                     if (width < 0) {
-                        width = -width;
+                        width = width < -TEXT_LIMIT ? TEXT_LIMIT : -width;
                         flags |= K_LEFT;
-                    }
+                    } else if (width > TEXT_LIMIT) width = TEXT_LIMIT;
                 } else {
                     s32 n = 0;
                     do {
-                        n = n * 10 - 48 + ((s32)(mem_r8(fmt)));
+                        n = AC3_MIN(TEXT_LIMIT, n * 10 - 48 + (s32)mem_r8(fmt));
                         ++fmt;
                     } while (digit(mem_r8(fmt)));
                     width = n;
@@ -221,18 +228,9 @@ u32 text_format(u32 fmt, u32 args, u32 out)
             case 's': {
                 u32 s = next_word();
                 if (!s) s = K_NULL_TEXT;
-                if (precision >= 0) {
-                    u32 n = ((u32)(precision));
-                    for (u32 i = 0; i < ((u32)(precision)); ++i)
-                        if (!mem_r8(s + i)) {
-                            n = i;
-                            break;
-                        }
-                    mem_w32(len_at, n);
-                } else {
-                    mem_w32(len_at, libc_strlen(s));
-                }
-                const s32 n = mem_r32s(len_at);
+                const s32 limit = precision >= 0 ? precision : TEXT_LIMIT;
+                s32 n = 0;
+                while (n < limit && mem_r8(s + (u32)n)) ++n;
                 count += ((u32)(text_field(out, s, flags, 0, width, n, n)));
                 done = true;
                 break;

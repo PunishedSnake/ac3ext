@@ -77,15 +77,17 @@ AC3_INLINE GsRect *dr_rect(u32 word, u32 xy, u32 wh)
     return t;
 }
 /* 0x40 flat, 0x50 from c0 to c1; 0x42, 0x52 half transparent */
-AC3_INLINE void dr_line(u32 word, u32 xy0, u32 c1, u32 xy1)
+AC3_INLINE GsLine *dr_line(u32 word, u32 xy0, u32 c1, u32 xy1)
 {
     GsRec *r = gr_add();
     r->kind = GR_LINE;
     r->line.op = (u8)((word >> 24) & ~0x08u);
-    r->line.pad[0] = r->line.pad[1] = r->line.pad[2] = 0;
+    r->line.trail = r->line.zs[0] = r->line.zs[1] = 0;
+    r->line.z[0] = r->line.z[1] = 0;
     r->line.rgb[0] = word & 0xFFFFFFu;
     r->line.rgb[1] = ((word & 0x10000000u) ? c1 : word) & 0xFFFFFFu;
     r->line.xy[0] = xy0; r->line.xy[1] = xy1;
+    return &r->line;
 }
 /* A drawing register, by its PS1 word (0xE1 page and blend, 0xE2 window,
  * 0xE3-0xE4 area, 0xE5 offset, 0xE6 mask) */
@@ -197,6 +199,14 @@ AC3_INLINE GsPuff *dr_puffs(u32 n)
 /* A corner as it was projected: its whole pixel, the sixteenths below it
  * (fx | fy << 4), its depth, 2^zs times as the terrain's are counted. */
 typedef struct { u32 xy; u16 z; u8 frac, zs; } Corner;
+/* The range switch between consecutive samples can change the projection scale. */
+AC3_INLINE void dr_trail_line(u32 rgb0, Corner a, u32 rgb1, Corner b)
+{
+    GsLine *l = dr_line(rgb0 | 0x52000000u, a.xy, rgb1, b.xy);
+    l->trail = 1;
+    l->z[0] = a.z; l->zs[0] = a.zs;
+    l->z[1] = b.z; l->zs[1] = b.zs;
+}
 /* a model drawn 2^shift times as large as the terrain is as many times as deep */
 AC3_INLINE Corner corner_at(const Spot *p, u32 shift)
 {

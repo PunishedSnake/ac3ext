@@ -3,6 +3,7 @@
  * (first pass, tools/port/cxx2c.py; to be reviewed).
  */
 #include "logic/port.h"
+#include "logic/dogfight.h"
 #include "ac3/tile_model.h"
 
 #define K_LOCK_VOICE (0x800BCFF0u)
@@ -319,12 +320,26 @@ u32 ground_pick_target(u32 a)
     return pair_add(a, best);
 }
 
+/* A gun or a missile site has a sector it fires in, a quarter to half of the
+ * circle as a rule, by its mission. Where the enemy's pilots are aggressive his
+ * have none: all round, and up to straight above. How low they aim stays. What
+ * is mounted on an airship's or a large aircraft's side, top or belly (it
+ * starts far from level) and a helicopter's gun keep theirs: the hull is in the way. */
+static bool all_round(u32 e, u32 wd)
+{
+    enum { LEVEL = 1024 };              /* (22 degrees) */
+    const s32 low = mem_r16s(wd + 8);
+    return low > -LEVEL && low < LEVEL && (mem_r32(e) & 0x80u) && enemies_fight();
+}
+
 static bool aim_within(u32 e, u32 wd)
 {
     s32 dp = mem_r16s(e + 124) - mem_r16s(e + 24);
     if (dp >= 4097) dp = 0x2000 - dp;
     else if (dp < -4096) dp = -8192 - dp;
-    if (dp < mem_r16s(wd + 8) || mem_r16s(wd + 10) < dp) return false;
+    if (dp < mem_r16s(wd + 8)) return false;
+    if (all_round(e, wd)) return true;
+    if (mem_r16s(wd + 10) < dp) return false;
     s32 dy = (mem_r16s(e + 126) - mem_r16s(e + 26)) & 0x3FFF;
     if (dy < mem_r16s(wd + 12)) dy += 0x4000;
     return !(mem_r16s(wd + 14) < dy);
@@ -485,7 +500,8 @@ s32 ground_weapons(u32 i)
     } else {
         d = mem_r32(mem_r32(G_RELATION + 4 * (i + 32)) + 4);
     }
-    if (mem_r32(wd + 4) < d) {
+    const u32 reach = mem_r32(wd + 4);
+    if (reach < d || ((mem_r8(wd) & 0x10u) && d > reach / 5 * 4 && (u32)cloud_reach((s32)reach, slot(mem_r8(e + 91)) + 8) < d)) {      /* (a missile's) */
         mem_w8(e + 91, pair_drop_target(i + 32));
         return 0;
     }

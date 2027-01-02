@@ -75,6 +75,23 @@ int main(void)
     mem_w32(K_DISPLAY, DISPLAY);
     /* nothing saved: nothing is touched, and the file has no line of it */
     settings_defaults();
+    /* the keys of settings that are gone (1 January 2027): left alone, whatever an old file says, and not written again */
+    static const char *const gone[] = { "texcache", "native_batch", "render_batch", "render_recovery",
+                                        "layer_rules", "emotion_pool", "renderer_stages", "renderer_policy" };
+    static int were[SETTING_COUNT];
+    memcpy(were, g_setting, sizeof were);
+    for (unsigned i = 0; i < sizeof gone / sizeof gone[0]; ++i) {
+        char line[64];
+        snprintf(line, sizeof line, "%s=0", gone[i]);
+        assert(!settings_parse_line(line) && !memcmp(were, g_setting, sizeof were));
+        settings_format(s_file, sizeof s_file);
+        assert(!strstr(s_file, gone[i]));
+    }
+    /* drawpath: read, for a test, and not written */
+    assert(settings_parse_line("drawpath=1") && g_setting[SET_DRAWPATH] == 1);
+    settings_format(s_file, sizeof s_file);
+    assert(!strstr(s_file, "drawpath"));
+    settings_defaults();
     scene_random();
     options(want);
     game_options_started();

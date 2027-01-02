@@ -58,7 +58,7 @@ u32 voice_find_playing(u32 id)
 u32 voice_start(u32 id, u32 v)
 {
     
-    if (v == 255) return 255;
+    if (v >= 24 || id >= (K_CUE_SLOTS - K_SOUND_DEFS) / 20) return 255;
     const u32 e = K_VOICES + 20 * v, d = K_SOUND_DEFS + 20 * id;
     mem_w8(e + 1, 1);
     mem_w8(e + 3, 1);
@@ -83,6 +83,7 @@ u32 voice_start(u32 id, u32 v)
 u32 voice_for_repeat(u32 id)
 {
     if (g_smooth_now) return 255;       /* (a draw pass's sound: with the tick's own picture, not the one between) */
+    if (id >= (K_CUE_SLOTS - K_SOUND_DEFS) / 20) return 255;
     u32 v = mem_r8(K_SOUND_DEFS + 20 * id);
     if (v == 255) {
         v = voice_find_playing(id);
@@ -91,8 +92,7 @@ u32 voice_for_repeat(u32 id)
             if (v == 255) return 255;
         }
     }
-    voice_start(id, v);
-    return v;
+    return voice_start(id, v);
 }
 
 /* 8002DB4C */
@@ -100,13 +100,13 @@ u32 sound_play(u32 id)
 {
     if (g_smooth_now) return 255;
     if (id - 46u < 4u) voice_for_repeat(id);
+    if (id >= (K_CUE_SLOTS - K_SOUND_DEFS) / 20) return 255;
     u32 v = mem_r8(K_SOUND_DEFS + 20 * id);
     if (v == 255) {
         v = voice_find_free();
         if (v == 255) return 255;
     }
-    voice_start(id, v);
-    return v;
+    return voice_start(id, v);
 }
 
 /* 8002E6DC */
@@ -138,7 +138,7 @@ void sound_listener(u32 buf, u32 ear, u32 src)
 u32 sound_attenuate(u32 v, u32 buf, u32 shift)
 {
     
-    if (v == 255) return 255;
+    if (v >= 24) return 255;
     const u32 e = K_VOICES + 20 * v;
     mem_w8(e + 1, mem_r8(e + 1) | 0x10u);
     s32 k = 0x3FFF - ((s32)(wrap_shl(mem_r32(buf), shift)));
@@ -158,7 +158,7 @@ u32 sound_attenuate(u32 v, u32 buf, u32 shift)
 u32 sound_pan(u32 v, u32 buf)
 {
     
-    if (v == 255) return 255;
+    if (v >= 24) return 255;
     const u32 e = K_VOICES + 20 * v;
     mem_w8(e + 1, mem_r8(e + 1) | 0x10u);
     const s32 vol = mem_r16s(e + 4);
@@ -181,7 +181,7 @@ u32 sound_pan(u32 v, u32 buf)
 u32 sound_side(u32 v, s32 pan)
 {
     
-    if (v == 255) return 255;
+    if (v >= 24) return 255;
     const u32 e = K_VOICES + 20 * v;
     mem_w8(e + 1, mem_r8(e + 1) | 0x10u);
     if (pan < 0) mem_w16(e + 4, 0u - mem_r16(e + 4));
@@ -192,7 +192,7 @@ u32 sound_side(u32 v, s32 pan)
 u32 sound_detune(u32 v, s32 delta)
 {
     
-    if (v == 255) return 255;
+    if (v >= 24) return 255;
     const u32 e = K_VOICES + 20 * v;
     const s32 p = mem_r16s(e + 12);
     mem_w8(e + 1, mem_r8(e + 1) | 0x10u);
@@ -310,6 +310,7 @@ void message_layout(u32 line)
         if (gl == -1) return;
         const u32 st = mem_r32(K_MSG_STATE);
         const u32 n = mem_r32(st + 272);
+        if (n >= 32) return;     /* +0x108 and +0x10c are state, not glyphs */
         mem_w32(st + 272, n + 1);
         const u32 e = st + 8 * n + 8;
         mem_w8(e, 0);
@@ -340,7 +341,7 @@ void message_show(u32 id)
         cd_cancel_streams();
         cd_request_stream(K_MSG_STREAMS + 12 * mem_r32(msg + 24), 0, 0);
     }
-    for (s32 k = 0; k < mem_r32s(msg + 4); ++k) message_layout(msg + 8 + 8 * ((u32)(k)));
+    for (s32 k = 0; k < 2 && k < mem_r32s(msg + 4); ++k) message_layout(msg + 8 + 8 * ((u32)(k)));
     for (s32 i = mem_r32s(mem_r32(K_MSG_STATE) + 272); i < 32; ++i) mem_w8(mem_r32(K_MSG_STATE) + 8 * ((u32)(i)) + 8, 0);
     for (s32 i = 0; i < mem_r32s(mem_r32(K_MSG_STATE) + 272); ++i) mem_w8(mem_r32(K_MSG_STATE) + 8 * ((u32)(i)) + 8, 2);
 }
@@ -384,6 +385,7 @@ s32 radio_call(u32 kind, u32 arg, u32 who, u32 call)
     const s32 mission = mem_r16s(mem_r32(G_SCENE) + 908);
     if (!(mem_r32(mem_r32(G_WORLD) + 4) & 4u) || mem_r16s(0x800C7194u) != 1) return 0;
     const u32 tick = mem_r32(mem_r32(G_WORLD) + 12);
+    if ((u32)mission >= 60) return 0;
     const u32 row = 0x800B1520u + 11 * ((u32)(mission));
     u32 done = mem_r32(K_RADIO);
     who &= 0xFF;
@@ -713,11 +715,11 @@ void links_propagate(void)
 u32 pair_drop_target(u32 i)
 {
     if (g_seat) return 255;             /* (who hunts whom is the AI's: it has a pair for that aircraft) */
-    if (i == 255) return 255;
+    if (i >= 64) return 255;
     const u32 e = K_PAIRS + 4 * i;
     const u32 t = mem_r8(e + 1);
     mem_w8(e + 1, 0xFF);
-    if (t == 255) return 255;
+    if (t >= 64) return 255;
     const u32 te = K_PAIRS + 4 * t;
     if (mem_r8(te + 2) == i) mem_w8(te + 2, 0xFF);
     else if (mem_r8(te + 3) == i) mem_w8(te + 3, 0xFF);
@@ -727,15 +729,15 @@ u32 pair_drop_target(u32 i)
 /* 8004651C */
 void pair_remove(u32 i)
 {
-    
+    if (i >= 64) return;
     const u32 e = K_PAIRS + 4 * i;
     const u32 a = mem_r8(e + 2);
     mem_w8(e, 0);
     mem_w8(e + 2, 0xFF);
-    if (a != 255) mem_w8(K_PAIRS + 4 * a + 1, 0xFF);
+    if (a < 64) mem_w8(K_PAIRS + 4 * a + 1, 0xFF);
     const u32 b = mem_r8(e + 3);
     mem_w8(e + 3, 0xFF);
-    if (b != 255) mem_w8(K_PAIRS + 4 * b + 1, 0xFF);
+    if (b < 64) mem_w8(K_PAIRS + 4 * b + 1, 0xFF);
     pair_drop_target(i);
 }
 

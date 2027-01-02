@@ -535,6 +535,9 @@ def test_launcher(tmp):
     r = subprocess.run([sys.executable, os.path.join(REPO, 'ac3resub.py'), '--bogus'], capture_output=True, text=True,
                        env=env)
     check('launcher: rejects unknown options', r.returncode != 0)
+    r = subprocess.run([sys.executable, os.path.join(REPO, 'tools', 'resub_build.py'), 'a', 'b', '-o', tmp,
+                        '--name', 'missing-separator'], capture_output=True, text=True, env=env)
+    check('builder: invalid patch names are usage errors', r.returncode == 2 and 'KEY=NAME' in r.stderr and 'Traceback' not in r.stderr)
     # the complete package: the game beside the launcher is used, nothing is looked for
     pack = os.path.join(tmp, 'package')
     os.makedirs(pack, exist_ok=True)
@@ -562,6 +565,31 @@ def test_launcher(tmp):
             tools, elf, what = a.get_what_there_is(a.parse(list(words)), a.State())
             assert os.path.isfile(os.path.join(tools, 'resub_gui.py'))
             return elf and os.path.basename(elf)
+        import tempfile, hashlib
+        with tempfile.TemporaryDirectory() as d:
+            assets = (a.ELF_ASSET, a.TOOLS_ASSET)
+            lines = []
+            for name in assets:
+                data = name.encode()
+                with open(os.path.join(d, name), 'wb') as f:
+                    f.write(data)
+                lines.append(hashlib.sha256(data).hexdigest() + '  ' + name)
+            def manifest(rows):
+                with open(os.path.join(d, a.SUMS_ASSET), 'w') as f:
+                    print(*rows, sep=chr(10), file=f)
+            def rejected():
+                try: a.verify_release(d)
+                except a.Stop: return
+                raise AssertionError('unverified release')
+            rejected()
+            for rows in (lines[:1], lines + lines, ['invalid']):
+                manifest(rows)
+                rejected()
+            manifest(lines)
+            a.verify_release(d)
+            with open(os.path.join(d, assets[0]), 'ab') as f:
+                f.write(b'x')
+            rejected()
         given = sys.argv[2]
         assert ask() is None
         assert ask('--elf', given) == ask('build', '1', '2', '--elf', given) == ask('image', 'x', '--elf=' + given) == 'some.elf'
@@ -719,31 +747,53 @@ def test_render_hosts():
     with tempfile.TemporaryDirectory() as tmp:
         for name, more in (('render_dense', guest), ('render_walk', []), ('render_depth', []), ('render_exhaust', guest), ('render_particles', guest), ('render_patch', guest), ('geom', ['-lm']), ('render_smooth', ['game/core/mem.c', '-lm']),
                            ('jpeg', ['-Iruntime/src', '-lm']), ('map_file', ['game/logic/map_file.c']),
+                           ('controls', ['game/logic/main_loop.c', 'game/logic/flight.c', 'game/logic/ports/exe_c/controls.c',
+                                         'game/logic/ports/exe_c/flight_model.c', 'game/core/mem.c', '-lm']),
+                           ('translated', ['game/logic/' + f + '.c' for f in
+                                           ('step2', 'step7', 'step8', 'targeting', 'replay', 'title', 'title_accounts',
+                                            'ports/exe_a/text', 'ports/o2_c/sequence_draw')] + ['game/core/mem.c', '-lm']),
+                           ('tile_bounds', ['-lm']),
+                           ('roster', ['game/logic/skins.c', 'game/logic/ports/o2_c/free_hangar.c',
+                                       'game/logic/ports/o2_c/aircraft_tables.c', 'game/logic/ports/o2_c/panel_camera.c',
+                                       'game/core/mem.c', '-lm']),
                            ('libraries', ['game/logic/planes.c','game/logic/own_mission.c','-lm']),
                            ('guest_paint', ['game/logic/aces.c', '-lm']),
                            ('skin_preview', ['game/logic/skins.c', 'game/logic/ports/o2_c/selector_driver.c', 'game/core/mem.c', '-lm']),
-                           ('sortie', ['game/logic/flares.c', '-lm']),
+                           ('sortie', ['game/logic/flares.c', '-lm']), ('cloud_lock', ['game/core/mem.c', '-lm']), ('enemy_flares', ['game/core/mem.c', '-lm']), ('site_sector', ['game/core/mem.c', '-lm']),
                            ('game_options', ['game/logic/settings.c', 'game/core/mem.c', '-lm']), ('paint', ['game/logic/paint.c', '-lm'])):
             exe = os.path.join(tmp, name)
             made = subprocess.run(['gcc', *flags, f'tools/tests/{name}.c', *more, '-o', exe], cwd=REPO)
             check(f'{name}.c', made.returncode == 0 and subprocess.run([exe], stdout=subprocess.DEVNULL).returncode == 0)
 
 
+def test_mission_memory():
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import mission_memory
+    log = ('memory: phase 800CDF40, mission 6: 9000 KB of 12924 free, 8000 in one piece\n'
+           'memory: phase 800CDF40, mission 6: pool KB work/mip/land/disc 256/10/30/1000, of earlier missions 0/0/5/900\n'
+           'memory: phase 800CDF40, mission 6: 7000 KB of 12924 free, 5000 in one piece\n'
+           'memory: phase 800CDF40, mission 6: pool KB work/mip/land/disc 0/20/30/1000, of earlier missions 0/0/0/900\n'
+           'memory: mission 6 took: least free 6900 KB, pool peak 1300 KB, pressure 1, trims 2\n')
+    check('mission_memory.py', mission_memory.table([log]) == {6: dict(
+        free=6900, piece=5000, whole=12924, pool=1300, owners=[256, 20, 30, 1000], old=[0, 0, 0, 900], pressure=1, trims=2)})
+
+
 def main():
-    for script in ('vu_strip.py', 'vu_depth.py', 'tileset_test.py'):
+    for script in ('vu_strip.py', 'vu_depth.py', 'vu_model_test.py', 'tileset_test.py'):
         proc = subprocess.run([sys.executable, os.path.join(HERE, script)])
         check(script, proc.returncode == 0)
     proc = subprocess.run([sys.executable, '-m', 'unittest', 'discover', '-s', os.path.join(HERE,'harness')])
     check('capture and heartbeat harness', proc.returncode == 0)
-    for name in ('mesh', 'land'):
+    for name in ('mesh', 'land', 'far'):
         proc = subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'vu_loop.py'), '--check',
                                os.path.join(ROOT, 'runtime', 'src', 'vu', f'vu1_{name}.vsm')], stdout=subprocess.DEVNULL)
-        check(f'vu1_{name}.vsm: the loop its comments give', proc.returncode == 0)
+        check(f'vu1_{name}.vsm: the loops its comments give', proc.returncode == 0)
     if sys.platform != 'win32':
         proc = subprocess.run([sys.executable, os.path.join(HERE, 'ps2_runtime_regression.py')])
         check('PS2 runtime regressions (host)', proc.returncode == 0)
     if sys.platform.startswith('linux'):
         test_render_hosts()
+    test_mission_memory()
     with tempfile.TemporaryDirectory() as tmp:
         for t in (test_vcdiff, test_aces, test_patch_language, test_iso, test_xa, test_xa_spu, test_delta, test_aircraft, test_ac2, test_music_beside_film, test_card_icon, test_movie_pictures, test_launcher):
             d = os.path.join(tmp, t.__name__)

@@ -13,19 +13,23 @@
 
 FILE *storage_open_mode(const char *name, const char *mode);
 
+/* A missing optional file costs one open per load, never one per marking. */
+static bool s_asked;
+static u32 s_many;
+void emblems_retry(void) { if (!s_many) s_asked = false; }
+
 const Emblem *emblem(const char *name, u32 length)
 {
     enum { MANY = 200 };
     static Emblem *s_all;
-    static u32 s_many;
-    static bool s_asked;
     if (!s_asked) {
         s_asked = true;
         FILE *const f = storage_open_mode("EMBLEMS.BIN", "rb");
         u32 head[2] = { 0, 0 };
         if (f && fread(head, 1, 8, f) == 8 && !memcmp(head, "AC3E", 4) && head[1] && head[1] <= MANY) {
             s_all = malloc(head[1] * sizeof *s_all);
-            if (s_all) s_many = (u32)fread(s_all, sizeof *s_all, head[1], f);
+            if (s_all && fread(s_all, sizeof *s_all, head[1], f) == head[1]) s_many = head[1];
+            else { free(s_all); s_all = NULL; }
         }
         if (f) fclose(f);
     }

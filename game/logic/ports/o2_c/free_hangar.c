@@ -50,13 +50,16 @@ static bool s_known[FF_AIRCRAFT_LAST + 1];
 
 bool o2x_free_hangar(void) { return (mem_r32(mem_r32(G_SCENE) + 0x96C) & 16u) != 0 || jailbroken(); }
 
-static u8 s_list[200];                  /* (the menu's own has room for 64) */
+/* The guest list ends at the saved selection. Expanded rows live only on the EE. */
+enum { GUEST_ROWS = (0x260 - M_LIST) / 2 };
+static struct { u8 length, id[ROSTER_LIMIT]; } s_list;
 
 static u32 game_of(u32 id) { const Plane *const p = plane((s32)id); return p ? p->like : (u32)skin_base((s32)id); }
 static u32 group_of(u32 id) { return o2_aircraft_group(0, (s32)game_of(id)); }
-s32 o2x_hangar_id(u32 index) { return index < sizeof s_list ? s_list[index] : 0; }
-void o2x_hangar_only(u32 id) { s_list[0] = (u8)id; mem_w16(mem_r32(K_MENU) + M_LIST, id); }
+s32 o2x_hangar_id(u32 index) { return index < s_list.length ? s_list.id[index] : 0; }
+void o2x_hangar_only(u32 id) { s_list.length = 1; s_list.id[0] = (u8)id; mem_w16(mem_r32(K_MENU) + M_LIST, id); }
 static u32 id_at(s32 index) { return (u32)o2x_hangar_id((u32)index); }
+u32 o2x_hangar_base(u32 index) { return game_of(id_at((s32)index)); }
 static u32 chosen(void) { return AC3_MAX(1u, id_at(mem_r32s(mem_r32(K_MENU) + M_INDEX))); }
 static u32 family_of(u32 id)
 {
@@ -74,19 +77,24 @@ static u32 family_of(u32 id)
 u32 o2x_hangar_list(void)
 {
     const u32 scene = mem_r32(G_SCENE), list = mem_r32(K_MENU) + M_LIST;
+    const bool all = jailbroken() || g_setting[SET_RESEARCH_SIMULATOR];
     u32 n = 0;
-    for (u32 k = 0; k < sizeof k_family; ++k) {
+    for (u32 k = 0; k < sizeof k_family && n < ROSTER_LIMIT; ++k) {
         const u32 id = k_family[k];
-        if (id && (mem_r8(scene + 0x974 + id) == 1 || jailbroken() || g_setting[SET_RESEARCH_SIMULATOR])) { mem_w16(list + 2 * n, id); s_list[n++] = (u8)id; }
-        /* the aces' behind the last of its versions, if he has the one that they are */
+        if (id && (all || mem_r8(scene + 0x974 + id) == 1)) s_list.id[n++] = (u8)id;
+        /* Keep each family's skins after its base versions. */
         for (u32 v = k; !id && v && k_family[v - 1]; --v) {
-            bool has = false;
-            for (u32 i = 0; i < n; ++i) has = has || s_list[i] == k_family[v - 1];
-            if (has && n + 16 < sizeof s_list) n += skins_on(k_family[v - 1], s_list + n, 16);
+            const u8 base = k_family[v - 1];
+            if (all || mem_r8(scene + 0x974 + base) == 1)
+                n += skins_on(base, s_list.id + n, ROSTER_LIMIT - n);
         }
     }
-    /* (they are for the simulator alone: the story has its own to give) */
-    if (mem_r32(scene + 0x96C) & 16u) for (u32 k = 0; k < planes() && n < sizeof s_list; ++k) s_list[n++] = (u8)(PLANE_FIRST + k);
+    if (mem_r32(scene + 0x96C) & 16u)
+        for (u32 k = 0; k < planes() && n < ROSTER_LIMIT; ++k) s_list.id[n++] = (u8)(PLANE_FIRST + k);
+    if (!n) s_list.id[n++] = FF_AIRCRAFT_FIRST;
+    s_list.length = (u8)n;
+    for (u32 i = 0; i < GUEST_ROWS; ++i)
+        mem_w16(list + 2 * i, i < n ? game_of(s_list.id[i]) : 0);
     return n;
 }
 
@@ -103,6 +111,7 @@ bool o2x_hangar_step(u32 repeat)
 {
     const u32 menu = mem_r32(K_MENU);
     const s32 now = mem_r32s(menu + M_INDEX), count = mem_r16s(menu + M_COUNT);
+    if (now < 0 || now >= count || count != s_list.length) return false;
     const u32 family = family_of(id_at(now));
     s32 to = now;
     if (repeat & 12u) {
@@ -270,6 +279,7 @@ void o2x_hangar_text(void)
 {
     const u32 menu = mem_r32(K_MENU), family = family_of(chosen());
     const s32 now = mem_r32s(menu + M_INDEX), count = mem_r16s(menu + M_COUNT);
+    if (now < 0 || now >= count || count != s_list.length) return;
     s32 first = now, last = now;
     while (first > 0 && family_of(id_at(first - 1)) == family) --first;
     while (last < count - 1 && family_of(id_at(last + 1)) == family) ++last;
@@ -278,7 +288,7 @@ void o2x_hangar_text(void)
 /* the story's, whose list knows nothing of the aces' */
 void o2x_story_hangar_text(s32 base)
 {
-    u8 id[16];
+    u8 id[ACE_LIMIT];
     const u32 n = skins_on(base, id, sizeof id);
     u32 which = 0;
     for (u32 k = 0; k < n; ++k) if (id[k] == skin_hangar()) which = k + 1;

@@ -45,6 +45,7 @@ void o2_image_layout(u32 imageRect, u32 uvRects, u32 paletteRect, u32 screenRect
     const u32 image = mem_r32(K_IMAGE);
     copy_rect(image + K_PALETTE_RECT, paletteRect);
     copy_rect(image + K_IMAGE_RECT, imageRect);
+    count = AC3_MAX(0, AC3_MIN(count, (K_SCREEN_RECTS - K_UV_RECTS) / 8));
     mem_w32(image + K_QUAD_COUNT, ((u32)(count)));
     for (s32 i = 0; i < count; ++i) {
         const u32 offset = 8 * ((u32)(i));

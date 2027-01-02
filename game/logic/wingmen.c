@@ -452,7 +452,7 @@ static u32 next_named(u32 i)
  * after the JAILBREAK any there is (wing_hangar.c puts the list together). Its
  * model is one the mission has for its own units or out of the library
  * (wing_planes.c); without the library only the first. */
-enum { CHOICES = 96 };
+enum { CHOICES = CREW_CHOICES };
 static struct { s16 mission; u8 n, id[CHOICES]; } s_offer;
 static const u8 k_known_for[8] = { 0, 27, 8, 16, 26, 22, 22, 0 };       /* by pilot */
 

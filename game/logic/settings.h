@@ -42,14 +42,14 @@ enum SettingId {
     SET_AUTOLEVEL,       /* 0 off, 1 both rudder buttons (Modern's L1 + R1) invoke Select autopilot (main_loop.c) */
     SET_CONTROLS,        /* 0 the game's layout, 1 Modern (at first): L2/R2 analog brake/throttle, L1/R1 analog rudder, Square pressure map (main_loop.c) */
     SET_HIGH_G,          /* High-G turn as in Ace Combat 7 and 8: 0 off, 1 TYPE A (accelerate + brake and pull), 2 TYPE B (brake and pull) (flight.c) */
-    SET_STICK,           /* 0 the game's stick handling, 1 linear, 2 smooth, 3 precise: radial dead zone and response curve (main_loop.c) */
+    SET_STICK,           /* 0 original (linear disc for Modern flight), 1 linear, 2 smooth, 3 precise (main_loop.c) */
+    SET_STICK_HANDLING,  /* how the stick flies with MODERN: 0 as the game's own layouts do, 1 a disc that ignores a crooked pull (stick_flies_modern) */
     SET_RUMBLE,          /* 0 off, 1 low, 2 the game's own strength */
     SET_BLOOM,           /* 0 off, 1 soft, 2 strong (runtime/src/gs/gs_post.c) */
     SET_LIGHT_SHAFTS,    /* 0 off, 1 on: rays from the sun past what hides it (gs_post.c) */
     SET_MOTION_BLUR,     /* 0 off, 1 low, 2 high */
     SET_SCANLINES,       /* 0 off, 1 on (480-line pictures) */
     SET_MODEL_DETAIL,    /* models' detail-switch distances: 0 the game's, 1 2x, 2 4x (logic/ports/exe_c/model_prepare.c) */
-    SET_TEXCACHE,        /* 0 pages (the page cache alone, as before), 1 images too (runtime/src/gs/gs_imgcache.c) */
     SET_TERRAIN_VARIETY, /* 0 off, 1 colour (macro variation), 2 colour and texture turns (logic/terrain_variety.c) */
     SET_MIPMAPS,         /* 0 off, 1 smaller levels of HD texture pack images (runtime/src/gs/gs_texrep.c) */
     SET_GROUND_DETAIL,   /* 0 off, 1 on: a fine detail texture over the near ground (runtime/src/gs/gs_detail.c) */
@@ -61,9 +61,6 @@ enum SettingId {
     SET_RESEARCH_AIRCRAFT, /* (the same) the player's aircraft, by its number in the lists (planes.h) */
     SET_RESEARCH_SIMULATOR, /* (test and debug builds, not on a page) 1: the Mission Simulator is open to every pilot (account_panels.c) */
     SET_SMOOTH_SKY,      /* rebalance the two upper dark-sky gradients */
-    SET_NATIVE_BATCH,    /* Pages mips, topology, span packing, ordered draws, loading */
-    SET_RENDER_BATCH,    /* diagnostic bit mask, see docs/RENDER_CONTRACT.md */
-    SET_RENDER_RECOVERY, /* independently qualified renderer changes */
     SET_EDGE_SMOOTHING,  /* the 3D world drawn once, two or four times, a part of a pixel apart, and averaged (gs_samples.c) */
     SET_MISSILE_CAM,     /* 0 off, 1 on: Modern controls, fire held after a launch follows the missile (missile_cam.c) */
     SET_FRAME_RATE,      /* 0 the game's 30 pictures a second, 1 one more between each two in flight (smooth.c) */
@@ -74,7 +71,6 @@ enum SettingId {
     SET_WING_PAGE,       /* 0 off, 1 on: a mission with wingmen begins with their page (wingmen.c) */
     SET_WING_WEAPONS,    /* reserved for old configurations, no longer applied */
     SET_SPLIT_SCREEN,    /* (on no page yet) 1: two views, one above the other (split.c) */
-    SET_LAYER_RULES,     /* diagnostic comparisons, docs/RENDER_CONTRACT.md */
     SETTING_COUNT
 };
 
@@ -92,7 +88,7 @@ typedef struct SettingInfo {
     const char *key;                /* AC3EXT.CFG key */
     u8 page;                        /* enum SettingPage */
     u32 count;                      /* number of values: 0 .. count - 1 */
-    u8 def;                         /* default; for those with a plain value, GRAPHICS ENHANCED */
+    int def;                        /* same range as g_setting, including multi-byte masks */
     const char *const *labels;      /* count labels, or NULL to show the number */
     s8 plain;                       /* 1 + its value with GRAPHICS ORIGINAL; 0: the preset leaves it alone */
 } SettingInfo;
@@ -111,6 +107,8 @@ extern int g_settings_dirty;        /* changed since the last save */
 void settings_defaults(void);
 /* Whether it does something only with CONTROL on MODERN: EASY and NORMAL are the game's own. */
 bool settings_modern_only(int id);
+/* MODERN's stick, not the original's: an analog DualShock 2 is asked for elsewhere. */
+bool stick_flies_modern(void);
 /* "key=value" (spaces allowed, '#' starts a comment); 1 if it set something. */
 int  settings_parse_line(const char *line);
 /* Writes every setting as "key=value\n" lines; returns the length. */

@@ -21,8 +21,29 @@ static s32 absv(s32 x)
 static s32 clampv(s32 x, s32 lo, s32 hi)
 { return x < lo ? lo : x > hi ? hi : x; }
 
+/* Stock mixing weights the smaller axis twice. The Modern stick already
+ * apportions a single radius between pitch and roll. Both still lose
+ * authority at low lift. Keep the stock Q12 truncation order elsewhere. */
+void flight_mix(s32 *pitch, s32 *roll, s32 lift, bool radial)
+{
+    if (!radial) {
+        const s32 ap = absv(*pitch), ar = absv(*roll), sum = ap + ar;
+        if (sum) {
+            *pitch = q12(*pitch * (s32)wrap_div(scaled(ap, 12), sum).lo);
+            *roll = q12(*roll * (s32)wrap_div(scaled(ar, 12), sum).lo);
+        }
+    }
+    *pitch = q12(*pitch * lift);
+    *roll = q12(*roll * lift);
+}
+
 /* 8006EF30 */
 void flight_model(u32 e, u32 ctl, u32 fp, u32 st)
+{
+    flight_model_input(e, ctl, fp, st, false);
+}
+
+void flight_model_input(u32 e, u32 ctl, u32 fp, u32 st, bool radial)
 {
     s32 divide(s32 numerator, s32 denominator, u32 zeroTrap, u32 overflowTrap) {
         if (!denominator) unported(zeroTrap, "flight division by zero");
@@ -187,14 +208,7 @@ void flight_model(u32 e, u32 ctl, u32 fp, u32 st)
         const s32 red = 0xC78 - ((s32)(wrap_div(v * 0xC78, 0x3200).lo));
         const s32 acp = absv(cp);
         pitchGain += q12(pitchGain * q12(red * acp));
-        const s32 sum = acp + absv(cr);
-        s32 wp = 0, wr = 0;
-        if (sum) {
-            wp = ((s32)(wrap_div(scaled(acp, 12), sum).lo));
-            wr = ((s32)(wrap_div(scaled(absv(cr), 12), sum).lo));
-        }
-        cp = q12(q12(cp * wp) * liftAuthority);
-        cr = q12(q12(cr * wr) * liftAuthority);
+        flight_mix(&cp, &cr, liftAuthority, player && radial);
     }
     const s32 cyaw = q12(cy * (0x1000 - stalling));
     const s32 pitchTarget = q12(cp * pitchGain);

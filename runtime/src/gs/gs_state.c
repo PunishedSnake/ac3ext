@@ -10,6 +10,7 @@
 #include "ac3/bit_scan.h"
 /* ---- primitive state ---- */
 typedef struct { int textured, raw, semi, gouraud, dither_ok; int tpx, tpy, depth, clutx, cluty; } PrimState;
+#include "gs_adaptive.h"
 
 static int s_mirrored;
 int g_gs_dropped;                    /* the last primitive hit no target (gpu.c, draw_outside) */
@@ -34,6 +35,9 @@ static void tile_both_draw(int t)
  * while it stays the same (gs_native.c). */
 static int s_in_native;
 
+static int palette_blends(int x, int y);                /* gs_vram.c */
+/* PABE for a primitive of p's: one that is not blended does not ask */
+static inline int pabe_of(const PrimState *p) { return !(p->semi && !p->depth && palette_blends(p->clutx, p->cluty)); }
 void gsb_set_filter(int on);
 /* Textures in a framebuffer (the screen as a texture: the mission end's
  * blur, the Electrosphere's trails): 15-bit pages over a target are taken
@@ -109,8 +113,10 @@ static void apply_state(const RasterState *rs, const PrimState *p, int sprite)
         const int own = p->depth == TP_DEPTH;               /* (a page of our own maps: it comes with the materials) */
         const int unit = p->depth == UNIT_DEPTH;            /* (a page of an aircraft of ours) */
         s_fb_t = own || unit ? -1 : fbtex_of(p);
-        /* image cache on: the page is looked up when a primitive draws from it (tex_page) */
-        const int lazy = s_img_slots && s_fb_t < 0 && !own && !unit;
+        if (s_fb_t >= 0) world_spoilt(SPOILT_VIEW);         /* (the picture as a texture: it has to be all there) */
+        /* Only defer full page residency for a compact candidate. */
+        const int lazy = adaptive_lazy(p, rs) &&
+                         s_fb_t < 0 && !own && !unit;
         const int blk = s_fb_t >= 0 || lazy || own ? 0 : unit ? tp_slot(TP_UNITS + p->tpx) : texture_slot(p->tpx, p->tpy, p->depth);
         s_page_lazy = lazy;
         s_lazy_tpx = p->tpx; s_lazy_tpy = p->tpy; s_lazy_depth = p->depth;
@@ -153,7 +159,7 @@ static void apply_state(const RasterState *rs, const PrimState *p, int sprite)
         else if (!own) set_reg(GS_REG_TEX0_2, tex0, &s_tex0);
         /* discard transparent texels (alpha 0) */
         set_reg(GS_REG_TEST_2, GS_SET_TEST(1, 6, 0, 0, rs->mask_check, 0, 1, 1), &s_test);   /* ATST GREATER 0 */
-        set_flag(GS_REG_PABE, 1, &s_pabe);
+        set_flag(GS_REG_PABE, s_fb_t >= 0 || pabe_of(p), &s_pabe);
     } else {
         set_reg(GS_REG_TEST_2, GS_SET_TEST(0, 0, 0, 0, rs->mask_check, 0, 1, 1), &s_test);
         set_flag(GS_REG_PABE, 0, &s_pabe);

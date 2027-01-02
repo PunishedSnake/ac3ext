@@ -49,6 +49,18 @@ static inline bool unit_texture_valid(const UnitModel *m)
 {
     return (m->squares == 1 || m->squares == 4) && m->palettes && m->palettes <= 8;
 }
+static inline bool unit_record_valid(const UnitModel *m)
+{
+    if (!m || !unit_texture_valid(m) || !m->details || m->details > sizeof m->detail_at / sizeof m->detail_at[0] ||
+        m->model_size < 28 || m->model_size > 0x200000u || m->detail_at[0] != 0 ||
+        m->model_at > 0x7fffffffu - m->model_size || m->texture_at > 0x7fffffffu - 8192u * m->squares ||
+        m->palettes_at > 0x7fffffffu - 32u * m->palettes) return false;
+    for (u32 d = 0; d < m->details; ++d)
+        if ((m->detail_at[d] & 3) || m->detail_at[d] > m->model_size - 28 ||
+            (d && m->detail_at[d] <= m->detail_at[d - 1])) return false;
+    return true;
+}
+bool unit_geometry_valid(const UnitModel *m, const u8 *model);
 void unit_models_retry(void);
 u32  unit_models(void);             /* 0: there is no UNITS.BIN */
 const UnitModel *unit_model(u32 n);

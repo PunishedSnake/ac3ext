@@ -37,6 +37,7 @@ void gsb_far_mesh(RasterState *rs, const FarMeshVert *v, uint32_t nv, const uint
     if (!nv || !nstrips) return;
     DBG_TRACE("far mesh %u vertices, %u strips", (unsigned)nv, (unsigned)nstrips);
     ZONE(Z_G_VUF);
+    if (!f) draw_begin();
     if (!far_mesh_state(rs)) return;
     const int bx = (rs->off_x + 1024) << 4, by = (rs->off_y + 1024) << 4;
     const uint64_t prim = FAR_MESH_PRIM;
@@ -66,7 +67,8 @@ void gsb_far_mesh(RasterState *rs, const FarMeshVert *v, uint32_t nv, const uint
  * unprojected (position relative to the camera, colour), VU1 projects, hazes
  * and kicks them. A strip longer than a call holds goes in pieces that
  * repeat the last two vertices (an even count each: the winding stays). */
-#define VUM_MAX 240
+#define VUM_MAX 220                           /* (the packet: from 504, 1 + 2 qwords a vertex) */
+_Static_assert(504 + 1 + 2 * VUM_MAX <= VU_PLACES, "a strip's packet overlaps the places");
 static void far_mesh_consts(const RasterState *rs, const FarMeshFrame *f)
 {
     close_direct();
@@ -98,7 +100,7 @@ static void far_mesh_vu(const RasterState *rs, const FarMeshVertV *v, uint32_t n
                         const FarMeshFrame *f, uint64_t prim)
 {
     if (f) far_mesh_consts(rs, f);
-    uint32_t at = 0;
+    uint32_t at = 0;                            /* (the land before its grids are ready: in every band) */
     for (uint32_t s = 0; s < nstrips; s++) {
         const uint32_t len = strips[s];
         if (at + len > nv) break;
@@ -111,7 +113,7 @@ static void far_mesh_vu(const RasterState *rs, const FarMeshVertV *v, uint32_t n
             qword *h = &s_pkt[s_cur][s_n];
             vif_qword(&h[0], VIF_FLUSH, VIF_STCYCL11, VIF_NOP, VIF_UNPACK_V4_32(2, 9));
             uint32_t *cnt = (uint32_t *)&h[1];
-            cnt[0] = k; cnt[1] = cnt[2] = cnt[3] = 0;
+            cnt[0] = k; cnt[1] = BANDS_ALL; cnt[2] = cnt[3] = 0;
             h[2].lo = GIF_TAG(k, 1, 1, prim & 0x7FF, 0, 2); h[2].hi = 0x51;   /* RGBAQ, XYZ2 */
             uint32_t *w = (uint32_t *)&h[3];
             *w++ = VIF_STCYCL(2, 1);
@@ -146,11 +148,13 @@ static void far_mesh_vu(const RasterState *rs, const FarMeshVertV *v, uint32_t n
  * number of runs. */
 #define VIF_STMOD(m) (0x05000000u | (m))
 #define VIF_STROW    0x30000000u
-static void far_patch_runs(const FarMeshFrame *f, const FarLandStrip *s)
+static void far_patch_runs(const FarMeshFrame *f, const FarLandStrip *s, const BandLines *reach)
 {
     const FarPatchRun *run = s->runs, *const end = run + s->nruns;
     uint32_t done = 0;                       /* corners of *run already sent */
     const int32_t *place = NULL;             /* in the ROW registers */
+    uint32_t its = 0;                        /* the bands what lies there reaches */
+    int top = 0, foot = 0;                   /* ... with these heights */
     while (run < end) {
         uint32_t k = 0, pieces = 0;
         for (const FarPatchRun *r = run; r < end && k < VUM_MAX; ++r, ++pieces) k += r->n - (r == run ? done : 0);
@@ -159,25 +163,44 @@ static void far_patch_runs(const FarMeshFrame *f, const FarLandStrip *s)
         qword *h = &s_pkt[s_cur][s_n];
         vif_qword(&h[0], VIF_FLUSH, VIF_STCYCL11, VIF_NOP, VIF_UNPACK_V4_32(2, 9));
         uint32_t *cnt = (uint32_t *)&h[1];
-        cnt[0] = k; cnt[1] = cnt[2] = cnt[3] = 0;
+        cnt[0] = k; cnt[2] = cnt[3] = 0;          /* (cnt[1]: below) */
         h[2].lo = GIF_TAG(k, 1, 1, FAR_MESH_PRIM & 0x7FF, 0, 2); h[2].hi = 0x51;   /* RGBAQ, XYZ2 */
         vif_qword(&h[3], VIF_NOP, VIF_NOP, VIF_NOP, VIF_STCYCL(2, 1));
         s_n += 4;
+        /* room() has made place for six quadwords a piece: a CNT for the
+         * tile's place, where it is another (the ground is one height), and a
+         * REF each for the corners and the colours. s_cnt: the CNT left open. */
+        qword *const pkt = s_pkt[s_cur];
+        int q = s_n, open = s_cnt;
+        uint32_t sum = 0, bands = 0;
         for (uint32_t at = 0; at < k;) {
             uint32_t n = run->n - done;
             if (n > k - at) n = k - at;
-            if (!place || place[0] != run->at[0] || place[2] != run->at[2]) {   /* (another tile; the ground is one height) */
-                qword *q = &s_pkt[s_cur][s_n];
-                vif_qword(&q[0], VIF_NOP, VIF_NOP, VIF_NOP, VIF_STROW);
-                vif_qword(&q[1], (uint32_t)run->at[0], (uint32_t)run->at[1], (uint32_t)run->at[2], 0);
-                s_n += 2;
+            if (!place || place[0] != run->at[0] || place[2] != run->at[2]) {
+                vif_qword(&pkt[q], VIF_NOP, VIF_NOP, VIF_NOP, VIF_STROW);
+                vif_qword(&pkt[q + 1], (uint32_t)run->at[0], (uint32_t)run->at[1], (uint32_t)run->at[2], 0);
+                q += 2;
                 place = run->at;
+                top = 128;                       /* (asked again) */
             }
-            dma_ref(f->arena_bit, run->corners + 4 * done, (int)(n / 2), VIF_STMOD(1), VIF_UNPACK(0x6D, n, 0, 16 + 2 * at));
-            dma_ref(f->arena_bit, run->rgb + done, (int)(n / 4), VIF_STMOD(0), VIF_UNPACK(0x6E, n, 1, 17 + 2 * at));
+            if (top != run->top || foot != run->foot) its = band_ground(reach, place, top = run->top, foot = run->foot);
+            bands |= its;
+            if (q == open + 1) --q;              /* (nothing in it) */
+            else { pkt[open].lo = DMA_TAG(DMA_CNT, q - open - 1, 0); pkt[open].hi = 0; }
+            pkt[q].lo = DMA_TAG(DMA_REF, n / 2, (uint32_t)(uintptr_t)(run->corners + 4 * done) & 0x7FFFFFF0u);
+            pkt[q].hi = (uint64_t)VIF_STMOD(1) | (uint64_t)VIF_UNPACK(0x6D, n, 0, 16 + 2 * at) << 32;
+            pkt[q + 1].lo = DMA_TAG(DMA_REF, n / 4, (uint32_t)(uintptr_t)(run->rgb + done) & 0x7FFFFFF0u);
+            pkt[q + 1].hi = (uint64_t)VIF_STMOD(0) | (uint64_t)VIF_UNPACK(0x6E, n, 1, 17 + 2 * at) << 32;
+            q += 2;
+            open = q++;
+            sum += n / 2 + n / 4;
             at += n; done += n;
             if (done == run->n) { ++run; done = 0; }
         }
+        cnt[1] = bands;
+        s_n = q; s_cnt = open;
+        s_ref_pending |= f->arena_bit;
+        s_ref_qw += sum;
         vif_qword(&s_pkt[s_cur][s_n++], VIF_NOP, VIF_NOP, VIF_NOP, VIF_MSCAL(VU_MESH_PROG));
     }
 }
@@ -192,6 +215,8 @@ static void far_patch_runs(const FarMeshFrame *f, const FarLandStrip *s)
  * 16-byte boundary at or before the first column (up to three extra
  * vertices, not drawn). */
 #define VUL_COLS 80
+#define VUL_SPLIT 16                    /* columns from which a piece that reaches several bands is halved */
+uint32_t g_land_strips_out;              /* (cumulative: above or below the picture) */
 void gsb_far_land(RasterState *rs, const FarLandStrip *st, uint32_t n, const FarMeshFrame *f)
 {
     if (!n) return;
@@ -199,13 +224,14 @@ void gsb_far_land(RasterState *rs, const FarLandStrip *st, uint32_t n, const Far
     ZONE(Z_G_VUF);
     if (!far_mesh_state(rs)) return;
     far_mesh_consts(rs, f);
+    BandLines reach;
+    band_view(&reach, f->r, f->h, f->ofy + (float)rs->off_y, rs->clip_y0, rs->clip_y1);
     for (uint32_t i = 0; i < n; i++) {
         const FarLandStrip *s = &st[i];
         if (!s->cols) {
             /* The two programs share projection and haze constants.
              * The next land strip restores all of its per-strip data. */
-            if (s->nruns) far_patch_runs(f, s);
-            else far_mesh_vu(rs, s->patch, s->skip, &s->skip, 1, NULL, FAR_MESH_PRIM);
+            far_patch_runs(f, s, &reach);
             continue;
         }
         float col[3];
@@ -213,17 +239,25 @@ void gsb_far_land(RasterState *rs, const FarLandStrip *st, uint32_t n, const Far
         for (uint32_t j = 0;;) {
             uint32_t k = (uint32_t)s->cols - j;
             if (k > VUL_COLS) k = VUL_COLS;
+            float o[4];
+            for (int c = 0; c < 3; c++) o[c] = s->org[c] + (float)j * col[c];
+            o[3] = 0.0f;
+            uint32_t bands = band_strip(&reach, o, s->ab, col, (float)(k - 1), s->top, s->foot);
+            while (reach.lines && k > VUL_SPLIT && (bands & (bands - 1))) {     /* (of two halves each may reach fewer) */
+                k = (k + 1) / 2;
+                bands = band_strip(&reach, o, s->ab, col, (float)(k - 1), s->top, s->foot);
+            }
+            if (!bands) { ++g_land_strips_out; if (j + k >= s->cols) break; j += k - 1; continue; }
             const uint32_t idx = s->skip + j, a = idx & ~3u, sk = idx & 3u, n4 = (sk + k + 3) & ~3u;
             /* Eight setup qwords, six contiguous REFs, a CNT and MSCAL. */
             room(8 + 6 + 2);
             qword *h = &s_pkt[s_cur][s_n];
             vif_qword(&h[0], (i || j) ? VIF_FLUSH : VIF_NOP, VIF_STCYCL11, VIF_NOP, VIF_UNPACK_V4_32(3, 9));
             uint32_t *ci = (uint32_t *)&h[1];
-            ci[0] = 2 * k; ci[1] = 17 + 6 * sk; ci[2] = ci[3] = 0;
+            ci[0] = 2 * k; ci[1] = 17 + 6 * sk; ci[3] = 0;
             h[2].lo = GIF_TAG(2 * k, 1, 1, FAR_MESH_PRIM & 0x7FF, 0, 2); h[2].hi = 0x51;   /* RGBAQ, XYZ2 */
-            float *o = (float *)&h[3];
-            for (int c = 0; c < 3; c++) o[c] = s->org[c] + (float)j * col[c];
-            o[3] = 0.0f;
+            memcpy(&h[3], o, 16);
+            ci[2] = bands;
             vif_qword(&h[4], VIF_NOP, VIF_NOP, VIF_NOP, VIF_UNPACK_V4_32(3, 14));
             memcpy(&h[5], s->ab, 16); memcpy(&h[6], s->ba, 16); memcpy(&h[7], s->morph, 16);
             s_n += 8;

@@ -1,5 +1,488 @@
 # Handoff: taking over AC3ext development
 
+## Start here, 2 January 2027: smoothing in bands
+
+EDGE SMOOTHING no longer sends the world through VU1 once a sample. The screen is drawn in 2 or 4 bands, and VU1 gives each
+primitive to the GS 2 or 4 times. 4X holds its blanks in the dense city by the model: [figures](RENDER_STUDY.md#2-january-2027-smoothing-in-bands-p2).
+Rules for whoever draws in the world: [contract, "A world that is drawn in bands"](RENDER_CONTRACT.md). The three that bite:
+
+* **`draw_begin()` before any look at a state shadow** in everything the EE draws itself. Forgotten, a sprite has another
+  sample's state in every sample but the first. The host's `flight_passes.py` finds it.
+* **A call to VU1 carries its bands** (`gs_bands.h`). A new kind of call says `BANDS_ALL` until it knows better.
+* **The picture so far lies in no one place.** Who wants it as a texture uses `world_screen`, as the heat haze does, or the
+  world is drawn once and unsmoothed.
+
+Log: `edge smoothing cumulative pictures ... a look at the picture` counts worlds that were drawn once, by cause. In flight only
+the first picture should be one. The same day, from the list of what was left ([all eight, with what was promised and what came out](RENDER_STUDY.md#where-the-time-goes-now-and-what-is-left)):
+the last sample goes straight into the picture, far land knows its heights, VU0 asks the bands, and what the picture between
+must not change is kept by DMA (`platform/ps2/block_copy.c`). If a PS2 shows odd state after the picture between (HUD, messages,
+radar), look at that one first: PCSX2 has no data cache to be wrong about.
+
+**PCSX2's hardware renderers** showed noise for the world in flight from the first banded build on (a tester's dump; HUD and
+menus were fine). They know a picture that was drawn only by the page where it begins. The average read the samples by a TEX0
+further down in W, so they took old memory for it. Now TEX0 names W's first page and the sprite is moved instead; the heat haze
+does the same. A PS2 and the software renderer draw what they drew, bit for bit. The host's test `average` watches it. To try a change in
+the hardware renderer: make a GS dump with the software one and play that. Checked so, in OpenGL: 2X, 4X, off, GROUND DETAIL, split
+screen, BLOOM with MOTION BLUR, a mission's opening, two menus, 3x resolution. Not tried: Vulkan, Direct3D. With PCSX2's Blending Accuracy
+at Basic, smoothed pictures show faint steps of colour in dark clouds (up to 16 of 255); at High they do not.
+
+**Black rims on speed streaks** with PCSX2's Anisotropic Filtering: it filters textures that ask for none, and PABE goes by the
+texel's alpha, so the edge of a puff was drawn opaque. Where a palette has no colour without the STP bit, PABE is off now
+(`palette_blends`): the same picture, bit for bit, when nobody filters. Menu text and cut-outs are not protected from PCSX2's Bilinear
+(Forced): they have colours of both kinds or need their hard edge.
+
+**The stick ignores a crooked pull** (`stick_straight`, main_loop.c): up to a fifth of the larger axis, 11 degrees, the smaller one
+counts as nothing; from there it comes in with the power 1.5 and is equal at the diagonal. The original's mixing squared the lean, the
+disc of 31 December took that away and had nothing for it. Roll at a full pull, in % (original, 31 December, now): 10 degrees 3, 17, 0;
+20 degrees 10, 34, 9; 30 degrees 21, 50, 31; 45 degrees 50, 71, 71. How fast it follows (a quarter of full travel a tick) is as it was. The feel is for the owner to judge.
+STICK HANDLING (`stick_handling`) on ORIGINAL gives MODERN's buttons the stick of EASY and NORMAL, tick for tick (test `controls`).
+
+**1080i, and any other change of VIDEO OUTPUT**, left a tester with a strip of the old picture, and a black screen at the next
+start. His BIOS resets the GS in SetGsCrt (the dumps: PRMODECONT, COLCLAMP, TEXA, DIMX all 0), the one used here does not. `gs_set_crt` now
+finishes what was sent, and `gs_fixed_state` says everything again. Test builds reset the GS on every change, so the harness
+sees what the worst BIOS does. 1080i was also described wrongly: 540 of the 1080 lines, hoping for FRAME mode, which SetGsCrt does not
+switch on. Now each line is doubled (MAGV). The first line is 40, for PCSX2 80, which counts it per field. **No console has shown 1080i yet.**
+With SCREEN 16:9 the black beside a 4:3 picture is in the picture here too: menus are shown from a copy in the middle of 640 pixels
+(`boxed_snapshot`, on the PS2 too), films are 360 of 480. Left: PCSX2's hardware renderers keep old pixels beside a film if the output
+changes during that film, which no menu allows. A test's TESTPAD.TXT can change an option: `=1500 video_output=2`.
+
+**PCSX2's hardware renderers were slower than its software one** (owner's log and dumps, 2 January). To a GS another FRAME is a
+register, to PCSX2 another render pass, and the smoothing in bands changes it with every packet VU1 sends: 1,232 and 2,548 passes a picture in his
+two dumps, and 16 and 126 waits for the card (a palette drawn by it, for every puff of an exhaust in every sample and band). In an emulator
+the world is now drawn whole, a sample at a time (`s_world.turns`, gs_samples.c), and an exhaust's palettes are taken together
+(`gsb_looks_ahead`). Measured with one scene and both ways, OpenGL: 5,157 passes, 8,930 draws and 13 waits became 15, 6,391 and 4; the time for
+a picture on this machine's software OpenGL from 371 to 110 ms (the ratio is what counts, not the figure). The pictures are the same but for some 100 to 400
+pixels at the exhausts, and the averages come out nearer to the software renderer's than before (COLCLAMP off while they are made: then PCSX2
+adds the 3 itself). `gs_emulated` decides by the data cache, which no emulator keeps apart from memory, so ISO and ELF both
+have it. On a PS2 nothing changes. Builds: `TURNS=1` / `TURNS=0`; scripted ones are as on a PS2. **Every change of the smoothing has to be looked at in both ways.**
+
+**Bright strips in the far land** were two holes, both old. Each ring looked at too few rows for the picture's corners when one flew along a
+diagonal of the grid (test `ring_rows`): a tile or two of sky at the edges, where a ring ends. And a cell drawn from its tiles has a corner in the middle of each
+edge, its coarse neighbour has not: a triangle closes the gap now (`fl_seams`, 126 a picture over the city of mission 1, 0.19 ms). Open pixels in the owner's scene: 232, now about 25, single ones.
+
+**A flight that is left went dark every other field**: the last picture is copied to the other buffer and both are darkened by turns. The
+smoothing began a world for it, nobody drew one, and what W still held was averaged over one of the two (`s_world.drawn`).
+
+**Clouds are cover from missiles** where the enemy's pilots are aggressive, by AC7's and AC8's own numbers: 30% less turn for a missile in one, a
+fifth less reach to lock on to who is in one (docs/PLATFORM.md, Enemies, has each rule's source and which are guesses). 41c0099 had a rule of its own, ten ticks and every
+missile was lost: gone. Special weapons that steer go by the same rules, the owner's choice (AC7 spares most); the homing laser does not steer once it is off
+(it has no turn limit), so it has the shorter reach alone (`special_locks`). Missiles from the ground too. Tests: `cloud_lock`, `relation_flags`; where the clouds are agrees with what whitens the picture (log line `clouds:`). Nobody has flown a fight with it yet.
+
+**Enemies throw flares by the attack, not by the missile** (`enemies_tick`): one throw of the dice for all that comes within three seconds,
+a third of the chance at the first attack, two thirds at the second, none out of a manoeuvre (docs/PLATFORM.md, Enemies, has the numbers
+and what is known of AC8's). Test: `enemy_flares`. `k_skill` is as it was.
+
+**The enemy's guns and missile sites have no sector** where his pilots are aggressive (`all_round` in ground.c; docs/PLATFORM.md, Enemies).
+Test: `site_sector`; `fight_bench.py --pilot sites` circles over them. A hostile site without a target has the player for one
+whether the game's two places for who is after him are taken or not (`ground_weapons`): nothing blocks them.
+
+**EDGE SMOOTHING is now the most a picture may have** (`gs_quality.h`): the Emotion Clock knows how long each picture's chain
+had work and takes one step off when that was why a picture came late. If the EE was late it leaves the samples alone.
+
+**Not tested on a console**: PCSX2's GS takes no time, and a kick that has to wait for the one
+before is where a mistake in the new loops would show.
+
+## The night of 1 January 2027: both pictures of a tick take one ground
+
+On top of the evening's work below. With FRAME RATE 60 the picture between picks the ground for both cameras:
+near tiles, far tiles, far land, cliffs (`g_ground`, `ground_pair`, `far_mesh_again`). A batch's materials are kept whole
+(`VufHead`). Rules: [contract, "One ground"](RENDER_CONTRACT.md). EE 19.4 to 17.2 ms a tick in the dense city, about 1 ms less
+elsewhere: [figures](RENDER_STUDY.md#the-night-after-one-ground-for-both-pictures-p3).
+
+* To compare with every picture on its own: `GROUND_ALONE=1`, and without kept materials `NO_HEADS=1`, for the host's flight
+  (`host_gs/flight.c`).
+* The host's flight prepares the map's levels now: EE figures from before are up to a millisecond off.
+* Counts and function order are new (`tools/profile.py`, `tools/tests/code_layout.py`): half the instruction cache misses. They
+  age fast: one day of renderer work had cost a quarter to two thirds of the last order's gain. Last step before a release.
+* Every second far tile model read its wide corners instead of the packed ones (`FarVuTile.packed`): fixed.
+
+## The evening of 1 January 2027: nobody waits for the GS
+
+Same branch, [PR #12](https://github.com/PunishedSnake/ac3ext/pull/12). The owner asked for the stages of the plan's
+phases 2 to 4 that were still unused, a log counter, and the newest toolchain. Row by row:
+[the second plan](RENDERER_ROADMAP.md#the-second-plan-phases-2-to-5), with prices for phase 5.
+
+* **The flip waits in the DMA queue** (`display_fb_queued`, `gs_display.c`), not the EE in `gsb_present`. Rules:
+  [contract, "Who waits for the GS"](RENDER_CONTRACT.md). Dense city 26.3 to 19.0 ms a tick by the model.
+* **`vu1_far.vsm` is new**, and made by `tools/vu_loop.py` from its comments. 37 % less VU1 work in the city. Check changes to
+  any VU1 program with `tools/tests/vu_compare.py` before PCSX2.
+* **Log**: `emotion clock: flips in the queue` says what the EE still waits for; `memory: mission N took` and
+  `tools/mission_memory.py` say what missions take and leave behind.
+* **Toolchain**: pinned to the archives of 1 January, 18:03 UTC (GCC 15.2.0, as before). Upstream replaces them under the same
+  address: on "checksum mismatch" download, build, run the tests, then pin the new ones.
+* Tried and closed with numbers: walls that hide the city, quads sorted by material, VIF1 unpacking during the last
+  kick (0.3 ms of 17.6, and only a console could show its faults).
+
+**Not tested:** a real console, which this time has more to say than usual: PCSX2 finishes the GS's work at once, so the flip in
+the queue never waited there as long as it will. If a PS2 hangs or tears in flight, look at that first. An `AC3LOG.TXT` from
+a `console_log` build is the most useful thing anyone could send.
+
+## Earlier on 1 January 2027: the renderer finished
+
+Same branch, [PR #12](https://github.com/PunishedSnake/ac3ext/pull/12). The owner asked for three things: the
+proven trials permanent, their switches gone, and every stage from S to AJ finished rather than parked. All
+three are done. [What each stage became, what it gained, what was measured and closed](RENDERER_ROADMAP.md).
+
+**No renderer switches are left.** `texcache`, `native_batch`, `render_batch`, `render_recovery`, `layer_rules`,
+`emotion_pool`, `renderer_stages` and `renderer_policy` are ignored in an old `AC3EXT.CFG` and go with the next
+save. With them went the code behind their other halves. To compare, use an older build: `render_ab.py` gives
+it the values that are built in now.
+
+**What to know before changing anything**
+
+* `FAR_VU_MATS` is 16. VU1's memory is full with it: 13 constants, 16 materials, vertices from 141.
+* `land_hide.h` leaves tiles out. If ground is ever missing low in a valley, look there first; the log's `land hides`
+  says how much it hid.
+* A tile that fog bands cut up must name all its materials in `material_mask`. A forgotten `& 7` there took a
+  piece out of a canyon wall for a few hours of this work. It was first taken for a harmless change of order.
+  `gs_cost.py --prims` now answers that question: it compares what two GS dumps draw, whatever the order.
+* Test builds take the steady share of work in a wait (`display_spare`), since PCSX2's waits are not a console's.
+
+**Not tested:** a real console, at all. PCSX2 with its hardware renderers, this time. Full missions from start to end.
+
+**Next:** the console, with `make -f Makefile.native CONSOLE=1 RETAIL_LOG=1`. And the owner's choice from
+[RENDER_STUDY.md](RENDER_STUDY.md): every link of the chain timed on ten flights, an audit, and what rendering
+work since the PS3 offers, each idea tried in a model first. In short, by now: the EE is the longest link everywhere, the GS nowhere. Two new checks for what PCSX2 hides: `chain_cost.py`, `flight_dcache.py`.
+
+The entries below are history. Settings and bits they name may be gone.
+
+## Earlier on 1 January 2027 (Claude Opus 5.6)
+
+Same branch, [PR #12](https://github.com/PunishedSnake/ac3ext/pull/12). The entry below it, of 31 December,
+still holds but for the four points here.
+
+**1. New Game formats an unformatted card** (`181f9ef`):
+[what was wrong and what runs now](TRANSLATED_LOGIC_AUDIT.md#new-game-card-formatting). Seen in PCSX2 with
+blank cards: both slots, NO, a reboot that loads the pilot. The menu after a mission shares the code
+below the screen and is tested on the host only. No real card yet.
+
+**2. Boot without a log**, in PCSX2, test build of `181f9ef`: a game folder mounted read-only reaches the
+menus, a mission and its first film. A log that can be opened and not written (a link to `/dev/full`)
+reaches the flight. An ordinary folder gets its reports as before. Not tried: a USB stick, a card, a DVD.
+
+**3. PCSX2's hardware renderer** (OpenGL, here on llvmpipe): confirmed. In widescreen the build before the
+fix (`05501ee`) has black menus from the title to the hangar, and only the flight shows. This one shows
+all of them. Also seen in 4:3, and from the title to the briefing at 3x. Not tried: Vulkan, Direct3D.
+
+**4. The comparisons of the city were made of its pause menu.** Every script ends in a press of
+Start at field 5600, when mission 8 is flying already. There are two routes now that fly:
+`--scene city --mission-id 8` and `--scene gorge --mission-id 6`. Look at a picture
+before you trust a comparison. `render_ab.py` also could not pass with stage bit 1024: it looked for a number
+where the report has words.
+
+| 14 fields of each route, scripted build | City, 8 | Canyon, 6 |
+|---|---|---|
+| `eb4b73d` against `6a82df9` with the card's repair, both 8191 and 255 | pictures, VRAM and RAM the same | the same |
+| everything off (0 and 0) against 8191 and 255 | pictures and VRAM the same | the same |
+| Quadwords sent, off to on, reports of fields 6000 and 6600 | -2.3 %, -1.6 % | -0.6 %, -0.5 % |
+| Of these, material tables | -14.8 %, -11.3 % | -10.6 %, -8.4 % |
+| Missed blanks in PCSX2, off to on | 520 to 520, 530 to 535 | 165 to 161, 240 to 229 |
+
+With everything off or on, RAM differs in a few bytes of some fields. The missed blanks are PCSX2's with a
+build that checks itself, and say nothing about a console. They show no gain that one could see.
+What each trial did is in the [ledger](RENDERER_ROADMAP.md#stage-by-stage).
+
+
+## Start here, 31 December 2026
+
+Continue [PR #12](https://github.com/PunishedSnake/ac3ext/pull/12) on
+`codex/adaptive-pages`. The last **runtime** commit at handoff is
+[6a82df93097338a493e46d574982ca9c9c6884a8](https://github.com/PunishedSnake/ac3ext/commit/6a82df93097338a493e46d574982ca9c9c6884a8).
+The handoff update changes documentation only. Verify the branch tip
+before editing. Compare against `eb4b73d` for this renderer pass.
+
+**Start with New Game on an unformatted PS2 card** (done, see above). The player reports
+that formatting works after a mission but fails during account creation.
+`t1_new_sub` dispatches `0x800D061C` to `t1_n13_format`. Its helper
+`t1_card_format` still calls `unported` and returns failure. The caller
+advances to file creation on any nonzero result. The post-mission path
+uses the real translated formatter. No card code changed in `6a82df9`.
+Follow the [trace, safety checks and regression plan](TRANSLATED_LOGIC_AUDIT.md#new-game-card-formatting).
+Keep the player's existing confirmation. Start with memory-backed cards.
+
+**Verify boot and graphics next.** The logging change landed.
+Exercise a readable game folder with denied writes, a writable folder
+and an error during an append. Reach the menu, load a mission and return.
+`CONSOLE=1` now skips even the initial file open. Logging failures turn
+off routine output for the boot. Fatal messages retain serial output.
+Missing game data remains a separate fatal error. Host fault injection
+passed. The reported boot failure has no on-device retest yet.
+
+**Then run the [five phases](https://github.com/PunishedSnake/ac3ext/blob/c2e13f0/docs/RENDERER_ROADMAP.md#five-phase-plan)** and
+use the [stage ledger](RENDERER_ROADMAP.md#stage-by-stage) to choose one
+change per comparison. Hybrid, pool 15, stages 8191 and policy 255 remain
+the enhanced defaults. Keep the queue, the original 30 Hz game clock and
+all experiments, including those without a measurable return. No busy
+delay or repeated presentation of the same work on one blank. Keep the
+Fragile Cargo static investigation closed. The ace name is unrelated.
+
+### Source map
+
+| Change | Entry points |
+|---|---|
+| Boot, reports, XA | [glue.c](../game/platform/ps2/glue.c), [main.c](../game/platform/ps2/main.c), [spu2.c](../game/platform/ps2/spu2.c), [Makefile.native](../Makefile.native) |
+| EE storage, counters | [emotion_pool.c](../game/platform/ps2/emotion_pool.c), [emotion_pool.h](../game/include/ac3/emotion_pool.h) |
+| Warmup, deadlines, traces | [gs_mip_cells.c](../runtime/src/gs/gs_mip_cells.c), [gs_imgcache.c](../runtime/src/gs/gs_imgcache.c), [gs_trace.h](../runtime/src/gs/gs_trace.h), [emotion_trace.py](../tools/tests/harness/emotion_trace.py) |
+| Terrain and paired views | [far_mesh.c](../game/logic/ports/exe_a/far_mesh.c), [far_terrain.c](../game/logic/ports/exe_a/far_terrain.c), [terrain_rows.h](../game/logic/ports/exe_a/terrain_rows.h), [land_hide.h](../game/logic/ports/exe_a/land_hide.h) |
+| GS layout, clouds, material packets | [gs_core.c](../runtime/src/gs/gs_core.c), [gs_clouds.c](../runtime/src/gs/gs_clouds.c), [gs_vu1_far.c](../runtime/src/gs/gs_vu1_far.c) |
+| Host tests and A/B procedures | [ps2_runtime_regression.py](../tools/tests/ps2_runtime_regression.py), [RENDER_AB.md](../tools/tests/harness/RENDER_AB.md) |
+
+### Build and verification record
+
+[Workflow 52974373954](https://github.com/PunishedSnake/ac3ext/actions/runs/52974373954)
+passed the PS2 build and four Linux/Windows self-tests on Python 3.9
+and 3.13. Release was skipped. All three artifact archive digests,
+internal SHA-256 lists, MIPS ELF load ranges and entry points checked.
+The console ELF in the combined archive matched the standalone one.
+
+| Run artifact | Use | ELF SHA-256 | Free bytes in the 6,912-byte hot section |
+|---|---|---|---:|
+| `ac3native-ubuntu-latest`, regular ELF | PCSX2 manual, paced logging | `c884129e456bdc49badf1c9c727a0ec7f05b9d53ee1762359199bf1500f8ece3` | 672 |
+| `ac3native-console` | Retail, routine logging off | `90d3da12512200ebf482facb25e63227eb7b05efd63555b2762e39fb7a2f3db6` | 672 |
+| `ac3native-scripted` | Repeatable input and validation | `cdb4449472cd6ff975a4061967cf358ee6578d3961e92bc84419aae08dc5f2be` | 416 |
+
+From a full checkout run `python3 tools/tests/ps2_runtime_regression.py`
+on Linux and `python3 tools/tests/selftest.py` for the broader suite.
+The host fixtures exercised 65,536 material masks in each of three modes,
+40,960 mip cells with 1,800 matching levels, edge composition, grid
+invalidation, detached horizon coverage, loans, XA counters and failed
+logging. The synthetic mip warmup still gave 156 pending requests in
+circular order and 76 each for ranked and paced. This gives no measured
+incremental speedup over `eb4b73d`. No flight log, GS dump, physical pad
+feedback or retail timing for `6a82df9` was available at handoff. Older
+scratchpad figures and ELF names below belong to their named revisions.
+
+## Current state, 31 December 2026
+
+**Test Modern roll and pitch together.** On an analog DualShock, sweep
+the left stick from full right through the lower right quadrant to full
+pull, then reverse to the left. Try a shallow pull during a bank and a
+High-G turn. Repeat in seat two. Check centre drift, pitch inversion,
+missile camera, L1 + R1 and the return to manual control. Use NORMAL as
+the stock comparison. The host test in `tools/tests/controls.c` exercises
+both DualShock tables with synthetic packets. Physical feel is unverified.
+
+Modern now reads left Y/X directly for pitch and roll. A 10% radial
+dead zone reaches full travel at 95%. ORIGINAL gives linear travel for
+flight and retains the pilot's menu and camera calibration. LINEAR,
+SMOOTH and PRECISE shape the radius. After the 05501ee test, Modern
+limits added pitch and roll together to a quarter of full travel per
+simulation tick. This is a local tuning choice. A sudden full pull
+starts immediately and reaches full command on tick four. A reduction
+is immediate and a sign reversal builds from neutral. Slow sweeps retain
+the stick angle. At 45 degrees each settled command is about 71% before lift.
+The aircraft's own rates, damping, stall limits and High-G still apply.
+The manual path passes a flag per call. Scripted controls, autopilot,
+missile camera levelling, ground handling and other layouts retain
+their existing integration and mixing. No new save fields.
+
+**PCSX2 hardware renderer, 133042 dump.** The Mission Briefing menu
+has valid pixels in CT16 memory with an empty screenshot. Each of four
+fields copies 320x512 from page 1 to 81. DISPFB1 uses page 80, stride
+640 and DBX 12, showing 424x480 including 52 black pixels per side.
+This is valid on the GS. PCSX2's hardware display lookup can miss a
+target that starts one page later. The host build now draws the visible
+menu and bars at the display base for boxed 480-line single-buffered
+screens. The console keeps its local transfer. Test PCSX2 hardware at
+native and upscaled resolutions, compare software, check transitions
+into the hangar and back to flight, then capture another dump. Look for
+FRAME_2 at DISPFB1 and a nonempty screenshot. Only the menu was captured.
+The hardware fix still needs confirmation.
+
+**123127 log.** First boot had 2,311 regular flight pairs, no short or
+late pairs and 1,056 of 1,056 queued flips on time. 38 intermediate
+pictures were skipped for time. Of 55,532 terrain mip requests, 431
+were pending and one was deferred by budget, matching 432 draws without
+levels. The second boot ended mid-report without flight samples. Its
+2,929 snapshots count local copies, so a stationary display base is
+expected. Across both boots XA ran out three times, with zero dropped
+voice starts. The log does not identify the PCSX2 backend or ELF commit.
+
+**082653 capture before the Modern changes.** The log has no commit ID or
+stick telemetry. With Hybrid, stages 8191 and policy 255, 24 reporting
+windows counted 3,263 regular flight pairs, zero short or late pairs
+and 3,037 of 3,037 queued swaps on the next field. The final cumulative
+picture counter still shows 77 omitted intermediate pictures for time.
+Of 39,895 terrain mip requests, 432 drew without levels. The first
+windows with terrain in each run accounted for 399 and 32 pending
+requests, with one budget deferral elsewhere. Prioritize warmup over
+increasing cache capacity. Audio reported 18 stale replies, 17 relocks
+and three XA underruns (one sector, two service). No voice starts were
+dropped. Retest audio and cold starts separately from input feel.
+
+Read the [translated logic audit and expansion limits](TRANSLATED_LOGIC_AUDIT.md)
+before adding aircraft, rewards or script commands. The simulator now owns
+its expanded rows on the EE. Save IDs and stock flight tables are unchanged.
+The next manual checks are a completed-save hangar, imported aircraft and
+wingmen, mission 42, replay wrap and save/reload.
+
+**Keep the queued flight swap. Test mip warmup and audio recovery.**
+[PR #12](https://github.com/PunishedSnake/ac3ext/pull/12) defaults to
+Hybrid, Emotion Pool 15, stages 8191 and [policy 255](https://github.com/PunishedSnake/ac3ext/blob/c2e13f0/docs/EMOTION_POOL.md#renderer-policy).
+Saved overrides survive. The [231835 run](https://github.com/PunishedSnake/ac3ext/blob/c2e13f0/docs/RENDERER_ROADMAP.md#flight-timing-and-logging)
+confirmed all 6,760 reserved swaps landed on the next field. Camera cuts
+and occasional omitted intermediate pictures can still cause two-field
+gaps. Preserve the existing simulation clock and display queue.
+
+Re-Sublimation runs the original simulation at 30 ticks per second with
+native PS2 rendering. The 60-picture option draws an interpolated view
+and a current view when timing allows. The target remains a sustained
+30 FPS at extended (4×) view distance on a retail PS2. Hardware timing
+and picture quality for this build are still open.
+
+| Revision | What the next developer can rely on |
+|---|---|
+| `6a82df9` | T through AG first pass, smaller loans, XA deficit logging, read-only boot handling. No card-format fix yet. |
+| `eb4b73d` | Modern attack limit and PCSX2 boxed menu presentation. Control for the new renderer pass. |
+| `a874ab6` | Expanded hangar and crew lists, guarded plane records, story and briefing tables. |
+| `5d69540` | Independent audit fixes including SDK pins, visible build warnings and checked resource loads. |
+| `1eb02cf` | Pre-audit renderer and audio baseline for comparisons. |
+| `d23fb7c` | First default 255 flight. Warmup had 717 pending requests and zero background cells. Use it as the previous build for an A/B run. |
+| `a5df443` | Control for queued flight swaps. The 193033 combined run used 8191, Hybrid and pool 15. See the [steady windows](https://github.com/PunishedSnake/ac3ext/blob/c2e13f0/docs/RENDERER_ROADMAP.md#flight-timing-and-logging). |
+| `d2515b6` | Historical staging and mip comparison. No matching flight log for a speed comparison with `719c67e`. |
+| `719c67e` | Emotion Pool ownership, S eviction trial and T/U observations. The December 30 log has one boot. Captures identify the build. The log has no SHA. |
+| `ccc6de5` | Preserves layer requests when a timed LOD scan stops. Adds independent T through Z trials and comparison checks. |
+| `6dbb751` | Paced full manual heartbeat. Scripted and console loaded bytes match `63eb3bd`. |
+| `63eb3bd` | Moves menu label pointers into EE read-only data so the scripted build links. Same renderer as `ccc6de5`. |
+
+At the previous milestone, [build 52755553763](https://github.com/PunishedSnake/ac3ext/actions/runs/52755553763)
+passed the PS2 build job and four Windows/Linux self-test jobs. Host
+regressions, focused sanitizer checks, ELF checksums and load ranges passed.
+The 6,912-byte scratchpad section has 352 bytes free in regular builds and
+80 in scripted. Preserve the linker limit. See the [December 30 flight
+results](https://github.com/PunishedSnake/ac3ext/blob/c2e13f0/docs/RENDERER_ROADMAP.md#flight-timing-and-logging) for the manual
+tests. Scripted picture comparisons and retail timing remain open.
+
+| Historical test file from 63eb3bd | Purpose |
+|---|---|
+| `ac3native-pcsx2-63eb3bd.elf` | Logged manual flights and counter attribution |
+| `ac3native-console-63eb3bd.elf` | Retail hardware, routine logs suppressed |
+| `ac3native-scripted-63eb3bd.elf` | Repeatable inputs and RAM, VRAM and target comparisons. Use the regular build for timing. |
+
+### Historical findings from earlier builds
+
+Read the [flight measurements](https://github.com/PunishedSnake/ac3ext/blob/c2e13f0/docs/RENDERER_ROADMAP.md#flight-measurements-after-719c67e)
+and [peak wait analysis](https://github.com/PunishedSnake/ac3ext/blob/c2e13f0/docs/RENDERER_ROADMAP.md#evidence-for-the-first-trials).
+The EE heap had 6,340,472 bytes free at its lowest sample and no failed
+allocations. The old level probe paused 5,303 times by field 10200, biasing
+its forecast. Check late requests again using the new counters.
+
+In the city, 11,718 mip requests fell back to the base texture, including
+10,157 cached pressure refusals. The fallback rate was 17.50% outside the
+positive memo and 2.90% including its hits. The canyon had 46 pending
+requests only. S changed none of 114 choices and Hybrid recorded no
+compact uploads or hits in those windows. No speedup is established.
+Investigate display waits separately from texture pressure.
+
+The reported interference in Fragile Cargo is closed at the owner's
+request. O.S.L. use was possible. Leave mission and weapon behaviour
+unchanged. The earlier isolated black frame still needs a reproduction.
+
+## Terrain mip residency, 30 December 2026
+
+Historical baseline on `codex/adaptive-pages` after `42b9989` used Pages.
+The second flight in the 29 December 19:03 log (renderer ID 8, Hybrid,
+`layer_rules=15`) fell back to base levels on 11,401 of 50,200 requests
+outside the positive memo. The old deferred count included cached pressure
+refusals. At field 33000 the log shows 6 levels lost to base pages and
+zero levels built. The log cannot say how many retries cost a fresh search.
+
+Both caches now gain three slots (96 KiB) in the smoothed 480-line mip
+layout without bloom or shafts. See [the layout and accounting](RENDER_CONTRACT.md#mip-lanes).
+The smaller stage trades extra rectangles on large transfers for residency.
+The EE shares 10,752 bytes of aligned scratch for refreshes and raw chains.
+Map changes cancel stale work, free packing temporaries before requesting
+level storage and fall back to on-demand generation on allocation failure.
+
+On the synthetic host test with ground detail, 18 occupied base slots and
+nine chains, 20 usable slots gave 36/108 misses and 18 level uploads.
+23 slots gave 0/108 and 27 uploads, all during warm-up. With 21 occupied
+base slots the latter still missed 36/108. These are capacity tests.
+Measure frame times, uploads, readbacks and pressure in the actual flights.
+
+Use the same new scripted ELF for both sides. Bit 128 compares the old
+layout, memo indexing and single-page policy. Both sides include the
+map-lifetime fixes and new counters. From the repository root with the
+usual harness environment, run
+
+```sh
+python3 tools/tests/harness/render_ab.py "$ELF" "$ELF" ab-mips --scene city --mission-id 8 --native 159 31 --layers 15 15 --cache 1 1 --sky 1 1 --require-mip-room --fields 6400,6600,6800
+```
+
+Repeat with a fresh output directory for ID 6 (Ghosts of the Past) and
+Pages (`--cache 0 0`). The check requires 512×128/21 against 256×64/24
+and live scripted memo checks with zero bad addresses. Investigate every
+difference, including any change in terrain sampling where a chain now fits.
+The opening script cannot establish late-flight behaviour. Repeat the
+second mission manually through the busy area. Compare equivalent flight
+windows, including the first after a mission switch. Inspect water and
+distant ground in motion, load a replacement pack and enable bloom and
+shafts separately to check full staging. No sky change here. The reported
+single black frame still needs a capture or reproduction.
+
+## Hybrid and aircraft trails, 29 December 2026
+
+Branch `codex/adaptive-pages`, following `af4619e` on top of the layering work.
+The table here supersedes historical Images instructions below.
+
+| AC3EXT.CFG | Details menu | Use |
+| --- | --- | --- |
+| `texcache=0` | PAGES | Default and rollback |
+| `texcache=1` | HYBRID | Pages with selective 128×128 residency |
+| `texcache=2` | HYBRID | Old experimental setting, normalizes to 1 |
+
+The Images registry, polygon memo and search path have been removed.
+Both modes keep terrain levels, palette animation and replacement textures.
+The two-block owner map and fixed nine-record layout share existing GS slots.
+An unoccupied lane may be used alongside a pinned mip chain. The allocator
+still protects all pending allocations. See [the ownership rules](RENDER_CONTRACT.md#adaptive-pages).
+
+Distant AI wingtip lines used to bypass world Z. Both endpoints now
+carry scaled depth, including through clipping. Near ribbons keep their
+existing path. Try `layer_rules=15` against `31` (legacy lines), or default
+`7` against `23`. Compare the canyon bend in Ghosts of the Past, especially
+AI turns behind a wall and then back into view. Check the HUD, grid, wingtip
+fade and near-to-distant switch. A comparison changing the trail path can
+legitimately differ in covered pixels. The cache-only comparison should
+match. `--require-trails` requires actual distant lines on both sides.
+A nonzero tested count confirms submission, not occlusion at a specific wall.
+
+Normal Hybrid logs include `adaptive:` and `adaptive holds:`. Compare the
+latter with busy. A low number of compact uploads alone need not mean
+trouble if the full pages stay resident. The two flight peak rows pair
+submit and VIF timing per picture. Ring and drain split the VIF total.
+Flip-pending overlaps them. Terrain and send can overlap these timings.
+Avoid adding them or correlating peaks across different picture numbers.
+The active DMA poll uses a conservative completion bound. Queue ownership
+and the interrupt-protected idle transition are unchanged. Retest the
+slow first canyon window and sustained mip pressure on the same route.
+
+The host pressure test cycles five sparse 4-bit pages through four slots for
+16 pictures. It transferred 2,621,440 bytes with Pages and 671,744 bytes
+with Hybrid, including two compact uploads and 22 reuses. Four pages in
+four slots took 131,072 bytes in either mode. This is a synthetic policy
+test with simulated transfers. It gives no frame-time estimate.
+
+For PCSX2 set the usual harness environment and run the scripted ELF on
+both sides. Start with the same binary and a single changed option.
+
+```sh
+python3 tools/tests/harness/render_ab.py "$ELF" "$ELF" ab-hybrid --cache 0 1 --scene turn --scene dive --scene fire --layers 7 7
+python3 tools/tests/harness/render_ab.py "$ELF" "$ELF" ab-canyon --cache 0 1 --layers 15 15 --require-trails --scene start --mission-id 6 --fields 6400,6600,6800
+```
+
+The legacy scene forces Pages on both sides. Inspect the scripted
+`adaptive:` lines every 300 pictures. A candidate is a policy decision.
+Only loads and hits represent compact draws. Add `--require-compact` to a
+pressure scene to reject an inactive run. The counters check source
+addresses, filter margins, palette bits and ownership. They do not prove
+equal output. Require exact RAM, VRAM and targets. Check HUD altitude,
+exhaust occlusion, water through the canyon bend, mip availability,
+supersampling replay loss, animated palettes, replacement packs, menus,
+hangar and mission transitions. Compare total transfer bytes, eviction
+counts, p50, p95 and worst frame on the same route. Do not promote on
+the strength of synthetic results. PCSX2 and console testing remain open.
+
 ## Renderer layering, 28 December 2026
 
 Base `2195632` includes the local exhaust fix. Preserve its ordering and

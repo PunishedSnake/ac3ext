@@ -156,9 +156,12 @@ void t1_name_run(void)
     
     GUEST_FRAME(f, 0x28);
     const u32 S = K_STATE;
+    if (mem_r8(mem_r32(S) + 0x5B) >= 52) mem_w8(mem_r32(S) + 0x5B, 0);
+    if (mem_r8(mem_r32(S) + 0x5C) >= 2) mem_w8(mem_r32(S) + 0x5C, 0);
     t1_flag(2, mem_r8(mem_r32(S) + 0x5B));
     const u32 name = t1_name_buf(0);
-    const s32 n = ((s32)(libc_strlen(name)));
+    mem_w8(name + 8, 0);
+    const s32 n = (s32)libc_strlen(name);
     const u32 rep = pad_bits(K_PAD_REPEAT);
     u8 key(void) { return mem_r8(mem_r32(S) + 0x5B); }
     void set_key(u32 v) { mem_w8(mem_r32(S) + 0x5B, v); }
@@ -308,7 +311,7 @@ void t1_n1_run(void)
     if ((pad_bits(K_PAD_HELD) & 0x10u) && (pad_bits(K_PAD) & 0x10u)) {
         mem_w16(mem_r32(K_STATE) + 0x4C, 2);
         mem_w16(mem_r32(K_STATE) + 0x4E, 0);
-        libc_strcpy(scene() + 0x948, t1_name_buf(0));
+        t1_name_to_scene();
         t1_pilot_reset();
         mem_w32(scene() + 0x964, mem_r32(scene() + 0x964) & ~1u);
         sound_play(0x59);
@@ -956,6 +959,10 @@ void t1_n13_run(void)
         return;
     }
     if (!v) return;
+    if (v != 3) {       /* another card than the one that was asked about: which one to take is a new question */
+        t1_goto(9);
+        return;
+    }
     const u32 pad = pad_bits(K_PAD);
     if (pad & 0x40u) {
         t1_flag(1, 0x20);
@@ -968,14 +975,27 @@ void t1_n13_run(void)
     }
 }
 
+enum { CARD_IS_ANOTHER = -2 };          /* of t1_card_format: nothing was done */
+
 /* 800D061C */
 void t1_n13_format(void)
 {
     
     GUEST_FRAME(f, 0x18);
-    if (!t1_card_format(mem_r8(mem_r32(K_STATE) + 0x5A))) return;
+    const s32 v = t1_card_format(mem_r8(mem_r32(K_STATE) + 0x5A));
+    if (!v) return;
+    if (v == CARD_IS_ANOTHER) {
+        t1_goto(9);
+        return;
+    }
     mem_w16(mem_r32(K_STATE) + 0x4C, 14);
     mem_w16(mem_r32(K_STATE) + 0x4E, 3);
+    if (v != 1) {       /* (the disc's went on to create its file, to fail there: the same message) */
+        mem_w16(mem_r32(K_STATE) + 0x4E, 6);
+        t1_flag(1, 0x23);
+        t1_anim_push(0x20);
+        t1_set_1c(0x20016);
+    }
 }
 
 /* 800D0668 */
@@ -1387,7 +1407,13 @@ void t1_name_to_scene(void)
 {
     
     GUEST_FRAME(f, 0x18);
-    libc_strcpy(scene() + 0x948, mem_r32(mem_r32(K_CARDS) + 0x2F8) + 8);
+    const u32 src = t1_name_buf(0), dst = scene() + 0x948;
+    u32 n = 0;
+    while (n < 8 && mem_r8(src + n)) {
+        mem_w8(dst + n, mem_r8(src + n));
+        ++n;
+    }
+    mem_w8(dst + n, 0);
 }
 
 /* 800DA1B8 */
@@ -1528,11 +1554,12 @@ s32 t1_card_format(u32 slot)
 {
     
     GUEST_FRAME(f, 0x18);
+    if (slot >= 2) return -1;
     if (!t1_cards_idle()) return 0;
-    unported(0x800AD808u, "libcard's _card_format");
-    (void)slot;
+    const bool asked = t1_card_status(slot) == 3;       /* (the check that was still running may have found another card) */
+    const u32 r = asked ? card_format(0x800AD808u, slot << 4) : 0;
     t1_card_flags_reset();
-    return -1;
+    return !asked ? CARD_IS_ANOTHER : r == 1 ? 1 : -1;
 }
 
 /* 800D5EC4 */
@@ -1553,23 +1580,22 @@ s32 t1_card_free(u32 slot)
 {
     
     GUEST_FRAME(f, 0x68);
-    if (!t1_cards_idle()) return -1;
+    if (slot >= 2 || !t1_cards_idle()) return -1;
     mem_w16(mem_r32(K_CARDS) + 2 * slot + 0x54, 15);
     const u32 pat = FRAME_AT(f, 0x10), ent = FRAME_AT(f, 0x20);
     libc_sprintf(pat, 0x800CC55Cu, (const u32[]){slot}, 1);
     u32 n = 0;
     if (psx_first_file(pat, ent)) {
-        u32 at = 0;
         do {
-            libc_strcpy(mem_r32(K_CARDS) + 300 * slot + 92 + at, ent);
-            const s32 size = mem_r32s(ent + 0x18);
-            s32 blocks = size + 0x1FFF;
-            if (blocks < 0) blocks = size + 0x3FFE;
-            at += 20;
-            ++n;
-            const u32 b = mem_r32(K_CARDS) + 2 * slot + 0x54;
-            mem_w16(b, mem_r16(b) - ((u32)(blocks >> 13)));
-        } while (psx_next_file(ent));
+            /* BIOS names are fixed-width and may occupy all 20 bytes. */
+            const u32 cards = mem_r32(K_CARDS);
+            const u32 name = cards + 300 * slot + 92 + 20 * n++;
+            for (u32 j = 0; j < 20; ++j) mem_w8(name + j, mem_r8(ent + j));
+            const u32 size = mem_r32(ent + 0x18);
+            const u32 blocks = (size >> 13) + !!(size & 0x1FFFu);
+            const u32 b = cards + 2 * slot + 0x54, left = mem_r16(b);
+            mem_w16(b, blocks < left ? left - blocks : 0);
+        } while (n < 15 && psx_next_file(ent));
     }
     mem_w16(mem_r32(K_CARDS) + 2 * slot + 0x58, n);
     t1_card_flags_reset();

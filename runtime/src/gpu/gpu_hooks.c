@@ -160,29 +160,34 @@ int display_far_mesh_vu_ok(void)
  * go to VU1 in one call, before anything else there (s_near). */
 #define NEAR_MAX 1024
 uint32_t g_near_overflow;
-int g_layer_intervals = !!(LAYER_DEFAULT & LAYER_INTERVALS);
 typedef struct {
     uint32_t base;                      /* the world table (its entry 0) */
     const FarVuFrame *frame;
     FarVuTile tiles[NEAR_MAX];          /* far to near */
-    uint16_t slot[NEAR_MAX];
+    uint16_t slot[NEAR_MAX], from[NEAR_MAX];    /* (from: its place as it came) */
     uint32_t n, next, glass;
     int lists;
 } NearList;
 static void register_ground(uint32_t base);
-static NearList s_nears[2];             /* one per ordering-table buffer */
+static NearList s_nears[2], *s_near_last;       /* one per ordering-table buffer; the last one sorted */
 /* a slot's top bit: a tile without GROUND DETAIL (the terrain's second view) */
 #define NEAR_SLOT 0x7FFFu
 #define NEAR_PLAIN 0x8000u
 static inline uint32_t near_slot(uint32_t s) { return (s & NEAR_SLOT) > 4093u ? 4093u : s & NEAR_SLOT; }
 
+static NearList *near_list(uint32_t base)
+{
+    const int k = s_nears[0].base == base ? 0 : s_nears[1].base == base ? 1 : (s_nears[0].lists <= s_nears[1].lists ? 0 : 1);
+    s_nears[k].base = base;
+    return &s_nears[k];
+}
+
 void display_near_vu(uint32_t ot_entry, const FarVuFrame *frame, const FarVuTile *tiles, const uint16_t *slots, uint32_t n)
 {
     const uint32_t base = (ot_entry - 4 * 4093) & 0xFFFFFF;
-    const int k = s_nears[0].base == base ? 0 : s_nears[1].base == base ? 1 : (s_nears[0].lists <= s_nears[1].lists ? 0 : 1);
-    NearList *nl = &s_nears[k];
-    nl->base = base;
+    NearList *nl = near_list(base);
     nl->frame = frame; nl->n = 0; nl->next = 0; nl->lists = n ? 3 : 0;
+    s_near_last = nl;
     if (n > NEAR_MAX) { g_near_overflow += n - NEAR_MAX; n = NEAR_MAX; }
     if (!n) return;
     register_ground(base);
@@ -199,7 +204,7 @@ void display_near_vu(uint32_t ot_entry, const FarVuFrame *frame, const FarVuTile
     while (prefix < n && NEAR_KEY(prefix) <= NEAR_KEY(prefix - 1)) ++prefix;
     if (prefix == n) {
         memcpy(nl->tiles, tiles, n * sizeof *tiles);
-        for (uint32_t i = 0; i < n; ++i) nl->slot[i] = (uint16_t)(near_slot(slots[i]) | (slots[i] & NEAR_PLAIN));
+        for (uint32_t i = 0; i < n; ++i) { nl->slot[i] = (uint16_t)(near_slot(slots[i]) | (slots[i] & NEAR_PLAIN)); nl->from[i] = (uint16_t)i; }
         nl->n = n;
         return;
     }
@@ -226,24 +231,43 @@ void display_near_vu(uint32_t ot_entry, const FarVuFrame *frame, const FarVuTile
     for (uint32_t j = n; j-- > 0;) {
         const uint32_t i = order[j], sl = near_slot(slots[i]);
         const uint32_t at = --high[63 - (sl >> 6)];
-        nl->tiles[at] = tiles[i]; nl->slot[at] = (uint16_t)(sl | (slots[i] & NEAR_PLAIN));
+        nl->tiles[at] = tiles[i]; nl->slot[at] = (uint16_t)(sl | (slots[i] & NEAR_PLAIN)); nl->from[at] = (uint16_t)i;
     }
     nl->n = n;
 }
 
-/* ---- the whole near ground at once (legacy path, near_all) ----
+/* The last list once more, for the tick's other picture: its n tiles in the
+ * same order, tile i's origin at o[i] in this one's view. 0: not that list. */
+int display_near_again(uint32_t ot_entry, const FarVuFrame *frame, const float (*o)[3], uint32_t n)
+{
+    const uint32_t base = (ot_entry - 4 * 4093) & 0xFFFFFF;
+    const NearList *const last = s_near_last;
+    if (!last || !n || last->n != n || last->base == base) return 0;
+    NearList *nl = near_list(base);
+    if (nl == last) return 0;
+    register_ground(base);
+    nl->frame = frame; nl->next = 0; nl->lists = 3; nl->glass = last->glass;
+    memcpy(nl->slot, last->slot, n * sizeof *nl->slot);
+    for (uint32_t i = 0; i < n; ++i) {
+        const float *const at = o[last->from[i]];
+        nl->tiles[i] = last->tiles[i];
+        nl->tiles[i].o[0] = at[0]; nl->tiles[i].o[1] = at[1]; nl->tiles[i].o[2] = at[2];
+    }
+    nl->n = n;
+    return 1;
+}
+
+/* ---- the near ground in as few calls as its order allows (layers.c) ----
  * Its tiles waited for their band's palettes: a call to VU1 a band and table,
  * each between other drawing, all of the drawing state set up again and the
  * EE's code cache started over. The palettes of every band are known before
- * the first is drawn (gs_fogpal.c), so the opaque tiles all go when the first
- * is due, far to near, under everything else of the world: the depth buffer
- * settles the rest. The game's producers say which set belongs to which entry
+ * the first is drawn (gs_fogpal.c), so the opaque tiles go with the first that
+ * is due, far to near, up to the next thing of the world that must see the
+ * picture as it stands (near_interval): the depth buffer settles the rest.
+ * The game's producers say which set belongs to which entry
  * and what the blinking lights are (display_fog_light, display_fog_bands).
- * In their place stay: tiles with a half transparent material, and what lies
- * nearer than a copy of the screen (s_copy_thr).
- * g_near_at_once 0 (native_batch +1048576): band by band, as before. */
+ * Tiles with a half transparent material stay in their place. */
 #define FOG_LIGHTS 32
-int g_near_at_once = 1;
 uint32_t g_near_once_tiles, g_near_once_left;
 static struct { uint32_t base; int begun, ready, full; int16_t slot[16]; uint8_t n[16]; uint32_t light[16][FOG_LIGHTS]; } s_bands[2];
 static int bands_of(uint32_t base) { return s_bands[0].base == base ? 0 : s_bands[1].base == base ? 1 : -1; }
@@ -283,44 +307,6 @@ static int near_set(int k, int slot)
 }
 #include "layers.c"
 
-/* Legacy comparison only. */
-static int near_all(NearList *nl)
-{
-    int gsb_fog_use(int set, const uint32_t *lights, int n), gsb_copy_threshold(void);
-    void gsb_fog_keep(void), gsb_fog_back(void), gsb_vu_far_near(int near);
-    const int k = bands_of(nl->base);
-    if (k < 0 || !s_bands[k].ready) return 0;
-    s_bands[k].ready = 0;
-    const int stop = gsb_copy_threshold();
-    uint32_t left = 0, at = 0;
-    int bad = 0;
-    gsb_fog_keep();
-    while (at < nl->n) {
-        const int slot = (int)near_slot(nl->slot[at]);
-        const int set = near_set(k, slot);
-        uint32_t end = at;
-        while (end < nl->n && (int)near_slot(nl->slot[end]) == slot) ++end;
-        if (slot <= stop || set < 0 || bad || !gsb_fog_use(set, s_bands[k].light[set], s_bands[k].n[set])) {
-            bad |= slot <= stop;
-            for (; at < end; ++at, ++left) { nl->tiles[left] = nl->tiles[at]; nl->slot[left] = nl->slot[at]; }
-            continue;
-        }
-        while (at < end) {
-            if (!near_eligible(nl, &nl->tiles[at])) { nl->tiles[left] = nl->tiles[at]; nl->slot[left++] = nl->slot[at++]; continue; }
-            const uint32_t plain = nl->slot[at] & NEAR_PLAIN, from = at;
-            while (at < end && (nl->slot[at] & NEAR_PLAIN) == plain && near_eligible(nl, &nl->tiles[at])) ++at;
-            gsb_vu_far_near(plain ? 2 : 1);
-            gsb_vu_far(&s_rs, nl->frame, &nl->tiles[from], (int)(at - from));
-            g_near_once_tiles += at - from;
-        }
-    }
-    gsb_vu_far_near(0);
-    gsb_fog_back();
-    nl->n = left;
-    g_near_once_left += left;
-    return 1;
-}
-
 /* the waiting tiles of list nl at entries >= slot */
 static void near_flush(NearList *nl, int slot)
 {
@@ -329,7 +315,6 @@ static void near_flush(NearList *nl, int slot)
     if (nl->next >= nl->n || (int)near_slot(nl->slot[nl->next]) < slot) return;
     int gsb_vu_far_ready(void);
     if (!gsb_vu_far_ready()) return;
-    if (!g_layer_intervals && !nl->next && g_near_at_once && near_all(nl) && (!nl->n || (int)near_slot(nl->slot[0]) < slot)) return;
     const uint32_t first = nl->next;
     while (nl->next < nl->n && (int)near_slot(nl->slot[nl->next]) >= slot) nl->next++;
     if (nl->next > first) {
@@ -337,17 +322,14 @@ static void near_flush(NearList *nl, int slot)
         for (uint32_t at = first; at < nl->next; ) {
             const uint32_t plain = nl->slot[at] & NEAR_PLAIN, from = at;
             while (at < nl->next && (nl->slot[at] & NEAR_PLAIN) == plain &&
-                   (!g_layer_intervals || (nl->slot[at] == nl->slot[from] &&
-                    !!nl->tiles[at].fade == !!nl->tiles[from].fade))) ++at;
+                   nl->slot[at] == nl->slot[from] && !!nl->tiles[at].fade == !!nl->tiles[from].fade) ++at;
             gsb_vu_far_near(plain ? 2 : 1);   /* (1, the near ground: GROUND DETAIL, gs_detail.c) */
             gsb_vu_far(&s_rs, nl->frame, &nl->tiles[from], (int)(at - from));
         }
         gsb_vu_far_near(0);
     }
-    if (g_layer_intervals && g_near_at_once) {
-        g_near_once_left += nl->next - first;
-        near_interval(nl, slot);
-    }
+    g_near_once_left += nl->next - first;
+    near_interval(nl, slot);
 }
 static inline NearList *near_of(uint32_t base)
 {
@@ -639,6 +621,14 @@ static void forget_world(uint32_t ot)
     for (int k = 0; k < FAR_SLOTS; ++k)
         if (((s_far[k].node - ot) & 0xFFFFFFu) < 4096u * 4u)
             s_far[k].lists = 0;
+}
+
+/* The ground's own lists lie in arenas 2 and 3: two pictures may read one
+ * (far_terrain.c, ground_pair), so they do not go by the picture's buffer. */
+void display_begin_ground(uint32_t arena)
+{
+    void gsb_acquire_picture(uint32_t);
+    gsb_acquire_picture(GROUND_ARENA << arena);
 }
 
 void display_begin_world(uint32_t ot, uint32_t buf)

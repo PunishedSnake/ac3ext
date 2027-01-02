@@ -6,34 +6,43 @@
  * here plus whatever reads its value.
  */
 #include "logic/port.h"
-#include "ac3/layers.h"
 #include "logic/aces.h"
 #include "logic/settings.h"
 
-static const char *const k_off_on[] = { "OFF", "ON" };
-static const char *const k_screen[] = { "4:3", "16:9" };
-static const char *const k_lines[] = { "240 LINES", "480 LINES" };
-static const char *const k_output[] = { "480I", "480P", "1080I" };
-static const char *const k_edge[] = { "POP IN", "FADE" };
-static const char *const k_distance[] = { "NORMAL", "EXTENDED" };             /* (far_terrain.c) */
-static const char *const k_fixes[] = { "ORIGINAL", "FIXED" };
-static const char *const k_hud_width[] = { "4:3", "WIDER", "FULL" };
-static const char *const k_hud_size[] = { "FULL", "95%", "90%", "85%" };
-static const char *const k_menu_music[] = { "ORIGINAL", "SKY MIX" };
-static const char *const k_soundtrack[] = { "ORIGINAL", "REMASTERED" };
-static const char *const k_enemies[] = { "ORIGINAL", "AGGRESSIVE" };
-static const char *const k_controls[] = { "ORIGINAL", "MODERN" };
-static const char *const k_clouds[] = { "FLAT", "VOLUMETRIC" };
-static const char *const k_high_g[] = { "OFF", "TYPE A", "TYPE B" };
-static const char *const k_stick[] = { "ORIGINAL", "LINEAR", "SMOOTH", "PRECISE" };
-static const char *const k_rumble[] = { "OFF", "LOW", "FULL", "EXTENDED" };
-static const char *const k_bloom[] = { "OFF", "SOFT", "STRONG" };
-static const char *const k_mblur[] = { "OFF", "LOW", "HIGH" };
-static const char *const k_detail[] = { "ORIGINAL", "HIGH", "MAXIMUM" };
-static const char *const k_texcache[] = { "PAGES", "IMAGES" };
-static const char *const k_variety[] = { "OFF", "COLOUR", "TEXTURE TOO" };
-static const char *const k_rate[] = { "30", "60" };
-static const char *const k_samples[] = { "OFF", "2X", "4X" };
+/* A two-label array fits -G8. Keep menu pointers in ordinary EE
+ * read-only data, leaving scratchpad space for the scripted renderer.
+ * The shared settings flags retain their normal $gp addressing. */
+#ifdef AC3_NATIVE_PS2
+#define MENU_LABELS __attribute__((section(".rodata.settings_labels")))
+#else
+#define MENU_LABELS
+#endif
+static const char *const k_off_on[] MENU_LABELS = { "OFF", "ON" };
+static const char *const k_screen[] MENU_LABELS = { "4:3", "16:9" };
+static const char *const k_lines[] MENU_LABELS = { "240 LINES", "480 LINES" };
+static const char *const k_output[] MENU_LABELS = { "480I", "480P", "1080I" };
+static const char *const k_edge[] MENU_LABELS = { "POP IN", "FADE" };
+static const char *const k_distance[] MENU_LABELS = { "NORMAL", "EXTENDED" };             /* (far_terrain.c) */
+static const char *const k_fixes[] MENU_LABELS = { "ORIGINAL", "FIXED" };
+static const char *const k_hud_width[] MENU_LABELS = { "4:3", "WIDER", "FULL" };
+static const char *const k_hud_size[] MENU_LABELS = { "FULL", "95%", "90%", "85%" };
+static const char *const k_menu_music[] MENU_LABELS = { "ORIGINAL", "SKY MIX" };
+static const char *const k_soundtrack[] MENU_LABELS = { "ORIGINAL", "REMASTERED" };
+static const char *const k_enemies[] MENU_LABELS = { "ORIGINAL", "AGGRESSIVE" };
+static const char *const k_controls[] MENU_LABELS = { "ORIGINAL", "MODERN" };
+static const char *const k_clouds[] MENU_LABELS = { "FLAT", "VOLUMETRIC" };
+static const char *const k_high_g[] MENU_LABELS = { "OFF", "TYPE A", "TYPE B" };
+static const char *const k_stick[] MENU_LABELS = { "ORIGINAL", "LINEAR", "SMOOTH", "PRECISE" };
+static const char *const k_handling[] MENU_LABELS = { "ORIGINAL", "MODERN" };
+static const char *const k_rumble[] MENU_LABELS = { "OFF", "LOW", "FULL", "EXTENDED" };
+static const char *const k_bloom[] MENU_LABELS = { "OFF", "SOFT", "STRONG" };
+static const char *const k_mblur[] MENU_LABELS = { "OFF", "LOW", "HIGH" };
+static const char *const k_detail[] MENU_LABELS = { "ORIGINAL", "HIGH", "MAXIMUM" };
+static const char *const k_variety[] MENU_LABELS = { "OFF", "COLOUR", "TEXTURE TOO" };
+static const char *const k_rate[] MENU_LABELS = { "30", "60" };
+static const char *const k_samples[] MENU_LABELS = { "OFF", "2X", "4X" };
+#undef MENU_LABELS
+
 /* 4:3 keeps the HUD's shape on a 16:9 picture; the radar's art is a little
  * taller than wide (about 0.92), so 13/16 makes it round, the rest of the HUD
  * 8% wider; full: the HUD across the whole 16:9 width */
@@ -68,19 +77,19 @@ const SettingInfo k_settings[SETTING_COUNT] = {
     [SET_BLOOM]         = { "BLOOM",         "bloom",         PAGE_DETAILS, 3, 0, k_bloom, 1 },     /* (runtime/src/gs/gs_post.c) */
     [SET_LIGHT_SHAFTS]  = { "LIGHT SHAFTS",  "light_shafts",  PAGE_DETAILS, 2, 0, k_off_on, 1 },    /* (runtime/src/gs/gs_post.c; off by default, as the other post effects) */
     [SET_MOTION_BLUR]   = { "MOTION BLUR",   "motion_blur",   PAGE_DETAILS, 3, 0, k_mblur, 1 },
-    [SET_TEXCACHE]      = { "TEXTURE CACHE", "texcache",      PAGE_DETAILS, 2, 0, k_texcache, 1 },   /* (runtime/src/gs/gs_imgcache.c) */
     /* SOUND */
     [SET_SOUNDTRACK]    = { "SOUNDTRACK",    "soundtrack",    PAGE_SOUND,   2, 1, k_soundtrack, 0 },   /* (platform/ps2/music.c) */
     [SET_MENU_MUSIC]    = { "MENU MUSIC",    "menu_music",    PAGE_SOUND,   2, 1, k_menu_music, 0 },   /* (Linkage (Sky mix): from the 2024 soundtrack, new with Re-Sublimation) */
     /* CONTROL: the control type itself is on the game's own Controller page */
     [SET_CONTROLS]      = { "CONTROL TYPE",  "controls",      PAGE_HIDDEN,  2, 1, k_controls, 0 },   /* (main_loop.c, input_map; ports/o2_a/metadata_pages.c) */
-    [SET_HIGH_G]        = { "HIGH-G TURN",   "high_g",        PAGE_CONTROL, 3, 1, k_high_g, 0 },     /* (flight.c; this and the next four with MODERN only: settings_modern_only) */
+    [SET_HIGH_G]        = { "HIGH-G TURN",   "high_g",        PAGE_CONTROL, 3, 1, k_high_g, 0 },     /* (flight.c; these with MODERN only: settings_modern_only) */
     [SET_MISSILE_CAM]   = { "MISSILE CAMERA", "missile_camera", PAGE_CONTROL, 2, 1, k_off_on, 0 },   /* (missile_cam.c) */
     [SET_SPECIAL_WEAPONS] = { "SPECIAL WEAPONS", "special_weapons", PAGE_CONTROL, 2, 1, k_off_on, 0 },   /* (special_weapons.c) */
     [SET_FLARES]        = { "FLARES",        "flares",        PAGE_CONTROL, 2, 1, k_off_on, 0 },   /* (flares.c) */
     [SET_AUTOLEVEL]     = { "AUTOPILOT",     "autolevel",     PAGE_CONTROL, 2, 1, k_off_on, 0 },   /* (logic/flight.c, player_controls) */
     [SET_PRESSURE]      = { "PRESSURE THROTTLE", "pressure_throttle", PAGE_CONTROL, 2, 0, k_off_on, 0 },   /* (EASY and NORMAL; it was on by itself once, under the key "pressure", which is not read any more) */
     [SET_STICK]         = { "STICK RESPONSE", "stick",        PAGE_CONTROL, 4, 0, k_stick, 0 },      /* (main_loop.c; the menu draws the curve) */
+    [SET_STICK_HANDLING] = { "STICK HANDLING", "stick_handling", PAGE_CONTROL, 2, 1, k_handling, 0 },   /* (MODERN's; EASY and NORMAL always have the original's: main_loop.c, ports/exe_c/controls.c) */
     [SET_RUMBLE]        = { "VIBRATION",     "rumble",        PAGE_CONTROL, 4, RUMBLE_EXTENDED, k_rumble, 0 },   /* (EXTENDED: rumble_more.c) */
     /* GAME */
     [SET_ENEMIES]       = { "ENEMIES",       "enemies",       PAGE_GAME,    2, 1, k_enemies, 0 },   /* (dogfight.c) */
@@ -91,10 +100,6 @@ const SettingInfo k_settings[SETTING_COUNT] = {
     /* on no page */
     [SET_WING_WEAPONS]  = { "WINGMEN WEAPONS", "wing_weapons", PAGE_HIDDEN, 16777216, 0, NULL, 0 },   /* (wingmen.c) */
     [SET_LANGUAGE]      = { "LANGUAGE",      "language",      PAGE_HIDDEN, 16, 0, NULL, 0 },
-    [SET_NATIVE_BATCH]  = { "NATIVE BATCH",  "native_batch",  PAGE_HIDDEN, 16777216, 31, NULL, 0 },   /* (+32 to +8388608: older rules back, for comparisons: settings_store.c) */
-    [SET_LAYER_RULES]   = { "LAYER RULES",    "layer_rules",     PAGE_HIDDEN, 16, LAYER_DEFAULT, NULL, 0 },
-    [SET_RENDER_RECOVERY] = { "RENDER RECOVERY", "render_recovery", PAGE_HIDDEN, 128, 0, NULL, 0 },
-    [SET_RENDER_BATCH]  = { "RENDER BATCH",  "render_batch",  PAGE_HIDDEN, 128, 127, NULL, 0 },
     [SET_DRAWPATH]      = { "DRAW PATH",     "drawpath",      PAGE_HIDDEN,  3, 0, NULL, 0 },   /* (debug overlay, runtime/src/gs/gs_core.c) */
     [SET_RESEARCH_AIRCRAFT] = { "RESEARCH AIRCRAFT", "research_aircraft", PAGE_HIDDEN, 256, 0, NULL, 0 },   /* (test and debug builds: mission_load.c) */
     [SET_RESEARCH_SIMULATOR] = { "RESEARCH SIMULATOR", "research_simulator", PAGE_HIDDEN, 2, 0, NULL, 0 },   /* (test and debug builds: account_panels.c) */
@@ -120,7 +125,8 @@ __attribute__((weak)) const char *platform_language_name(int i) { return i == 0 
 
 bool settings_modern_only(int id)
 {
-    return id == SET_HIGH_G || id == SET_SPECIAL_WEAPONS || id == SET_FLARES || id == SET_MISSILE_CAM || id == SET_AUTOLEVEL;
+    return id == SET_HIGH_G || id == SET_SPECIAL_WEAPONS || id == SET_FLARES || id == SET_MISSILE_CAM || id == SET_AUTOLEVEL ||
+           id == SET_STICK_HANDLING;
 }
 
 void settings_defaults(void)
@@ -168,7 +174,7 @@ int settings_format(char *buf, int size)
     int n = snprintf(buf, (size_t)size, "# Ace Combat 3: Electrosphere Re-Sublimation settings\n"
                                         "# (also changed in game: OPTIONS, GRAPHICS and EXTRAS)\n");
     for (int i = 0; i < SETTING_COUNT && n < size; i++)
-        if (i != SET_RESEARCH_MISSION && i != SET_RESEARCH_TILES && i != SET_RESEARCH_AIRCRAFT && i != SET_RESEARCH_SIMULATOR)   /* (a test-only redirect: for the run it was set for, never saved) */
+        if (i != SET_DRAWPATH && i != SET_RESEARCH_MISSION && i != SET_RESEARCH_TILES && i != SET_RESEARCH_AIRCRAFT && i != SET_RESEARCH_SIMULATOR)   /* (for a test or a look: for the run it was set for, never saved) */
             n += snprintf(buf + n, (size_t)(size - n), "%s=%d\n", k_settings[i].key, g_setting[i]);
     if (n < size) n += aces_format(buf + n, size - n);
     if (n < size) n += game_options_format(buf + n, size - n);

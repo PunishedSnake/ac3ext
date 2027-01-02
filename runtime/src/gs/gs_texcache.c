@@ -161,6 +161,20 @@ static void page_mask(int tpx, int tpy, int depth, TileMask *mask)
         }
 }
 
+/* Canonical pages have unique keys. Irregular origins may alias one,
+ * so they scan the slots and never replace a canonical directory entry. */
+static inline int page_indexable(int x, int y, int depth)
+{
+    return !((unsigned)x & ~960u) && !((unsigned)y & ~256u) && (unsigned)depth < 4;
+}
+
+static inline unsigned page_key(int tpx, int tpy, int depth)
+{
+    return (((unsigned)tpx >> 6) & 15) | (((unsigned)tpy >> 4) & 16) | (((unsigned)depth & 3) << 5);
+}
+static uint32_t s_clut_frame;            /* s_use_clock when the frame began (gs_display.c) */
+#include "gs_residency.h"
+
 static int texture_slot_lookup(int tpx, int tpy, int depth);
 static void imgc_slot_drop(int slot);   /* gs_imgcache.c */
 static int texture_slot(int tpx, int tpy, int depth)
@@ -168,7 +182,7 @@ static int texture_slot(int tpx, int tpy, int depth)
     ZONE(Z_G_TEX);
     /* Hint only. Eviction and VRAM invalidation remain authoritative. */
     static unsigned char hint[128] AC3_HOT;
-    const unsigned key = (((unsigned)tpx >> 6) & 15) | (((unsigned)tpy >> 4) & 16) | (((unsigned)depth & 3) << 5);
+    const unsigned key = page_key(tpx, tpy, depth);
     /* 16 page columns x two rows x four depths. A stale directory
      * entry can only cause a miss. Slot/version checks below own reloads. */
     {
@@ -178,13 +192,17 @@ static int texture_slot(int tpx, int tpy, int depth)
             ++hw_stats.page_hits;
 #endif
             s_slots[s_tmemos[m].slot].used = ++s_use_clock;
+            if (page_indexable(tpx, tpy, depth)) residency_touch(key, 0);
             return s_tmemos[m].blk;
         }
     }
 #ifdef AC3_NATIVE_PS2
     ++hw_stats.page_misses;
 #endif
+    const uint32_t before = hw_stats.read_page;
     int blk = texture_slot_lookup(tpx, tpy, depth);
+    if (page_indexable(tpx, tpy, depth))
+        residency_touch(key, hw_stats.read_page - before);
     const int slot = (blk - TEXC_BLOCK0) / TEXC_SLOT_BLKS;
     for (int m = 0; m < TMEMO_N; m++)          /* a reloaded slot no longer holds what others noted */
         if (s_tmemos[m].valid && s_tmemos[m].slot == slot) s_tmemos[m].valid = 0;
@@ -198,14 +216,8 @@ static int texture_slot(int tpx, int tpy, int depth)
     return blk;
 }
 
-int g_page_directory = 1;
 
-/* Canonical pages have unique keys. Irregular origins may alias one,
- * so they scan the slots and never replace a canonical directory entry. */
-static inline int page_indexable(int x, int y, int depth)
-{
-    return !((unsigned)x & ~960u) && !((unsigned)y & ~256u) && (unsigned)depth < 4;
-}
+static inline void adaptive_evict(const TexSlot *s);  /* gs_adaptive.h */
 
 /* An aligned run of span slots, free or the least recently used (the age of
  * a run being the newest use of the pages it overlaps); what is in it goes. */
@@ -213,6 +225,13 @@ static int texture_slot_free(int span)
 {
     const uint64_t mask = (1ull << span) - 1;
     int lru = -1;
+#ifdef AC3_NATIVE_PS2
+        const uint32_t start = prof_now();
+#endif
+        lru = residency_choose(span);
+#ifdef AC3_NATIVE_PS2
+        ep_stats.rank_ticks += prof_now() - start;
+#endif
     for (int pass = 0; pass < 2 && lru < 0; pass++) {
         uint32_t best = ~0u;
         for (int i = 0; i + span <= TEXC_SLOTS; i += span) {
@@ -232,6 +251,7 @@ static int texture_slot_free(int span)
         s_page_epoch++;
         if (q->tpx == -2) { imgc_slot_drop(lru + k); continue; }   /* (the image cache's: its images go) */
         const int h = q->tpx == -1 ? q->head : lru + k;
+        adaptive_evict(&s_slots[h]);
         world_reuses(s_slots[h].used, SPOILT_SLOT);
         const int n = slot_span(s_slots[h].depth);
         for (int d = h; d < h + n && d < TEXC_SLOTS; d++) {
@@ -251,9 +271,9 @@ static int texture_slot_lookup(int tpx, int tpy, int depth)
     /* The directory survives invalidations. Verify the complete identity
      * before trusting it, including after arena resize or image eviction. */
     static unsigned char page_slot[128];
-    const unsigned key = (((unsigned)tpx >> 6) & 15) | (((unsigned)tpy >> 4) & 16) | (((unsigned)depth & 3) << 5);
+    const unsigned key = page_key(tpx, tpy, depth);
     const int indexed = page_indexable(tpx,tpy,depth);
-    const int limit = indexed && g_page_directory ? 0 : TEXC_SLOTS;
+    const int limit = indexed ? 0 : TEXC_SLOTS;
     for (int probe = -1; probe < limit; ++probe) {
         const int i = probe < 0 ? page_slot[key] : probe;
         if (i >= TEXC_SLOTS || (probe >= 0 && i == page_slot[key])) continue;
@@ -362,7 +382,6 @@ static uint32_t clut_version(int x, int y, int n, TileMask *mask)
 #define CHASH_N 1024
 static int16_t s_chash[CHASH_N];
 static int s_clut_cursor;
-static uint32_t s_clut_frame;            /* s_use_clock when the frame began (gs_display.c) */
 /* s_use_clock at the start of each of the last 8 frames (gs_display.c):
  * "idle for n frames" is used < s_frame_clock[(s_frame_no - n + 1) & 7] */
 static uint32_t s_frame_clock[8], s_frame_no;
@@ -550,7 +569,7 @@ static int clut_ref(int x, int y, int n, uint64_t *texclut)
 static int s_sq, s_sq_c, s_sq_part, s_sq_cx, s_sqv = 0x10000, s_sq_cy;
 static inline void squeeze_begin(const RasterState *rs)
 {
-    int c;
+    int c = 0;                                      /* (not set when nothing is squeezed: it is part of what ends a run of sprites) */
     s_sq = gpu_hud_squeeze(rs, &c, &s_sq_part, &s_sqv, &s_sq_cy);
     s_sq_cx = c;
     s_sq_c = (c + 1024) << 4;
@@ -594,9 +613,11 @@ static void imgc_layout(void);
 static void imgc_reset(void);
 static void texcache_reset(void)
 {
+    ep_victim_reset();
     s_detail_at = -1;
     s_detail_valid = 0;
     s_page_epoch++;
+    memset(s_heat, 0, sizeof s_heat);
     fogpal_reset();
     imgc_layout();
     imgc_reset();
