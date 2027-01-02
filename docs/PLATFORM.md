@@ -862,10 +862,25 @@ the better the pilot in the mission's own record:
   its way, and now and then a special weapon by the aircraft: two missiles, a M.I.R.V., a
   homing laser. Between two launches at the player there are 7, 5 or 3.7 seconds at least.
 - Flares are rare. From skill 2 on (NORMAL with a good pilot) an aircraft has one salvo,
-  the best two, with 25 seconds between them; it uses them against a missile that is nearly
-  there in 30 to 55 of a hundred cases; and after anybody's there are none at all for 30,
-  25 or 20 seconds (NORMAL, HARD, VERY HARD). Until the evening of 26 December it was up to
-  three each in 85 of a hundred, one after the other.
+  the best two, with 25 seconds between them, and after anybody's there are none at all for 30,
+  25 or 20 seconds (NORMAL, HARD, VERY HARD). Whether it uses them is one throw of the dice for
+  an **attack**, which is everything that comes within three seconds of its first missile:
+
+  | of a hundred | the first attack at it | the second | from the third on |
+  |---|---|---|---|
+  | NORMAL, a good pilot | 10 | 20 | 30 |
+  | the best there are on VERY HARD | 18 | 37 | 55 |
+
+  In a break, a reversal or one of the figures it throws none: that was its choice. Until 2 January
+  2027 each missile had its own throw at the full 30 to 55, so two at once drew flares
+  from the best in 80 of a hundred cases and the parts of a M.I.R.V. nearly always.
+  Ace Combat 8 is the model, as far as it is known: its pilots choose what to do by weighted dice with
+  a set of weights for each of five ranks, flares are one choice among the manoeuvres, the
+  low ranks never have it, and a mission can forbid it (read from the source of a mod for it,
+  github.com/Mike-0000/ac8-mods, AcePilotsMod; it has no weights in it). That it grows with the
+  attacks is this game's own. Of AC7 no more was found than that enemies have flares, its drones too.
+  In `fight_bench.py` (12 missions, two minutes each, twice) HARD and VERY HARD went from 0.3 to 0.8 salvos
+  a flight to 0.1 to 0.3; what the player shoots down did not change by more than chance.
 
 What the scripts rely on is as it was. An aircraft on a path, with a task, called away or
 held by the script is none of these (`keen`), the goals, counts and flags the scripts ask
@@ -911,7 +926,8 @@ getting away from him in 4 to 6, and on its way out and back in 6 to 12 (3 befor
 
 **VERY HARD is settled** (the owner, 26 December: "finally feels challenging. We are keeping
 it this way"). Its line in `k_level` and what `k_skill` gives its pilots stay as they are;
-work on the others, or on what all of them share, is measured against this table.
+work on the others, or on what all of them share, is measured against this table. (The flares in it are
+from before 2 January 2027, when the owner asked for fewer at the first missile.)
 
 **Wingmen** (`logic/wingmen.c`). The original's follow the mission's plan: they leave
 everything marked TGT alone, look for somebody else near their place now and then, and

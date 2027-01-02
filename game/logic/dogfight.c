@@ -32,7 +32,9 @@
  *   weapons    in a pass from ahead too; their gun when it would hit; on HARD
  *              and VERY HARD more than one missile on its way, and special
  *              weapons by the aircraft
- *   flares     against a missile that is nearly there, now and then: one salvo
+ *   flares     one throw of the dice for an attack, however many missiles it
+ *              has: seldom against the first at an aircraft, likelier against
+ *              the second and the third, never out of a manoeuvre. One salvo
  *              aboard, two for the best, a long pause between them, and never
  *              two aircraft shortly after one another (`quiet`)
  *
@@ -77,6 +79,7 @@ typedef struct {
     s16 behind, stuck;                  /* ticks its opponent has been behind it; that it has not got its nose on him */
     s16 angry, reload, rest;            /* ticks it is after him for what he did; to its next missile; after a turn at him */
     s16 winded, spent;                  /* to its next manoeuvre; to its next flares */
+    s16 attack; u8 attacks;             /* ticks in which one more missile is the same attack; how many it has seen, to WARY */
     bool fitted;
 } Pilot;
 static Pilot s_pilot[32];
@@ -135,7 +138,7 @@ static const struct {
 static const struct {
     u8 aim;                             /* ticks he is in front before a missile leaves; half of it from ahead */
     u8 notices;                         /* ticks he is behind before it does something */
-    u8 flares, wary;                    /* salvos aboard; used, of a hundred missiles */
+    u8 flares, wary;                    /* salvos aboard; used, of a hundred attacks from the third on */
     u8 stuck;                           /* ticks it tries to get its nose on him before it leaves */
     u8 does[6];                         /* of a hundred: break, reverse, roll, down, over, run (shake_off) */
     s16 winded;                         /* ticks after a manoeuvre before it has another */
@@ -144,7 +147,7 @@ static const struct {
     {  75, 45, 1, 30, 180, { 30, 25, 18, 12,  8,  7 }, 330 }, {  60, 30, 1, 40, 160, { 22, 30, 16, 16, 12,  4 }, 270 },
     {  45, 22, 1, 50, 140, { 18, 34, 14, 18, 14,  2 }, 210 }, {  35, 15, 2, 55, 120, { 15, 36, 14, 19, 14,  2 }, 165 }
 };
-enum { FLARES_PAUSE = 750 };            /* ticks between two salvos of one aircraft */
+enum { FLARES_PAUSE = 750, ATTACK = 90, WARY = 3 };     /* ticks between two salvos of one aircraft; of one attack; attacks until it is as wary as it gets */
 
 /* by the aircraft's number (free_flight.c, k_aircraft) */
 enum { SALVO = SPECIAL_SALVO, MIRV = SPECIAL_MIRV, LASER = SPECIAL_LASER };
@@ -701,7 +704,9 @@ bool enemy_fired(u32 i, u32 target)
 void enemies_launched(u32 n) { s_all.rolled &= ~(1u << (n & 31u)); }
 
 /* Every tick, before the weapons act: one of the player's side is nearly at
- * an aircraft of these, and it has seen it or not. */
+ * an aircraft of these, and it throws flares or not. Two missiles at once, or
+ * the parts of a M.I.R.V., are one attack and one throw of the dice. One that
+ * is in a manoeuvre has made its choice: that, and no flares. */
 void enemies_tick(void)
 {
     for (u32 i = 2; i < 32; ++i)
@@ -709,7 +714,10 @@ void enemies_tick(void)
     if (!level()) return;
     if (s_all.gap) --s_all.gap;
     if (s_all.quiet) --s_all.quiet;
-    for (u32 i = 2; i < 32; ++i) if (s_pilot[i].spent) --s_pilot[i].spent;
+    for (u32 i = 2; i < 32; ++i) {
+        if (s_pilot[i].spent) --s_pilot[i].spent;
+        if (s_pilot[i].attack) --s_pilot[i].attack;
+    }
     enum { NEARLY = 2600, WEAPONS = 32 };
     const u32 base = mem_r32(G_WEAPONS), mask = mem_r32(base + 5448);
     s_all.rolled &= mask;
@@ -719,7 +727,11 @@ void enemies_tick(void)
         if (!(mem_r32(w + 108) & 0x40u) || mem_r8(w + 5) > 1 || mem_r32s(w + 104) > NEARLY || !keen(i)) continue;
         Pilot *const p = pilot(i);
         s_all.rolled |= 1u << n;
-        if (!p->flares || p->spent || s_all.quiet || rnd(100) >= k_skill[skill(i)].wary) continue;
+        if (p->attack) continue;
+        p->attack = ATTACK;
+        if (p->attacks < WARY) ++p->attacks;
+        if (!p->flares || p->spent || s_all.quiet || p->mode == TURN || p->mode == SCISSORS || p->mode == FIGURE) continue;
+        if (rnd(100 * WARY) >= (u32)k_skill[skill(i)].wary * p->attacks) continue;
         --p->flares;
         p->spent = FLARES_PAUSE;
         s_all.quiet = (u32)k_level[level()].quiet;

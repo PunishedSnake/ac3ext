@@ -68,6 +68,10 @@ fifth less reach to lock on to who is in one (docs/PLATFORM.md, Enemies, has eac
 missile was lost: gone. Special weapons that steer go by the same rules, the owner's choice (AC7 spares most); the homing laser does not steer once it is off
 (it has no turn limit), so it has the shorter reach alone (`special_locks`). Missiles from the ground too. Tests: `cloud_lock`, `relation_flags`; where the clouds are agrees with what whitens the picture (log line `clouds:`). Nobody has flown a fight with it yet.
 
+**Enemies throw flares by the attack, not by the missile** (`enemies_tick`): one throw of the dice for all that comes within three seconds,
+a third of the chance at the first attack, two thirds at the second, none out of a manoeuvre (docs/PLATFORM.md, Enemies, has the numbers
+and what is known of AC8's). Test: `enemy_flares`. `k_skill` is as it was.
+
 **EDGE SMOOTHING is now the most a picture may have** (`gs_quality.h`): the Emotion Clock knows how long each picture's chain
 had work and takes one step off when that was why a picture came late. If the EE was late it leaves the samples alone.
 
