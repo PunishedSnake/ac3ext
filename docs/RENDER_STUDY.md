@@ -106,6 +106,9 @@ The densest picture's chain (city 6600), ms a tick, this morning and now:
 | Canyon 6180, on | 7.8, **7.3** | 15.3, 15.3 |
 | Canyon 6180, off | 7.3, **6.7** | 14.3, **13.8** |
 
+With new counts and a new order of the code once more, misses of the instruction cache a picture: city 20,798 to 11,458 and
+17,929 to 11,112, canyon 19,299 to 9,994 and 16,192 to 9,366. One day's work undoes an order.
+
 GROUND DETAIL costs 1.7 ms of chain at 2X and 3.5 at 4X there, more than anything left on this list could save.
 
 None of it is needed to hold 60 pictures a second in these scenes, by the models. What a console says comes first: it
